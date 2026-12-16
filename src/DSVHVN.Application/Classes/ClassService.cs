@@ -35,7 +35,7 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
             .Select(c => new ClassRow(
                 c,
                 db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive),
-                db.Lessons.Count(l => l.ClassId == c.Id && l.DeletedAt == null),
+                db.Lessons.Count(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == c.Id)) && l.DeletedAt == null),
                 db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive && s.User!.LastLoginAt == null)));
         var page = await rows.ToPagedAsync(query.Page, query.PageSize, ct);
         return new ClassPageDto(
@@ -96,7 +96,7 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         var oldLevel = SchoolClass.SchoolLevelOf(schoolClass.Grade);
         var newLevel = SchoolClass.SchoolLevelOf(newGrade);
         if (oldLevel != newLevel && !request.ConfirmLevelChange
-            && await db.Lessons.AnyAsync(l => l.ClassId == classId && l.DeletedAt == null, ct))
+            && await db.Lessons.AnyAsync(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)) && l.DeletedAt == null, ct))
             throw new AppException(422, Messages.ClassLevelChangeNeedsConfirmation(schoolClass.Name ?? string.Empty, oldLevel, newLevel));
 
         schoolClass.Name = name;
@@ -118,7 +118,7 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         var schoolClass = await db.FindClassAsync(actor, classId, "xóa lớp", tracking: true, ct);
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var hasOpenQuiz = await db.Quizzes.AnyAsync(q => q.Lesson!.ClassId == classId && q.DeletedAt == null
+        var hasOpenQuiz = await db.Quizzes.AnyAsync(q => q.Lesson!.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)) && q.DeletedAt == null
             && q.Status == QuizStatus.PUBLISHED && (q.CloseAt == null || q.CloseAt > now), ct);
         if (hasOpenQuiz)
             throw AppException.BusinessRule(Messages.Blocked("xóa lớp", "Lớp còn bài kiểm tra đang mở. Hãy đóng bài kiểm tra trước."));
@@ -152,7 +152,7 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
     private async Task<ClassDto> ToDtoAsync(SchoolClass c, CancellationToken ct)
     {
         var active = await db.Students.CountAsync(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive, ct);
-        var lessons = await db.Lessons.CountAsync(l => l.ClassId == c.Id && l.DeletedAt == null, ct);
+        var lessons = await db.Lessons.CountAsync(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == c.Id)) && l.DeletedAt == null, ct);
         var never = await db.Students.CountAsync(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive
                                                       && s.User!.LastLoginAt == null, ct);
         return ClassDto.From(c, active, lessons, never);

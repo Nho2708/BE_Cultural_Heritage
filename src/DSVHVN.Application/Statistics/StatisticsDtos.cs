@@ -30,7 +30,7 @@ public sealed record QuizResultsOverviewDto(
     QuizStatus? Status,
     long LessonId,
     string? LessonTitle,
-    long ClassId,
+    long? ClassId,
     string? ClassName,
     int Level,
     string LevelName,

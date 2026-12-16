@@ -7,19 +7,25 @@ namespace DSVHVN.Application.Lessons;
 
 // ---- Dữ liệu vào ----
 
-/// <summary>Tạo bài học nháp (hộp thoại Tạo bài học): một lớp của giáo viên, tiêu đề, 1-10 di sản đã xuất bản.</summary>
-public sealed record CreateLessonRequest(long? ClassId, string? Title, IReadOnlyList<long>? HeritageIds);
+/// <summary>
+/// Tạo bài học nháp (hộp thoại Tạo bài học): môn của khối (<c>GradeSubjectId</c>, mã trong <c>GET /grades</c>), tiêu đề, 1-10 di sản đã xuất bản,
+/// chủ đề chương trình cùng môn của khối (không bắt buộc). Bài chưa gắn lớp nào; xuất bản xong mới giao cho lớp.
+/// </summary>
+public sealed record CreateLessonRequest(int? GradeSubjectId, string? Title, IReadOnlyList<long>? HeritageIds, int? CurriculumTopicId = null);
 
 /// <summary>
 /// Lưu bài học (màn hình Soạn bài học). Trường để null thì giữ nguyên; có giá trị thì thay toàn bộ. <c>Sections</c> là toàn bộ các phần
-/// theo thứ tự hiển thị. <c>HeritageIds</c> chỉ đổi được khi bài đang là Nháp.
+/// theo thứ tự hiển thị. <c>HeritageIds</c> chỉ đổi được khi bài đang là Nháp. <c>GradeSubjectId</c> chỉ đổi được khi bài chưa nằm trong kế hoạch dạy học nào
+/// (chưa giao cho lớp nào). <c>CurriculumTopicId</c>: null giữ nguyên, 0 bỏ chủ đề, số dương là chủ đề đang dùng cùng môn của khối với bài.
 /// </summary>
 public sealed record UpdateLessonRequest(
     string? Title,
     string? Summary,
     IReadOnlyList<string>? KeyPoints,
     IReadOnlyList<LessonSectionRequest>? Sections,
-    IReadOnlyList<long>? HeritageIds);
+    IReadOnlyList<long>? HeritageIds,
+    int? GradeSubjectId = null,
+    int? CurriculumTopicId = null);
 
 /// <summary>
 /// Một phần nội dung. <c>Type</c> phải thuộc khung của cấp lớp. <c>ImageUrl</c> chọn trong thư viện ảnh của các di sản của bài.
@@ -35,10 +41,11 @@ public sealed record LessonSectionRequest(
     string? SourceCitation);
 
 /// <summary>
-/// Nhân bản bài học sang một lớp khác. <c>IncludeQuizzes</c> true thì chép kèm các bài kiểm tra chưa xóa của bài thành bài kiểm tra nháp của bài mới
+/// Nhân bản bài học (hoặc dùng bài mẫu) thành bài Nháp mới cho một môn của khối. <c>GradeSubjectId</c> để trống thì lấy môn của khối của bài gốc (nhân bản)
+/// hoặc bắt buộc (dùng bài mẫu). <c>IncludeQuizzes</c> true thì chép kèm các bài kiểm tra chưa xóa của bài thành bài kiểm tra nháp của bài mới
 /// (cùng câu, điểm, thứ tự và thiết lập; giờ mở, giờ đóng để trống).
 /// </summary>
-public sealed record DuplicateLessonRequest(long? TargetClassId, bool IncludeQuizzes = false);
+public sealed record DuplicateLessonRequest(int? GradeSubjectId = null, bool IncludeQuizzes = false);
 
 /// <summary>
 /// Soạn nội dung bằng AI: độ dài Ngắn / Vừa / Chi tiết, nằm trong khoảng số từ của cấp; để trống thì lấy Vừa.
@@ -58,6 +65,9 @@ public sealed record LessonSampleResultDto(LessonDetailDto Lesson, string Messag
 /// <summary>Lưu bài kèm cờ cho biết lần lưu này đưa bài đang ở thư viện về chờ duyệt lại (để trả câu báo).</summary>
 public sealed record LessonSaveResult(LessonDetailDto Lesson, bool SampleReset);
 
+/// <summary>
+/// Bộ lọc màn hình Bài học của tôi. <c>ClassId</c>: bài đã giao cho lớp đó. <c>GradeSubjectId</c>: bài của môn của khối đó. <c>Grade</c>: bài của khối đó.
+/// </summary>
 public sealed record LessonListQuery(
     long? ClassId,
     ContentStatus? Status,
@@ -65,17 +75,22 @@ public sealed record LessonListQuery(
     string? Keyword,
     int? Page,
     int? PageSize,
-    DifficultyLevel? Difficulty = null);
+    DifficultyLevel? Difficulty = null,
+    int? GradeSubjectId = null,
+    int? Grade = null);
 
 // ---- Dữ liệu ra cho giáo viên ----
 
 public sealed record LessonHeritageDto(long Id, string? Slug, string? Name, string? ThumbnailUrl, ContentStatus? Status);
 
-/// <summary>Dòng của màn hình Bài học của tôi.</summary>
+/// <summary>
+/// Dòng của màn hình Bài học của tôi. <c>Grade</c>, <c>SchoolLevel</c> theo môn của khối của bài. <c>ClassId</c>, <c>ClassName</c>, <c>AccessCode</c> chỉ có giá trị khi
+/// bài đã giao đúng một lớp (giữ cho giao diện cũ); danh sách đầy đủ ở <c>Assignments</c>.
+/// </summary>
 public sealed record LessonRowDto(
     long Id,
     string? Title,
-    long ClassId,
+    long? ClassId,
     string? ClassName,
     int Grade,
     int SchoolLevel,
@@ -87,7 +102,14 @@ public sealed record LessonRowDto(
     DateTime? UpdatedAt,
     DifficultyLevel? Difficulty = null,
     string DifficultyLabel = LessonDifficulty.NoQuizLabel,
-    LessonSampleDto? Sample = null);
+    LessonSampleDto? Sample = null,
+    int GradeSubjectId = 0,
+    string? SubjectName = null,
+    int? CurriculumTopicId = null,
+    IReadOnlyList<LessonAssignmentBriefDto>? Assignments = null);
+
+/// <summary>Một lớp đã được giao bài (thẻ trong danh sách bài): mã bài giao, lớp, mã bài học của lớp.</summary>
+public sealed record LessonAssignmentBriefDto(long Id, long ClassId, string? ClassName, string? AccessCode);
 
 /// <summary>Trạng thái của bài ở thư viện bài mẫu (null khi bài không ở thư viện): trạng thái, lúc đề xuất, lúc duyệt hoặc từ chối, lý do, số lượt dùng.</summary>
 public sealed record LessonSampleDto(LessonSampleStatus Status, DateTime? RequestedAt, DateTime? ReviewedAt, string? Note, int UseCount);
@@ -133,10 +155,14 @@ public sealed record LessonFrameDto(
 /// <summary>Điều kiện xuất bản: <c>Missing</c> chặn xuất bản; <c>Warnings</c> chỉ nhắc.</summary>
 public sealed record LessonReadinessDto(bool IsReady, IReadOnlyList<string> Missing, IReadOnlyList<string> Warnings);
 
+/// <summary>
+/// Chi tiết bài học cho giáo viên. Cấp, khung theo môn của khối của bài (<c>GradeSubjectId</c>). <c>ClassId</c>, <c>ClassName</c>, <c>AccessCode</c>, <c>AccessPath</c>
+/// chỉ có giá trị khi bài đã giao đúng một lớp; các lớp đã giao (mỗi lớp một mã) ở <c>Assignments</c>.
+/// </summary>
 public sealed record LessonDetailDto(
     long Id,
     string? Title,
-    long ClassId,
+    long? ClassId,
     string? ClassName,
     int Grade,
     int SchoolLevel,
@@ -156,10 +182,17 @@ public sealed record LessonDetailDto(
     DateTime? CreatedAt,
     DateTime? UpdatedAt,
     LessonSampleDto? Sample = null,
-    IReadOnlyList<CurriculumTopicBriefDto>? CurriculumTopics = null);
+    IReadOnlyList<CurriculumTopicBriefDto>? CurriculumTopics = null,
+    int GradeSubjectId = 0,
+    string? SubjectName = null,
+    int? CurriculumTopicId = null,
+    IReadOnlyList<AssignedLessonDto>? Assignments = null);
 
-/// <summary>Kết quả xuất bản: bài sau khi xuất bản, mã vừa sinh lần đầu (hoặc mã cũ khi xuất bản lại) và câu thông báo.</summary>
-public sealed record PublishLessonResultDto(LessonDetailDto Lesson, bool CodeCreated, string AccessCode, string Message);
+/// <summary>
+/// Kết quả xuất bản: bài sau khi xuất bản, có sinh mã mới không (chỉ khi bài đã giao lớp mà lớp đó chưa có mã, vd bài nháp chuyển từ dữ liệu cũ),
+/// mã của lớp khi bài giao đúng một lớp, và câu thông báo. Xuất bản không còn tự sinh mã: giáo viên bấm "Giao cho lớp" để có mã của từng lớp.
+/// </summary>
+public sealed record PublishLessonResultDto(LessonDetailDto Lesson, bool CodeCreated, string? AccessCode, string Message);
 
 /// <summary>
 /// Kết quả nhân bản: bài nháp mới, số di sản đã ẩn bị bỏ, lời nhắc khi lớp đích khác cấp, số bài kiểm tra đã chép kèm và số câu hỏi bị bỏ
@@ -299,7 +332,9 @@ public sealed record StudentLessonDto(
     IReadOnlyList<StudentSectionDto> Sections,
     IReadOnlyList<StudentHeritageCardDto> Heritages,
     IReadOnlyList<StudentQuizDto> Quizzes,
-    long? FocusQuizId = null);
+    long? FocusQuizId = null,
+    long? AssignedLessonId = null,
+    DateTime? DueAt = null);
 
 /// <summary>
 /// Xem thử của giáo viên ("Xem như học sinh"): đúng bài học như học sinh lớp đó thấy, kèm trạng thái hiện tại của bài (Nháp, Đã xuất bản, Lưu trữ)

@@ -2291,7 +2291,7 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("DSVHVN.Domain.Lessons.Lesson", b =>
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.AssignedLesson", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
@@ -2305,23 +2305,95 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(10)")
                         .HasColumnName("access_code");
 
+                    b.Property<DateTime>("AssignedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<long>("AssignedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("assigned_by");
+
                     b.Property<long>("ClassId")
                         .HasColumnType("bigint")
                         .HasColumnName("class_id");
+
+                    b.Property<DateTime?>("DueAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("due_at");
+
+                    b.Property<DateTime?>("NotifiedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("notified_at");
+
+                    b.Property<DateTime?>("OpenAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("open_at");
+
+                    b.Property<long>("PlannedLessonId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("planned_lesson_id");
+
+                    b.HasKey("Id")
+                        .HasName("PK_assigned_lessons");
+
+                    b.HasIndex("AccessCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_assigned_lessons_access_code")
+                        .HasFilter("[access_code] IS NOT NULL");
+
+                    b.HasIndex("AssignedBy");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("IX_assigned_lessons_class_id");
+
+                    b.HasIndex("PlannedLessonId", "ClassId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_assigned_lessons_planned_lesson_class");
+
+                    b.ToTable("assigned_lessons", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_assigned_lessons_due_after_open", "[due_at] IS NULL OR [open_at] IS NULL OR [due_at] > [open_at]");
+                        });
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.Lesson", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
                     b.Property<DateTime?>("CreatedAt")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("created_at");
 
+                    b.Property<int?>("CurriculumTopicId")
+                        .HasColumnType("int")
+                        .HasColumnName("curriculum_topic_id");
+
                     b.Property<DateTime?>("DeletedAt")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("deleted_at");
 
+                    b.Property<int>("GradeSubjectId")
+                        .HasColumnType("int")
+                        .HasColumnName("grade_subject_id");
+
                     b.Property<string>("KeyPoints")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("key_points");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("organization_id");
 
                     b.Property<string>("SampleNote")
                         .HasMaxLength(500)
@@ -2379,12 +2451,11 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("PK_lessons");
 
-                    b.HasIndex("AccessCode")
-                        .IsUnique()
-                        .HasDatabaseName("UX_lessons_access_code")
-                        .HasFilter("[access_code] IS NOT NULL");
+                    b.HasIndex("CurriculumTopicId");
 
-                    b.HasIndex("ClassId");
+                    b.HasIndex("GradeSubjectId");
+
+                    b.HasIndex("OrganizationId");
 
                     b.HasIndex("SampleReviewedBy");
 
@@ -2576,6 +2647,93 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.ToTable("lesson_visits", (string)null);
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.PlannedLesson", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("LessonId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lesson_id");
+
+                    b.Property<bool>("RequiresPrevious")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("requires_previous");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int")
+                        .HasColumnName("sort_order");
+
+                    b.Property<long>("TeachingPlanId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("teaching_plan_id");
+
+                    b.HasKey("Id")
+                        .HasName("PK_planned_lessons");
+
+                    b.HasIndex("LessonId");
+
+                    b.HasIndex("TeachingPlanId", "LessonId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_planned_lessons_plan_lesson");
+
+                    b.HasIndex("TeachingPlanId", "SortOrder")
+                        .HasDatabaseName("IX_planned_lessons_plan_order");
+
+                    b.ToTable("planned_lessons", (string)null);
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.TeachingPlan", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("GradeSubjectId")
+                        .HasColumnType("int")
+                        .HasColumnName("grade_subject_id");
+
+                    b.Property<long>("SchoolYearId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("school_year_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("PK_teaching_plans");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("GradeSubjectId");
+
+                    b.HasIndex("SchoolYearId", "GradeSubjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_teaching_plans_school_year_grade_subject");
+
+                    b.ToTable("teaching_plans", (string)null);
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Notifications.StudentNotification", b =>
                 {
                     b.Property<long>("Id")
@@ -2584,6 +2742,10 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnName("id");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("AssignedLessonId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("assigned_lesson_id");
 
                     b.Property<string>("Body")
                         .IsRequired()
@@ -2632,6 +2794,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("PK_student_notifications");
+
+                    b.HasIndex("AssignedLessonId");
 
                     b.HasIndex("LessonId");
 
@@ -3765,14 +3929,57 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Requester");
                 });
 
-            modelBuilder.Entity("DSVHVN.Domain.Lessons.Lesson", b =>
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.AssignedLesson", b =>
                 {
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Assigner")
+                        .WithMany()
+                        .HasForeignKey("AssignedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_assigned_lessons_assigned_by");
+
                     b.HasOne("DSVHVN.Domain.Classes.SchoolClass", "Class")
                         .WithMany()
                         .HasForeignKey("ClassId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_lessons_class_id");
+                        .HasConstraintName("fk_assigned_lessons_class_id");
+
+                    b.HasOne("DSVHVN.Domain.Lessons.PlannedLesson", "PlannedLesson")
+                        .WithMany("Assignments")
+                        .HasForeignKey("PlannedLessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_assigned_lessons_planned_lesson_id");
+
+                    b.Navigation("Assigner");
+
+                    b.Navigation("Class");
+
+                    b.Navigation("PlannedLesson");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.Lesson", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Curriculum.CurriculumTopic", "CurriculumTopic")
+                        .WithMany()
+                        .HasForeignKey("CurriculumTopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_lessons_curriculum_topic_id");
+
+                    b.HasOne("DSVHVN.Domain.Curriculum.GradeSubject", "GradeSubject")
+                        .WithMany()
+                        .HasForeignKey("GradeSubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lessons_grade_subject_id");
+
+                    b.HasOne("DSVHVN.Domain.Organizations.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lessons_organization_id");
 
                     b.HasOne("DSVHVN.Domain.Identity.User", "SampleReviewer")
                         .WithMany()
@@ -3793,7 +4000,11 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_lessons_teacher_id");
 
-                    b.Navigation("Class");
+                    b.Navigation("CurriculumTopic");
+
+                    b.Navigation("GradeSubject");
+
+                    b.Navigation("Organization");
 
                     b.Navigation("SampleReviewer");
 
@@ -3885,8 +4096,65 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Student");
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.PlannedLesson", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Lessons.Lesson", "Lesson")
+                        .WithMany("Plannings")
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_planned_lessons_lesson_id");
+
+                    b.HasOne("DSVHVN.Domain.Lessons.TeachingPlan", "TeachingPlan")
+                        .WithMany("Lessons")
+                        .HasForeignKey("TeachingPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_planned_lessons_teaching_plan_id");
+
+                    b.Navigation("Lesson");
+
+                    b.Navigation("TeachingPlan");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.TeachingPlan", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Creator")
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_plans_created_by");
+
+                    b.HasOne("DSVHVN.Domain.Curriculum.GradeSubject", "GradeSubject")
+                        .WithMany()
+                        .HasForeignKey("GradeSubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_plans_grade_subject_id");
+
+                    b.HasOne("DSVHVN.Domain.Classes.SchoolYear", "SchoolYear")
+                        .WithMany()
+                        .HasForeignKey("SchoolYearId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_plans_school_year_id");
+
+                    b.Navigation("Creator");
+
+                    b.Navigation("GradeSubject");
+
+                    b.Navigation("SchoolYear");
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Notifications.StudentNotification", b =>
                 {
+                    b.HasOne("DSVHVN.Domain.Lessons.AssignedLesson", "AssignedLesson")
+                        .WithMany()
+                        .HasForeignKey("AssignedLessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_student_notifications_assigned_lesson_id");
+
                     b.HasOne("DSVHVN.Domain.Lessons.Lesson", "Lesson")
                         .WithMany()
                         .HasForeignKey("LessonId")
@@ -3913,6 +4181,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_student_notifications_student_id");
+
+                    b.Navigation("AssignedLesson");
 
                     b.Navigation("Lesson");
 
@@ -4130,7 +4400,19 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                 {
                     b.Navigation("Heritages");
 
+                    b.Navigation("Plannings");
+
                     b.Navigation("Sections");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.PlannedLesson", b =>
+                {
+                    b.Navigation("Assignments");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.TeachingPlan", b =>
+                {
+                    b.Navigation("Lessons");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Questions.Question", b =>

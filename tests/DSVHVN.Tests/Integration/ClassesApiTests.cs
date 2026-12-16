@@ -4,6 +4,7 @@ using DSVHVN.Domain.Audit;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Lessons;
 using DSVHVN.Domain.Quizzes;
+using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -159,8 +160,7 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         await factory.WithDbAsync(async db =>
         {
-            db.Lessons.Add(new Lesson { TeacherId = school.Teacher.Id, ClassId = schoolClass.Id, Title = "Hoàng thành Thăng Long" });
-            return await db.SaveChangesAsync();
+            return (await TestLessons.AddForClassAsync(db, new Lesson { TeacherId = school.Teacher.Id, Title = "Hoàng thành Thăng Long" }, schoolClass.Id)).Id;
         });
 
         var body = new { name = "5A", grade = 10, schoolYearId = schoolClass.SchoolYearId };
@@ -190,9 +190,8 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         var lessonId = await factory.WithDbAsync(async db =>
         {
-            var lesson = new Lesson { TeacherId = school.Teacher.Id, ClassId = schoolClass.Id, Title = "Bài 1", Status = ContentStatus.PUBLISHED };
-            db.Lessons.Add(lesson);
-            await db.SaveChangesAsync();
+            var lesson = await TestLessons.AddForClassAsync(db,
+                new Lesson { TeacherId = school.Teacher.Id, Title = "Bài 1", Status = ContentStatus.PUBLISHED }, schoolClass.Id);
             db.Quizzes.Add(new Quiz { LessonId = lesson.Id, CreatedBy = school.Teacher.Id, Name = "Kiểm tra 15 phút", Status = QuizStatus.PUBLISHED });
             await db.SaveChangesAsync();
             return lesson.Id;

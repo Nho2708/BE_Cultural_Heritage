@@ -51,7 +51,7 @@ public static partial class ValidationRules
         return rule.Must(v => !string.IsNullOrWhiteSpace(v)).WithErrorCode(message.Code).WithMessage(message.Text);
     }
 
-    public static IRuleBuilderOptions<T, string?> WithAppMessage<T>(this IRuleBuilderOptions<T, string?> rule, AppMessage message) =>
+    public static IRuleBuilderOptions<T, TProperty> WithAppMessage<T, TProperty>(this IRuleBuilderOptions<T, TProperty> rule, AppMessage message) =>
         rule.WithErrorCode(message.Code).WithMessage(message.Text);
 
     /// <summary>Chuỗi bắt buộc, sau khi cắt khoảng trắng không dài quá <paramref name="max"/>.</summary>

@@ -1,4 +1,5 @@
 using DSVHVN.Application.Common;
+using DSVHVN.Application.Lessons;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Rules;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,7 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
     private IQueryable<Domain.Quizzes.Quiz> PublishedQuizzes(StudentContext student, DateTime now) =>
         db.Quizzes.Where(q => q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED)
                               && (q.OpenAt == null || q.OpenAt <= now)
-                              && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.ClassId == student.ClassId);
+                              && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)));
 
     // ---- Trang học ----
 
@@ -55,7 +56,7 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
         var openQuizzes = await db.Quizzes.AsNoTracking()
             .Where(q => q.DeletedAt == null && q.Status == QuizStatus.PUBLISHED
                         && (q.OpenAt == null || q.OpenAt <= now) && (q.CloseAt == null || q.CloseAt > now)
-                        && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.ClassId == student.ClassId
+                        && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId))
                         && !db.Attempts.Any(a => a.QuizId == q.Id && a.StudentId == student.Id))
             .OrderBy(q => q.CloseAt == null).ThenBy(q => q.CloseAt).ThenBy(q => q.Id)
             .Take(OpenQuizLimit)
@@ -76,7 +77,8 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
         var visits = await db.LessonVisits.AsNoTracking().Where(v => v.StudentId == student.Id).Select(v => new { v.LessonId, v.LastOpenedAt }).ToListAsync(ct);
         var lessonIds = attempts.Select(a => a.LessonId).Concat(visits.Select(v => v.LessonId)).Distinct().ToList();
         var lessons = await db.Lessons.AsNoTracking().Where(l => lessonIds.Contains(l.Id) && l.DeletedAt == null)
-            .Select(l => new { l.Id, l.Title, l.AccessCode, l.Status,
+            .Select(l => new { l.Id, l.Title, l.Status,
+                AccessCode = db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == l.Id && a.ClassId == student.ClassId).Select(a => a.AccessCode).FirstOrDefault(),
                 Published = db.Quizzes.Count(q => q.LessonId == l.Id && q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED)) })
             .ToListAsync(ct);
         var myLessons = lessons
@@ -99,13 +101,16 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
         var submittedDates = finished.Where(a => a.SubmittedAt != null).Select(a => a.SubmittedAt!.Value).ToList();
         int? streakDays = AttemptRules.StreakDays(submittedDates, now);
 
-        // Cấp 1: bài thầy cô đã xuất bản cho lớp hiện thẳng trên con đường, số thẻ album và lời cổ vũ theo bài chưa xong.
+        // Bài đã giao cho lớp theo thứ tự kế hoạch, kèm trạng thái khóa (mọi cấp).
+        var plan = await StudentLessonAccess.ForClassAsync(db, student.Id, student.ClassId, now, ct);
+
+        // Cấp 1: bài thầy cô đã giao cho lớp hiện thẳng trên con đường, số thẻ album và lời cổ vũ theo bài chưa xong.
         IReadOnlyList<StudentClassLessonDto> classLessons = [];
         int? albumCollected = null, albumTotal = null;
         string? cheer = null;
         if (student.Level == 1)
         {
-            classLessons = await ClassLessonsAsync(student, ct);
+            classLessons = await ClassLessonsAsync(student, plan, ct);
             var album = await albums.LoadAsync(student, ct);
             albumCollected = album.Collected;
             albumTotal = album.Total;
@@ -118,23 +123,25 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
             openQuizzes.Select(q => new StudentOpenQuizDto(
                 q.Id, q.Name, q.LessonId, q.LessonTitle, q.OpenAt, q.CloseAt, AttemptRules.EffectiveTimeLimit(student.Level, q.TimeLimitMinutes),
                 q.Questions, q.NeedsCode && student.Level != 1, q.NeedsCode && student.Level != 1 ? NeedsLessonCodeLabel : null)).ToList(),
-            myLessons, recentBadges, classLessons, albumCollected, albumTotal, streakDays, cheer);
+            myLessons, recentBadges, classLessons, albumCollected, albumTotal, streakDays, cheer, PlanLessonsOf(plan, student.Level));
     }
 
+    /// <summary>Danh sách bài theo kế hoạch cho trang học và tiến độ; mã bài chỉ hiện khi em đã mở bài hoặc học cấp 1.</summary>
+    private static List<StudentPlanLessonDto> PlanLessonsOf(IEnumerable<ClassPlanLesson> plan, int level) =>
+        plan.Select(p => new StudentPlanLessonDto(
+            p.LessonId, p.Title, level == 1 || p.Opened ? p.AccessCode : null, p.SortOrder, p.RequiresPrevious, p.Completed, p.Locked,
+            p.Locked ? p.PreviousLessonTitle : null, p.OpenAt, p.DueAt, p.NotOpenYet)).ToList();
+
     /// <summary>
-    /// Cấp 1: các bài Đã xuất bản, chưa xóa của lớp em theo thứ tự học (tạo bài trước thì học trước), tối đa 30 bài mới nhất. Mỗi bài kèm ảnh và tên di sản,
+    /// Cấp 1: các bài Đã xuất bản, chưa xóa đã giao cho lớp em theo thứ tự kế hoạch dạy học, tối đa 30 bài cuối. Mỗi bài kèm ảnh và tên di sản, trạng thái khóa,
     /// số bài chơi đã phát hành và em đã nộp, số sao cao nhất và đã xong chưa.
     /// </summary>
-    private async Task<IReadOnlyList<StudentClassLessonDto>> ClassLessonsAsync(StudentContext student, CancellationToken ct)
+    private async Task<IReadOnlyList<StudentClassLessonDto>> ClassLessonsAsync(StudentContext student, IReadOnlyList<ClassPlanLesson> plan, CancellationToken ct)
     {
-        var lessons = await db.Lessons.AsNoTracking()
-            .Where(l => l.ClassId == student.ClassId && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
-            .OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id)
-            .Take(AlbumRules.ClassLessonLimit)
-            .Select(l => new { l.Id, l.Title, l.AccessCode, l.CreatedAt })
-            .ToListAsync(ct);
+        var lessons = plan.DistinctBy(p => p.LessonId).TakeLast(AlbumRules.ClassLessonLimit)
+            .Select(p => new { Id = p.LessonId, p.Title, p.AccessCode, p.CreatedAt, p.Locked, p.PreviousLessonTitle, p.NotOpenYet })
+            .ToList();
         if (lessons.Count == 0) return [];
-        lessons.Reverse();
         var lessonIds = lessons.Select(l => l.Id).ToList();
 
         var heritages = await db.LessonHeritages.AsNoTracking()
@@ -163,7 +170,8 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
             return new StudentClassLessonDto(
                 l.Id, l.Title, l.AccessCode ?? string.Empty, l.CreatedAt, own.Select(h => h.ThumbnailUrl).FirstOrDefault(),
                 own.Select(h => h.Name ?? string.Empty).Take(AlbumRules.HeritageNamesPerLesson).ToList(), published.Count, done, stars,
-                AttemptRules.IsLessonCompleted(completed.Contains(l.Id), published.Count, done));
+                AttemptRules.IsLessonCompleted(completed.Contains(l.Id), published.Count, done),
+                l.Locked, l.Locked ? l.PreviousLessonTitle : null, l.NotOpenYet);
         }).ToList();
     }
 
@@ -248,7 +256,9 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
 
         int? totalStars = student.Level == 1 ? finished.Sum(a => AttemptRules.Stars(a.Score ?? 0m, a.TotalPoint ?? 0m)) : null;
         var percent = published.Count == 0 ? 0m : Math.Round(submitted * 100m / published.Count, 1, MidpointRounding.AwayFromZero);
+        var plan = await StudentLessonAccess.ForClassAsync(db, student.Id, student.ClassId, now, ct);
         return new StudentProgressDto(
-            student.Level, student.LevelName, submitted, published.Count, percent, completed, byLesson.Count, finished.Count, totalStars, masteryRows, earned);
+            student.Level, student.LevelName, submitted, published.Count, percent, completed, byLesson.Count, finished.Count, totalStars, masteryRows, earned,
+            PlanLessonsOf(plan, student.Level));
     }
 }

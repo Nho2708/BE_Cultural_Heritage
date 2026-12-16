@@ -59,7 +59,7 @@ public sealed class AttemptLifecycle(IAppDbContext db, TimeProvider clock)
                 a.StartedAt,
                 a.Quiz!.TimeLimitMinutes,
                 a.Quiz.CloseAt,
-                Grade = a.Quiz.Lesson!.Class!.Grade,
+                Grade = a.Student!.Class!.Grade,
             })
             .ToListAsync(ct);
 

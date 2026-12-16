@@ -172,7 +172,7 @@ public sealed class LessonAiApiTests(ApiFactory factory) : IClassFixture<ApiFact
     {
         var (school, lessonId, heritageId) = await LessonAsync(2);
         var token = school.TeacherToken;
-        await _k.Classroom.AddStudentAsync(token, (await _k.GetAsync(token, lessonId)).ClassId, "Trần Thị Bích Ngọc");
+        await _k.Classroom.AddStudentAsync(token, (await _k.GetAsync(token, lessonId)).ClassId!.Value, "Trần Thị Bích Ngọc");
 
         var first = await _k.ComposeAsync(token, lessonId);
         Assert.Equal((19, 1), (first.AiQuota.Remaining, first.AiQuota.Used));

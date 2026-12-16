@@ -79,6 +79,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<LessonSection> LessonSections => Set<LessonSection>();
     public DbSet<LessonCompletion> LessonCompletions => Set<LessonCompletion>();
     public DbSet<LessonVisit> LessonVisits => Set<LessonVisit>();
+    public DbSet<TeachingPlan> TeachingPlans => Set<TeachingPlan>();
+    public DbSet<PlannedLesson> PlannedLessons => Set<PlannedLesson>();
+    public DbSet<AssignedLesson> AssignedLessons => Set<AssignedLesson>();
     public DbSet<DSVHVN.Domain.Notifications.StudentNotification> StudentNotifications => Set<DSVHVN.Domain.Notifications.StudentNotification>();
     public DbSet<AiGeneration> AiGenerations => Set<AiGeneration>();
 
@@ -142,6 +145,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         if (!Database.IsSqlServer()) return;
         await Database.ExecuteSqlInterpolatedAsync(
             $"SELECT id FROM classes WITH (UPDLOCK, HOLDLOCK) WHERE id = {classId}", cancellationToken);
+    }
+
+    /// <summary>Như <see cref="LockClassAsync"/> nhưng khóa dòng bài học, để các thao tác ghi trên bài kiểm tra của cùng một bài học chạy tuần tự.</summary>
+    public async Task LockLessonAsync(long lessonId, CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException("LockLessonAsync phải được gọi bên trong giao dịch.");
+        if (!Database.IsSqlServer()) return;
+        await Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT id FROM lessons WITH (UPDLOCK, HOLDLOCK) WHERE id = {lessonId}", cancellationToken);
     }
 
     /// <summary>

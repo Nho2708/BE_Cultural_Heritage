@@ -23,6 +23,12 @@ public class StudentNotification : IHasCreatedAt
     public long LessonId { get; set; }
     public Lesson? Lesson { get; set; }
 
+    /// <summary>
+    /// Bài học đã giao cho lớp của em mà thông báo nói tới (biết lớp và mã bài học của lớp). NULL với thông báo cũ không xác định được lớp.
+    /// </summary>
+    public long? AssignedLessonId { get; set; }
+    public AssignedLesson? AssignedLesson { get; set; }
+
     /// <summary>Bài kiểm tra được giao; NULL với thông báo về bài học.</summary>
     public long? QuizId { get; set; }
     public Quiz? Quiz { get; set; }

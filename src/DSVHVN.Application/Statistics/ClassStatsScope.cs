@@ -16,7 +16,7 @@ internal static class ClassStatsScope
     /// <summary>Mọi lượt (kể cả đang làm) của học sinh đang hoạt động ở bài kiểm tra của lớp.</summary>
     public static IQueryable<Attempt> AllAttempts(this IAppDbContext db, long classId) =>
         db.Attempts.Where(a => a.Student!.ClassId == classId && a.Student.DeletedAt == null && a.Student.IsActive
-                               && a.Quiz!.DeletedAt == null && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.ClassId == classId);
+                               && a.Quiz!.DeletedAt == null && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)));
 
     /// <summary>Lượt đã nộp hoặc hết giờ tự nộp của học sinh đang hoạt động ở bài kiểm tra của lớp.</summary>
     public static IQueryable<Attempt> FinishedAttempts(this IAppDbContext db, long classId) =>
@@ -26,5 +26,5 @@ internal static class ClassStatsScope
     public static IQueryable<AttemptAnswer> FinishedAnswers(this IAppDbContext db, long classId) =>
         db.AttemptAnswers.Where(a => a.Attempt!.Status != AttemptStatus.IN_PROGRESS
                                      && a.Attempt.Student!.ClassId == classId && a.Attempt.Student.DeletedAt == null && a.Attempt.Student.IsActive
-                                     && a.Attempt.Quiz!.DeletedAt == null && a.Attempt.Quiz.Lesson!.DeletedAt == null && a.Attempt.Quiz.Lesson.ClassId == classId);
+                                     && a.Attempt.Quiz!.DeletedAt == null && a.Attempt.Quiz.Lesson!.DeletedAt == null && a.Attempt.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)));
 }

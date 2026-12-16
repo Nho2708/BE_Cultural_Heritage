@@ -124,10 +124,11 @@ public sealed class StudentLessonApiTests(ApiFactory factory) : IClassFixture<Ap
         Assert.Contains(dto.Sections, s => s.Type == LessonSectionType.MILESTONE);
         Assert.Equal(lesson.Summary, dto.Summary);
 
-        // Giáo viên vẫn thấy đủ các phần đã soạn và cảnh báo phần thuộc khung cấp khác.
+        // Bài viết cho môn của khối 8 nên với giáo viên bài vẫn theo khung cấp 2: đủ các phần đã soạn, không cảnh báo phần thuộc khung cấp khác.
         var teacherView = await _k.GetAsync(school.TeacherToken, lesson.Id);
         Assert.Equal(lesson.Sections.Count, teacherView.Sections.Count);
-        Assert.Contains(teacherView.Readiness.Warnings, w => w.Contains("thuộc khung của cấp khác"));
+        Assert.Equal(2, teacherView.SchoolLevel);
+        Assert.DoesNotContain(teacherView.Readiness.Warnings, w => w.Contains("thuộc khung của cấp khác"));
     }
 
     // ---- Điều kiện mở bài ----

@@ -1,3 +1,4 @@
+using DSVHVN.Application.Lessons;
 using DSVHVN.Application.Questions;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Rules;
@@ -68,7 +69,7 @@ public sealed record QuizRowDto(
     string? Name,
     long LessonId,
     string? LessonTitle,
-    long ClassId,
+    long? ClassId,
     string? ClassName,
     int Grade,
     int SchoolLevel,
@@ -86,7 +87,8 @@ public sealed record QuizRowDto(
     int StudentCount,
     DateTime? PublishedAt,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    IReadOnlyList<LessonAssignmentBriefDto>? Classes = null);
 
 public sealed record QuizPageDto(IReadOnlyList<QuizRowDto> Items, int Page, int PageSize, int TotalItems, int TotalPages);
 
@@ -133,7 +135,7 @@ public sealed record QuizDetailDto(
     string? LessonTitle,
     ContentStatus? LessonStatus,
     string? LessonAccessCode,
-    long ClassId,
+    long? ClassId,
     string? ClassName,
     int Grade,
     int SchoolLevel,
@@ -160,7 +162,8 @@ public sealed record QuizDetailDto(
     int StudentCount,
     string? PublishNotice,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    IReadOnlyList<LessonAssignmentBriefDto>? Classes = null);
 
 public sealed record PublishQuizResultDto(QuizDetailDto Quiz, string Message);
 

@@ -70,7 +70,8 @@ public sealed class LessonProgressService(IAppDbContext db, StudentLessonService
         var recallTypes = AlbumRules.RecallTypes;
         var rows = await db.AttemptAnswers.AsNoTracking()
             .Where(a => a.Attempt!.StudentId == resolved.StudentId && a.Attempt.Status != AttemptStatus.IN_PROGRESS
-                        && a.Attempt.Quiz!.Lesson!.ClassId == resolved.ClassId && a.Attempt.Quiz.LessonId != resolved.Lesson.Id
+                        && a.Attempt.Quiz!.Lesson!.Plannings.Any(p => p.Assignments.Any(x => x.ClassId == resolved.ClassId))
+                        && a.Attempt.Quiz.LessonId != resolved.Lesson.Id
                         && a.Attempt.Quiz.Lesson.DeletedAt == null
                         && a.Question!.DeletedAt == null && a.Question.QuestionType != null && recallTypes.Contains(a.Question.QuestionType.Value))
             .Select(a => new

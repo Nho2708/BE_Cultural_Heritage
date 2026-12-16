@@ -5,17 +5,17 @@ using DSVHVN.Application.Curriculum;
 using DSVHVN.Application.Quizzes;
 using DSVHVN.Application.Speech;
 using DSVHVN.Domain.Classes;
+using DSVHVN.Domain.Curriculum;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Lessons;
 using DSVHVN.Domain.Rules;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace DSVHVN.Application.Lessons;
 
 /// <summary>
-/// Phạm vi bài học của giáo viên: bài do chính người gọi tạo, ở lớp của trường mình chưa xóa mềm, bài chưa xóa mềm.
-/// Bài của giáo viên khác (kể cả cùng trường), của trường khác hay của lớp đã xóa đều như không tồn tại (404).
+/// Phạm vi bài học của giáo viên: bài do chính người gọi soạn, thuộc trường của mình, chưa xóa mềm.
+/// Bài của giáo viên khác (kể cả cùng trường) hay của trường khác đều như không tồn tại (404).
 /// </summary>
 internal static class LessonScope
 {
@@ -23,15 +23,14 @@ internal static class LessonScope
     {
         if (actor.Role != RoleCode.TEACHER) throw AppException.Forbidden(Messages.Forbidden);
         var orgId = actor.RequireOrganizationId();
-        return db.Lessons.Where(l => l.TeacherId == actor.UserId && l.DeletedAt == null
-                                     && l.Class!.OrganizationId == orgId && l.Class.DeletedAt == null);
+        return db.Lessons.Where(l => l.TeacherId == actor.UserId && l.DeletedAt == null && l.OrganizationId == orgId);
     }
 
-    /// <summary>Bài của giáo viên kèm lớp và các phần nội dung.</summary>
+    /// <summary>Bài của giáo viên kèm môn của khối (và môn) và các phần nội dung.</summary>
     public static async Task<Lesson> FindLessonAsync(this IAppDbContext db, Actor actor, long lessonId, string action, bool tracking,
         CancellationToken ct)
     {
-        var query = db.LessonsOf(actor).Include(l => l.Class).Include(l => l.Sections).AsQueryable();
+        var query = db.LessonsOf(actor).Include(l => l.GradeSubject).ThenInclude(g => g!.Subject).Include(l => l.Sections).AsQueryable();
         if (!tracking) query = query.AsNoTracking();
         return await query.SingleOrDefaultAsync(l => l.Id == lessonId, ct)
                ?? throw AppException.NotFound(Messages.NotFound(action, "bài học của bạn"));
@@ -52,11 +51,11 @@ public sealed class RandomLessonCodeGenerator : ILessonCodeGenerator
 /// <summary>Dựng chi tiết bài học cho giáo viên: nội dung, khung của cấp, điều kiện xuất bản, bài kiểm tra, hạn mức lượt AI.</summary>
 public sealed class LessonDetailBuilder(IAppDbContext db, PlanGuard plans, LessonMaterialService materialService)
 {
-    /// <summary>Người gọi phải nạp sẵn <c>Class</c> và <c>Sections</c> của bài.</summary>
+    /// <summary>Người gọi phải nạp sẵn <c>GradeSubject</c> (kèm <c>Subject</c>) và <c>Sections</c> của bài.</summary>
     public async Task<LessonDetailDto> BuildAsync(Lesson lesson, CancellationToken ct)
     {
-        var schoolClass = lesson.Class!;
-        var level = SchoolClass.SchoolLevelOf(schoolClass.Grade);
+        var grade = lesson.GradeSubject!.GradeId;
+        var level = SchoolClass.SchoolLevelOf(grade);
         var frame = LessonFrames.For(level);
 
         var heritages = await LoadHeritagesAsync(lesson.Id, ct);
@@ -70,17 +69,23 @@ public sealed class LessonDetailBuilder(IAppDbContext db, PlanGuard plans, Lesso
         var words = LessonChecks.MainWordCount(lesson.Summary, views.Where(v => frame.Allows(v.Type)));
 
         var quizCount = await db.Quizzes.CountAsync(q => q.LessonId == lesson.Id && q.DeletedAt == null, ct);
-        var quota = await plans.GetAiQuotaAsync(schoolClass.OrganizationId, ct);
+        var quota = await plans.GetAiQuotaAsync(lesson.OrganizationId, ct);
         var sample = lesson.SampleStatus is null
             ? null
             : LessonSampleMapper.ToDto(lesson, (await LessonSampleMapper.UseCountsAsync(db, [lesson.Id], ct)).GetValueOrDefault(lesson.Id));
-        var topics = (await CurriculumTopicLookup.ForLessonsAsync(db, [(lesson.Id, schoolClass.Grade)], ct)).GetValueOrDefault(lesson.Id) ?? [];
+        var topics = (await CurriculumTopicLookup.ForLessonsAsync(db, [(lesson.Id, grade)], ct)).GetValueOrDefault(lesson.Id) ?? [];
+
+        // Chi tiết bài chỉ người soạn xem: "đang dạy lớp" tính theo người soạn.
+        var owner = new Actor(lesson.TeacherId, RoleCode.TEACHER, lesson.OrganizationId, null);
+        var assignments = await AssignmentReader.LoadAsync(db, owner, db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == lesson.Id), ct);
+        var single = assignments.Count == 1 ? assignments[0] : null;
 
         return new LessonDetailDto(
-            lesson.Id, lesson.Title, schoolClass.Id, schoolClass.Name, schoolClass.Grade, level, SchoolLevels.NameOf(level),
-            lesson.Status, lesson.AccessCode, lesson.AccessCode is null ? null : $"/bai-hoc/{lesson.AccessCode}",
+            lesson.Id, lesson.Title, single?.ClassId, single?.ClassName, grade, level, SchoolLevels.NameOf(level),
+            lesson.Status, single?.AccessCode, single?.AccessPath,
             lesson.Summary, keyPoints, sections.Select(s => LessonMapper.ToDto(s, materials)).ToList(), heritages,
-            LessonFrameDto.From(frame), words, LessonMapper.ToDto(check), quizCount, quota, lesson.CreatedAt, lesson.UpdatedAt, sample, topics);
+            LessonFrameDto.From(frame), words, LessonMapper.ToDto(check), quizCount, quota, lesson.CreatedAt, lesson.UpdatedAt, sample, topics,
+            lesson.GradeSubjectId, lesson.GradeSubject.Subject?.Name, lesson.CurriculumTopicId, assignments);
     }
 
     /// <summary>Di sản của bài chưa xóa mềm (kể cả đã ẩn: giáo viên cần thấy để thay).</summary>
@@ -93,9 +98,9 @@ public sealed class LessonDetailBuilder(IAppDbContext db, PlanGuard plans, Lesso
 }
 
 /// <summary>
-/// Bài học của giáo viên cho lớp của mình (màn hình Bài học của tôi, Tạo bài học, Soạn bài học, Mã bài học, Nhân bản bài học sang lớp khác).
-/// Bài là của riêng giáo viên tạo và dành cho đúng một lớp; cấp của bài là cấp của lớp. Trạng thái: Nháp, Đã xuất bản (có mã bài học
-/// sinh lần đầu xuất bản) và Lưu trữ; không trở về Nháp.
+/// Bài học của giáo viên (màn hình Bài học của tôi, Tạo bài học, Soạn bài học, Nhân bản bài học). Bài là của riêng giáo viên soạn, dành cho MỘT môn
+/// của một khối (cấp của bài là cấp của khối) và không gắn lớp: xuất bản xong thì giao cho các lớp ở <see cref="TeachingPlanService"/>, mỗi lớp một mã bài học.
+/// Trạng thái: Nháp, Đã xuất bản và Lưu trữ; không trở về Nháp.
 /// </summary>
 public sealed class LessonService(
     IAppDbContext db,
@@ -103,17 +108,18 @@ public sealed class LessonService(
     PlanGuard plans,
     LessonMaterialService materialService,
     LessonDetailBuilder detailBuilder,
-    ILessonCodeGenerator codeGenerator,
+    LessonCodeIssuer codeIssuer,
     SpeechWarmUp speechWarmUp,
-    TimeProvider clock,
-    ILogger<LessonService> logger)
+    TimeProvider clock)
 {
     // ---- Danh sách, chi tiết, thư viện ----
 
     public async Task<LessonPageDto> ListAsync(Actor actor, LessonListQuery query, CancellationToken ct)
     {
         var lessons = db.LessonsOf(actor).AsNoTracking();
-        if (query.ClassId is { } classId) lessons = lessons.Where(l => l.ClassId == classId);
+        if (query.ClassId is { } classId) lessons = lessons.Where(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)));
+        if (query.GradeSubjectId is { } gradeSubjectId) lessons = lessons.Where(l => l.GradeSubjectId == gradeSubjectId);
+        if (query.Grade is { } grade) lessons = lessons.Where(l => l.GradeSubject!.GradeId == grade);
         if (query.Status is { } status) lessons = lessons.Where(l => l.Status == status);
         if (query.HeritageType is { } type)
             lessons = lessons.Where(l => l.Heritages.Any(h => h.Heritage!.HeritageType == type));
@@ -135,8 +141,8 @@ public sealed class LessonService(
             .Select(l => new
             {
                 Lesson = l,
-                ClassName = l.Class!.Name,
-                l.Class.Grade,
+                l.GradeSubject!.GradeId,
+                SubjectName = l.GradeSubject.Subject!.Name,
                 Quizzes = db.Quizzes.Count(q => q.LessonId == l.Id && q.DeletedAt == null),
             });
         var page = await rows.ToPagedAsync(query.Page, query.PageSize, ct);
@@ -151,15 +157,24 @@ public sealed class LessonService(
         var difficulties = await LessonDifficultyReader.ReadAsync(db, ids, ct);
         var inLibrary = page.Items.Where(r => r.Lesson.SampleStatus is not null).Select(r => r.Lesson.Id).ToList();
         var useCounts = await LessonSampleMapper.UseCountsAsync(db, inLibrary, ct);
+        var assigned = (await db.AssignedLessons.AsNoTracking()
+                .Where(a => ids.Contains(a.PlannedLesson!.LessonId) && a.Class!.DeletedAt == null)
+                .OrderBy(a => a.Class!.Name).ThenBy(a => a.Id)
+                .Select(a => new { a.PlannedLesson!.LessonId, Dto = new LessonAssignmentBriefDto(a.Id, a.ClassId, a.Class!.Name, a.AccessCode) })
+                .ToListAsync(ct))
+            .ToLookup(a => a.LessonId, a => a.Dto);
 
         var items = page.Items.Select(r =>
         {
             var level = difficulties.GetValueOrDefault(r.Lesson.Id);
+            var classes = assigned[r.Lesson.Id].ToList();
+            var single = classes.Count == 1 ? classes[0] : null;
             return new LessonRowDto(
-                r.Lesson.Id, r.Lesson.Title, r.Lesson.ClassId, r.ClassName, r.Grade, SchoolClass.SchoolLevelOf((byte)r.Grade),
-                r.Lesson.Status, r.Lesson.AccessCode, byLesson[r.Lesson.Id].ToList(), r.Quizzes, r.Lesson.CreatedAt, r.Lesson.UpdatedAt,
+                r.Lesson.Id, r.Lesson.Title, single?.ClassId, single?.ClassName, r.GradeId, SchoolClass.SchoolLevelOf(r.GradeId),
+                r.Lesson.Status, single?.AccessCode, byLesson[r.Lesson.Id].ToList(), r.Quizzes, r.Lesson.CreatedAt, r.Lesson.UpdatedAt,
                 level, LessonDifficulty.LabelOf(level),
-                r.Lesson.SampleStatus is null ? null : LessonSampleMapper.ToDto(r.Lesson, useCounts.GetValueOrDefault(r.Lesson.Id)));
+                r.Lesson.SampleStatus is null ? null : LessonSampleMapper.ToDto(r.Lesson, useCounts.GetValueOrDefault(r.Lesson.Id)),
+                r.Lesson.GradeSubjectId, r.SubjectName, r.Lesson.CurriculumTopicId, classes);
         }).ToList();
         return new LessonPageDto(items, page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
@@ -181,7 +196,8 @@ public sealed class LessonService(
     // ---- Tạo ----
 
     /// <summary>
-    /// Tạo bài học nháp cho một lớp của giáo viên: cần gói hiệu lực; 1-10 di sản đã xuất bản; cấp của bài là cấp của lớp.
+    /// Tạo bài học nháp cho một môn của khối: cần gói hiệu lực; môn của khối và môn học đang dùng; 1-10 di sản đã xuất bản; chủ đề chương trình (nếu chọn) đang dùng
+    /// và cùng môn của khối. Cấp của bài là cấp của khối. Bài chưa giao lớp nào.
     /// </summary>
     public async Task<LessonDetailDto> CreateAsync(Actor actor, CreateLessonRequest request, CancellationToken ct)
     {
@@ -189,7 +205,8 @@ public sealed class LessonService(
         var orgId = actor.RequireOrganizationId();
         await validator.EnsureValidAsync(request, ct);
 
-        var schoolClass = await db.FindClassAsync(actor, request.ClassId!.Value, "tạo bài học", tracking: false, ct);
+        var gradeSubject = await GradeSubjectForLessonAsync(request.GradeSubjectId!.Value, currentId: null, ct);
+        var topicId = await TopicForLessonAsync(request.CurriculumTopicId, gradeSubject.Id, ct);
         await EnsureEffectivePlanAsync(orgId, "tạo bài học", ct);
         var heritageIds = request.HeritageIds!.Distinct().ToList();
         await EnsureAllPublishedAsync(heritageIds, ct);
@@ -197,7 +214,9 @@ public sealed class LessonService(
         var lesson = new Lesson
         {
             TeacherId = actor.UserId,
-            ClassId = schoolClass.Id,
+            OrganizationId = orgId,
+            GradeSubjectId = gradeSubject.Id,
+            CurriculumTopicId = topicId,
             Title = request.Title!.Trim(),
             Status = ContentStatus.DRAFT,
             Heritages = heritageIds.Select(id => new LessonHeritage { HeritageId = id }).ToList(),
@@ -205,7 +224,7 @@ public sealed class LessonService(
         db.Lessons.Add(lesson);
         await db.SaveChangesAsync(ct);
 
-        lesson.Class = schoolClass;
+        lesson.GradeSubject = gradeSubject;
         return await detailBuilder.BuildAsync(lesson, ct);
     }
 
@@ -231,7 +250,21 @@ public sealed class LessonService(
         if (lesson.Status == ContentStatus.ARCHIVED)
             throw AppException.BusinessRule(Messages.Blocked("lưu bài học", "Bài học đã lưu trữ. Hãy xuất bản lại trước khi sửa."));
 
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        if (request.GradeSubjectId is { } newGradeSubjectId && newGradeSubjectId != lesson.GradeSubjectId)
+        {
+            if (await db.PlannedLessons.AnyAsync(p => p.LessonId == lesson.Id, ct))
+                throw AppException.BusinessRule(Messages.Blocked("đổi môn học của khối của bài",
+                    "Bài đã nằm trong kế hoạch dạy học (đã giao cho lớp). Hãy nhân bản bài sang môn của khối khác."));
+            var gradeSubject = await GradeSubjectForLessonAsync(newGradeSubjectId, lesson.GradeSubjectId, ct);
+            lesson.GradeSubjectId = gradeSubject.Id;
+            lesson.GradeSubject = gradeSubject;
+            // Chủ đề cũ thuộc môn của khối cũ thì bỏ.
+            if (lesson.CurriculumTopicId is not null && request.CurriculumTopicId is null) lesson.CurriculumTopicId = null;
+        }
+        if (request.CurriculumTopicId is { } topic)
+            lesson.CurriculumTopicId = topic == 0 ? null : await TopicForLessonAsync(topic, lesson.GradeSubjectId, ct);
+
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         var frame = LessonFrames.For(level);
 
         var currentIds = await db.LessonHeritages.Where(lh => lh.LessonId == lesson.Id).Select(lh => lh.HeritageId).ToListAsync(ct);
@@ -320,22 +353,21 @@ public sealed class LessonService(
     // ---- Xuất bản, lưu trữ, xóa ----
 
     /// <summary>
-    /// Xuất bản bài Nháp hoặc xuất bản lại bài Lưu trữ, cần đủ điều kiện xuất bản. Lần xuất bản đầu hệ thống sinh MỘT mã bài học
-    /// (<c>BH</c> + 6 ký tự, bỏ 0, O, 1, I; trùng thì thử mã khác, tối đa 5 lần); xuất bản lại giữ nguyên mã. Không cần gói hiệu lực.
-    /// Xuất bản bài đã xuất bản không đổi gì (không sinh mã mới). Các lần xuất bản của cùng một lớp chạy tuần tự để hai lần bấm đồng thời
-    /// không sinh hai mã khác nhau.
+    /// Xuất bản bài Nháp hoặc xuất bản lại bài Lưu trữ, cần đủ điều kiện xuất bản. Không cần gói hiệu lực. Xuất bản KHÔNG tự sinh mã: giáo viên giao bài cho lớp
+    /// để có mã của từng lớp. Riêng bài đã giao lớp mà lớp chưa có mã (bài nháp chuyển từ dữ liệu cũ) thì lần xuất bản này sinh mã cho các lớp đó
+    /// (<c>BH</c> + 6 ký tự; trùng thì thử mã khác, tối đa 5 lần). Xuất bản bài đã xuất bản không đổi gì. Các lần xuất bản của cùng một bài chạy tuần tự.
     /// </summary>
     public async Task<PublishLessonResultDto> PublishAsync(Actor actor, long lessonId, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var classId = await db.LessonsOf(actor).Where(l => l.Id == lessonId).Select(l => (long?)l.ClassId).SingleOrDefaultAsync(ct)
-                      ?? throw AppException.NotFound(Messages.NotFound("xuất bản bài học", "bài học của bạn"));
-        await db.LockClassAsync(classId, ct);
+        if (!await db.LessonsOf(actor).AnyAsync(l => l.Id == lessonId, ct))
+            throw AppException.NotFound(Messages.NotFound("xuất bản bài học", "bài học của bạn"));
+        await db.LockLessonAsync(lessonId, ct);
 
         var lesson = await db.FindLessonAsync(actor, lessonId, "xuất bản bài học", tracking: true, ct);
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
 
-        var codeCreated = false;
+        var codesCreated = 0;
         var becamePublished = false;
         if (lesson.Status != ContentStatus.PUBLISHED)
         {
@@ -346,26 +378,20 @@ public sealed class LessonService(
             lesson.Status = ContentStatus.PUBLISHED;
             lesson.UpdatedAt = Now;
             becamePublished = true;
-            if (lesson.AccessCode is null)
-            {
-                await AssignNewCodeAsync(lesson, ct);
-                codeCreated = true;
-            }
-            else
-            {
-                await db.SaveChangesAsync(ct);
-            }
+            var withoutCode = await db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == lesson.Id && a.AccessCode == null).ToListAsync(ct);
+            codesCreated = await codeIssuer.IssueAndSaveAsync(withoutCode, ct);
         }
         await tx.CommitAsync(ct);
 
-        // Bài của lớp cấp 1 vừa xuất bản thì xếp các câu sẽ đọc to vào hàng đợi tạo giọng nền; không chờ và không bao giờ làm hỏng lần xuất bản.
+        // Bài cấp 1 vừa xuất bản thì xếp các câu sẽ đọc to vào hàng đợi tạo giọng nền; không chờ và không bao giờ làm hỏng lần xuất bản.
         if (becamePublished) await speechWarmUp.WarmLessonAsync(lessonId, ct);
 
         var detail = await GetAsync(actor, lessonId, ct);
-        var message = codeCreated
-            ? Messages.LessonPublished(detail.AccessCode!, detail.ClassName ?? string.Empty)
+        var assignments = detail.Assignments ?? [];
+        var message = becamePublished && (codesCreated > 0 || assignments.Count == 0)
+            ? Messages.LessonPublished(assignments.Where(a => a.AccessCode is not null).Select(a => (a.ClassName ?? string.Empty, a.AccessCode!)).ToList())
             : Messages.Success("Xuất bản bài học");
-        return new PublishLessonResultDto(detail, codeCreated, detail.AccessCode!, message.Text);
+        return new PublishLessonResultDto(detail, codesCreated > 0, detail.AccessCode, message.Text);
     }
 
     /// <summary>
@@ -416,9 +442,9 @@ public sealed class LessonService(
     // ---- Nhân bản ----
 
     /// <summary>
-    /// Nhân bản bài (mọi trạng thái) sang MỘT lớp khác do chính giáo viên phụ trách, cần gói hiệu lực, không tốn lượt AI. Tạo bài Nháp mới
-    /// chưa có mã ở lớp đích, chép tiêu đề, tóm tắt, ý chính, các phần nội dung và di sản (di sản đã ẩn bị bỏ và báo số lượng; hình và mốc
-    /// lấy từ di sản bị bỏ cũng bị gỡ). Lớp đích khác cấp thì vẫn chép nguyên nội dung kèm lời nhắc xem lại hoặc nhờ AI soạn lại.
+    /// Nhân bản bài (mọi trạng thái) thành bài Nháp mới cho một môn của khối (mặc định cùng môn của khối với bài gốc), cần gói hiệu lực, không tốn lượt AI.
+    /// Bài mới chưa giao lớp nào; chép tiêu đề, tóm tắt, ý chính, các phần nội dung và di sản (di sản đã ẩn bị bỏ và báo số lượng; hình và mốc
+    /// lấy từ di sản bị bỏ cũng bị gỡ). Môn của khối đích khác cấp thì vẫn chép nguyên nội dung kèm lời nhắc xem lại hoặc nhờ AI soạn lại.
     /// Tùy chọn <c>IncludeQuizzes</c> chép kèm các bài kiểm tra chưa xóa của bài thành bài kiểm tra nháp của bài mới: cùng câu, điểm, thứ tự, mô tả, độ khó,
     /// xáo câu, cho xem đáp án; giờ mở, giờ đóng để trống; câu đã ẩn hoặc xóa, câu có dạng hoặc cấp không dùng được ở cấp của lớp đích và câu về di sản không còn trong bài mới bị bỏ (báo số câu);
     /// thời gian làm chuẩn hóa theo cấp lớp đích. Không chép lượt làm bài. Bài gốc không đổi.
@@ -430,24 +456,25 @@ public sealed class LessonService(
         await validator.EnsureValidAsync(request, ct);
 
         var source = await db.FindLessonAsync(actor, lessonId, "nhân bản bài học", tracking: false, ct);
-        var target = await db.FindClassAsync(actor, request.TargetClassId!.Value, "nhân bản bài học", tracking: false, ct);
-        if (target.Id == source.ClassId)
-            throw AppException.Validation("targetClassId", Messages.Invalid("Lớp đích", "phải là một lớp khác lớp của bài gốc"));
+        var target = request.GradeSubjectId is { } targetId && targetId != source.GradeSubjectId
+            ? await GradeSubjectForLessonAsync(targetId, currentId: null, ct)
+            : source.GradeSubject!;
         await EnsureEffectivePlanAsync(orgId, "nhân bản bài học", ct);
 
         var result = await CopyLessonAsync(actor, source, target, request.IncludeQuizzes, sampleSourceId: null, ct);
-        return result with { Message = Messages.LessonDuplicated(target.Name ?? string.Empty, result.SkippedHeritages, result.CopiedQuizzes, result.SkippedQuestions).Text };
+        return result with { Message = Messages.LessonDuplicated(TargetName(target), result.SkippedHeritages, result.CopiedQuizzes, result.SkippedQuestions).Text };
     }
 
     /// <summary>
-    /// Phần lõi của nhân bản, dùng chung cho "Nhân bản bài học sang lớp khác" và "Dùng bài mẫu" của thư viện: chép <paramref name="source"/> (đã nạp lớp và các phần)
-    /// thành bài Nháp mới của giáo viên ở <paramref name="target"/> (lớp của chính giáo viên; người gọi đã kiểm lớp, gói hiệu lực và quyền xem bài nguồn).
+    /// Phần lõi của nhân bản, dùng chung cho "Nhân bản bài học" và "Dùng bài mẫu" của thư viện: chép <paramref name="source"/> (đã nạp môn của khối và các phần)
+    /// thành bài Nháp mới của giáo viên cho môn của khối <paramref name="target"/> ở trường của giáo viên (người gọi đã kiểm môn của khối, gói hiệu lực và quyền xem bài nguồn).
+    /// Chủ đề chương trình chỉ giữ khi cùng môn của khối.
     /// Chép tiêu đề, tóm tắt, ý chính, các phần và di sản đang xuất bản; hình và mốc lấy từ di sản bị bỏ cũng bị gỡ. Chép kèm bài kiểm tra theo <see cref="QuizCopier"/>:
     /// câu đã ẩn hoặc xóa, câu về di sản không còn trong bài mới và câu không hợp cấp lớp đích bị bỏ; câu của giáo viên khác vẫn chép được vì ngân hàng câu hỏi dùng chung
     /// cho phép mọi giáo viên dùng câu đã duyệt trong bài kiểm tra của mình (xem <see cref="QuizQuestionRules"/>). <paramref name="sampleSourceId"/> ghi vào <c>source_lesson_id</c>
     /// để đếm lượt dùng của bài mẫu. Thông điệp trả về là câu của nhân bản; người gọi đổi sang câu của mình nếu cần.
     /// </summary>
-    internal async Task<DuplicateLessonResultDto> CopyLessonAsync(Actor actor, Lesson source, SchoolClass target, bool includeQuizzes,
+    internal async Task<DuplicateLessonResultDto> CopyLessonAsync(Actor actor, Lesson source, GradeSubject target, bool includeQuizzes,
         long? sampleSourceId, CancellationToken ct)
     {
         var sourceHeritageIds = await db.LessonHeritages.AsNoTracking().Where(lh => lh.LessonId == source.Id)
@@ -459,7 +486,9 @@ public sealed class LessonService(
         var copy = new Lesson
         {
             TeacherId = actor.UserId,
-            ClassId = target.Id,
+            OrganizationId = actor.RequireOrganizationId(),
+            GradeSubjectId = target.Id,
+            CurriculumTopicId = source.GradeSubjectId == target.Id ? source.CurriculumTopicId : null,
             Title = source.Title,
             Summary = source.Summary,
             KeyPoints = source.KeyPoints,
@@ -484,7 +513,7 @@ public sealed class LessonService(
                 SortOrder = ++order,
             });
         }
-        var targetLevel = SchoolClass.SchoolLevelOf(target.Grade);
+        var targetLevel = SchoolClass.SchoolLevelOf(target.GradeId);
         var copiedQuizzes = 0;
         var skippedQuestions = 0;
         if (includeQuizzes)
@@ -505,10 +534,10 @@ public sealed class LessonService(
         db.Lessons.Add(copy);
         await db.SaveChangesAsync(ct);
 
-        var sourceLevel = SchoolClass.SchoolLevelOf(source.Class!.Grade);
+        var sourceLevel = SchoolClass.SchoolLevelOf(source.GradeSubject!.GradeId);
         var levelNotice = sourceLevel == targetLevel
             ? null
-            : Messages.LessonLevelDiffers(target.Name ?? string.Empty, targetLevel, sourceLevel);
+            : Messages.LessonLevelDiffers(TargetName(target), targetLevel, sourceLevel);
 
         var detail = await GetAsync(actor, copy.Id, ct);
         return new DuplicateLessonResultDto(detail, skipped, levelNotice, string.Empty, copiedQuizzes, skippedQuestions);
@@ -517,6 +546,31 @@ public sealed class LessonService(
     // ---- Nội bộ ----
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>Tên môn của khối trong câu báo, ví dụ "môn Lịch sử và Địa lí khối 8".</summary>
+    internal static string TargetName(GradeSubject gradeSubject) => $"môn {gradeSubject.Subject?.Name} khối {gradeSubject.GradeId}";
+
+    /// <summary>
+    /// Môn của khối cho bài học: phải có; khi chọn mới (khác <paramref name="currentId"/>) thì môn của khối và môn học đều phải đang dùng. Lỗi ở trường <c>gradeSubjectId</c>.
+    /// </summary>
+    internal async Task<GradeSubject> GradeSubjectForLessonAsync(int gradeSubjectId, int? currentId, CancellationToken ct)
+    {
+        var gradeSubject = await db.GradeSubjects.Include(gs => gs.Subject).SingleOrDefaultAsync(gs => gs.Id == gradeSubjectId, ct)
+                           ?? throw AppException.Validation("gradeSubjectId", Messages.GradeSubjectMissing);
+        if (gradeSubject.Id != currentId && !(gradeSubject.IsActive && gradeSubject.Subject!.IsActive))
+            throw AppException.Validation("gradeSubjectId", Messages.GradeSubjectInactive(gradeSubject.Subject!.Name, gradeSubject.GradeId));
+        return gradeSubject;
+    }
+
+    /// <summary>Chủ đề chương trình của bài (không bắt buộc): đang dùng và cùng môn của khối với bài. Lỗi ở trường <c>curriculumTopicId</c>.</summary>
+    private async Task<int?> TopicForLessonAsync(int? topicId, int gradeSubjectId, CancellationToken ct)
+    {
+        if (topicId is not { } id || id == 0) return null;
+        var ok = await db.CurriculumTopics.AnyAsync(t => t.Id == id && t.IsActive && t.GradeSubjectId == gradeSubjectId, ct);
+        if (!ok)
+            throw AppException.Validation("curriculumTopicId", Messages.Invalid("Chủ đề chương trình", "phải là chủ đề đang dùng của cùng môn học và khối với bài"));
+        return id;
+    }
 
     private async Task EnsureEffectivePlanAsync(long organizationId, string action, CancellationToken ct)
     {
@@ -607,32 +661,5 @@ public sealed class LessonService(
             throw new AppException(400, new AppMessage(MessageCodes.Invalid, first.Value), errors);
         }
         return sections;
-    }
-
-    /// <summary>
-    /// Sinh mã chưa có (kể cả của bài đã xóa: mã không cấp lại) rồi lưu cùng thay đổi trạng thái. Hai yêu cầu đồng thời sinh cùng mã thì
-    /// ràng buộc không trùng chặn một bên, bên đó sinh mã khác; tối đa 5 lần, vẫn trùng thì báo lỗi hệ thống và ghi log.
-    /// </summary>
-    private async Task AssignNewCodeAsync(Lesson lesson, CancellationToken ct)
-    {
-        for (var attempt = 1; attempt <= LessonCodes.MaxGenerateAttempts; attempt++)
-        {
-            var code = codeGenerator.NewCode();
-            if (await db.Lessons.AnyAsync(l => l.AccessCode == code, ct)) continue;
-
-            lesson.AccessCode = code;
-            try
-            {
-                await db.SaveChangesAsync(ct);
-                return;
-            }
-            catch (DbUpdateException ex)
-            {
-                logger.LogWarning(ex, "Mã bài học bị trùng ở lần thử {Attempt}/{Max}, sinh mã khác", attempt, LessonCodes.MaxGenerateAttempts);
-                lesson.AccessCode = null;
-            }
-        }
-        logger.LogError("Không sinh được mã bài học không trùng sau {Max} lần thử cho bài {LessonId}", LessonCodes.MaxGenerateAttempts, lesson.Id);
-        throw new InvalidOperationException("Không sinh được mã bài học không trùng.");
     }
 }

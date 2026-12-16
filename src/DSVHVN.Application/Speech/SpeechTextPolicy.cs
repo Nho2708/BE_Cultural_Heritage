@@ -232,7 +232,7 @@ public sealed class SpeechTextPolicy(IAppDbContext db, IMemoryCache cache, IOpti
         {
             // Cấp 2 và 3: chỉ nút "Nghe bài đọc" của bài học (nội dung chính và các phần Bài đọc).
             var readingLessons = await db.Lessons.AsNoTracking().Include(l => l.Sections)
-                .Where(l => l.ClassId == student.ClassId && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
+                .Where(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)) && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
                 .ToListAsync(ct);
             foreach (var lesson in readingLessons) builder.AddReadingLesson(lesson.Summary, lesson.Sections);
             return builder.Build();
@@ -240,7 +240,7 @@ public sealed class SpeechTextPolicy(IAppDbContext db, IMemoryCache cache, IOpti
 
         // Bài học Đã xuất bản, chưa xóa của lớp em: đúng những bài em mở được bằng mã.
         var lessons = await db.Lessons.AsNoTracking().Include(l => l.Sections)
-            .Where(l => l.ClassId == student.ClassId && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
+            .Where(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)) && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
             .ToListAsync(ct);
         var lessonIds = lessons.Select(l => l.Id).ToList();
 

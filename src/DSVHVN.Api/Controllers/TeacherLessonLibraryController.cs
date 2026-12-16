@@ -39,8 +39,9 @@ public sealed class TeacherLessonLibraryController(LessonSampleService samples) 
         => OkEnvelope(await samples.GetLibraryAsync(CurrentActor, lessonId, ct));
 
     /// <summary>
-    /// Dùng bài mẫu cho một lớp của chính giáo viên: tạo bài Nháp mới bằng đúng cơ chế nhân bản sang lớp khác (cần gói hiệu lực, không tốn lượt AI). <c>includeQuizzes</c> = true chép kèm
-    /// các bài kiểm tra thành bản nháp (bỏ câu đã ẩn và câu không hợp cấp lớp đích). Bài gốc không đổi; ghi nhật ký thao tác.
+    /// Dùng bài mẫu: tạo bài Nháp mới của giáo viên cho môn của khối <c>gradeSubjectId</c> (để trống là môn của khối của bài mẫu) bằng đúng cơ chế nhân bản
+    /// (cần gói hiệu lực, không tốn lượt AI). <c>includeQuizzes</c> = true chép kèm các bài kiểm tra thành bản nháp (bỏ câu đã ẩn và câu không hợp cấp của khối đích).
+    /// Bài mới chưa giao lớp nào. Bài gốc không đổi; ghi nhật ký thao tác.
     /// </summary>
     [HttpPost("{lessonId:long}/use")]
     [ProducesResponseType<ApiResponse<DuplicateLessonResultDto>>(StatusCodes.Status201Created)]

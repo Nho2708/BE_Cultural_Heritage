@@ -169,18 +169,21 @@ step 16-lop-cap-2-khac     201 POST /api/v1/teacher/classes class4.json "$LINH";
 # Mỗi lớp một bài học đã xuất bản (AI soạn bản giả lập) để có mã bài học.
 LES=(); CODES=()
 n=0
+GRADES=(3 8 11)   # môn nạp sẵn của khối g có mã môn của khối là g
 for C in "$C1" "$C2" "$C3"; do
-  n=$((n+1))
-  json "lesson-$n.json" "{\"classId\":$C,\"title\":\"Di sản qua bài kiểm tra cấp $n\",\"heritageIds\":[$H]}"
+  n=$((n+1)); G=${GRADES[$((n-1))]}
+  json "lesson-$n.json" "{\"gradeSubjectId\":$G,\"title\":\"Di sản qua bài kiểm tra cấp $n\",\"heritageIds\":[$H]}"
   step "17-tao-bai-cap-$n"   201 POST /api/v1/teacher/lessons "lesson-$n.json" "$LINH"
   L=$(val "17-tao-bai-cap-$n.json" id); LES+=("$L")
   step "17-ai-soan-cap-$n"   200 POST "/api/v1/teacher/lessons/$L/ai/compose" length-detailed.json "$LINH"
   draft_to_update "17-ai-soan-cap-$n.json" "update-$n.json"
   step "17-luu-bai-cap-$n"   200 PUT "/api/v1/teacher/lessons/$L" "update-$n.json" "$LINH"
   step "17-xuat-ban-cap-$n"  200 POST "/api/v1/teacher/lessons/$L/publish" "" "$LINH"
-  CODES+=("$(val "17-xuat-ban-cap-$n.json" accessCode)")
+  json "assign-$n.json" "{\"classIds\":[$C]}"
+  step "17-giao-lop-cap-$n"  200 POST "/api/v1/teacher/lessons/$L/assignments" "assign-$n.json" "$LINH"
+  CODES+=("$(val "17-giao-lop-cap-$n.json" assignments.0.accessCode)")
 done
-json lesson-draft.json "{\"classId\":$C2,\"title\":\"Bài còn nháp\",\"heritageIds\":[$H]}"
+json lesson-draft.json "{\"gradeSubjectId\":8,\"title\":\"Bài còn nháp\",\"heritageIds\":[$H]}"
 step 18-bai-nhap           201 POST /api/v1/teacher/lessons lesson-draft.json "$LINH"; LD=$(val 18-bai-nhap.json id)
 
 # ---- Câu hỏi mẫu cho từng cấp ----

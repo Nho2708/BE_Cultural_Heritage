@@ -26,8 +26,8 @@ public sealed class TeacherQuizResultsController(QuizResultsService results, Cla
     [HttpGet]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<ApiResponse<QuizResultsOverviewDto>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<ApiResponse<QuizResultsOverviewDto>>> Overview(long quizId, CancellationToken ct)
-        => OkEnvelope(await results.OverviewAsync(CurrentActor, quizId, ct));
+    public async Task<ActionResult<ApiResponse<QuizResultsOverviewDto>>> Overview(long quizId, [FromQuery] long? classId, CancellationToken ct)
+        => OkEnvelope(await results.OverviewAsync(CurrentActor, quizId, ct, classId));
 
     /// <summary>
     /// Tab Từng câu: tỉ lệ đúng từng câu (câu nhiều phần thêm tỉ lệ đúng từng phần), phương án bị chọn nhiều nhất (dạng một đáp án đúng, Đúng/Sai, chọn hình đúng,
@@ -46,8 +46,8 @@ public sealed class TeacherQuizResultsController(QuizResultsService results, Cla
     [HttpGet("students")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<ApiResponse<QuizStudentsDto>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<ApiResponse<QuizStudentsDto>>> Students(long quizId, CancellationToken ct)
-        => OkEnvelope(await results.StudentsAsync(CurrentActor, quizId, ct));
+    public async Task<ActionResult<ApiResponse<QuizStudentsDto>>> Students(long quizId, [FromQuery] long? classId, CancellationToken ct)
+        => OkEnvelope(await results.StudentsAsync(CurrentActor, quizId, ct, classId));
 
     /// <summary>Tỉ lệ đúng của lớp theo từng di sản (chủ đề) và từng dạng câu trong riêng bài kiểm tra này, kèm mức thành thạo và cờ nên ôn (dưới 50%).</summary>
     [HttpGet("topics")]
@@ -64,6 +64,6 @@ public sealed class TeacherQuizResultsController(QuizResultsService results, Cla
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType<ApiResponse<ClassRecommendationsDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<ApiResponse<ClassRecommendationsDto>>> Recommendations(long quizId, [FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken ct)
-        => OkEnvelope(await recommendations.GetForQuizAsync(CurrentActor, quizId, from?.ToUniversalTime(), to?.ToUniversalTime(), ct));
+    public async Task<ActionResult<ApiResponse<ClassRecommendationsDto>>> Recommendations(long quizId, [FromQuery] DateTime? from, [FromQuery] DateTime? to, [FromQuery] long? classId, CancellationToken ct)
+        => OkEnvelope(await recommendations.GetForQuizAsync(CurrentActor, quizId, from?.ToUniversalTime(), to?.ToUniversalTime(), ct, classId));
 }

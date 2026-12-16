@@ -37,6 +37,9 @@ public static class MessageCodes
     public const string LessonDuplicated = "LESSON_DUPLICATED";
     public const string LessonCodeInvalid = "LESSON_CODE_INVALID";
     public const string LessonCodeBlocked = "LESSON_CODE_BLOCKED";
+    public const string LessonLocked = "LESSON_LOCKED";
+    public const string LessonNotOpenYet = "LESSON_NOT_OPEN_YET";
+    public const string LessonAssigned = "LESSON_ASSIGNED";
     public const string LessonSampleRequested = "LESSON_SAMPLE_REQUESTED";
     public const string LessonSampleWithdrawn = "LESSON_SAMPLE_WITHDRAWN";
     public const string LessonSampleApproved = "LESSON_SAMPLE_APPROVED";
@@ -244,17 +247,42 @@ public static class Messages
     public static AppMessage PlanRequired(string action) => new(MessageCodes.PlanRequired,
         $"Không thể {action}. Gói dịch vụ của trường đã hết hiệu lực hoặc chưa có gói. Học sinh vẫn học bài và làm bài kiểm tra đã phát hành bình thường.");
 
-    /// <summary>Xuất bản bài học lần đầu: hiện mã bài học để đưa cho lớp.</summary>
-    public static AppMessage LessonPublished(string code, string className) => new(MessageCodes.LessonPublished,
-        $"Đã xuất bản bài học. Mã bài học: {code}. Hãy đưa mã hoặc đường dẫn cho học sinh lớp {className}.");
+    /// <summary>
+    /// Xuất bản bài học. Bài đã giao cho lớp (dữ liệu cũ, hoặc giao lại sau khi lưu trữ) thì nhắc mã của từng lớp; chưa giao lớp nào thì nhắc bấm "Giao cho lớp".
+    /// </summary>
+    public static AppMessage LessonPublished(IReadOnlyList<(string ClassName, string Code)> codes) => new(MessageCodes.LessonPublished, codes.Count == 0
+        ? "Đã xuất bản bài học. Hãy bấm \"Giao cho lớp\" để chọn lớp học bài này; mỗi lớp sẽ có mã bài học riêng."
+        : "Đã xuất bản bài học. " + string.Join(" ", codes.Select(c => $"Mã bài học của lớp {c.ClassName}: {c.Code}.")) + " Hãy đưa mã hoặc đường dẫn cho học sinh của lớp.");
+
+    /// <summary>Giao bài cho lớp xong: mã bài học riêng của từng lớp vừa giao, và số lớp đã được giao từ trước (bỏ qua).</summary>
+    public static AppMessage LessonAssigned(IReadOnlyList<(string ClassName, string Code)> codes, int alreadyAssigned)
+    {
+        var text = codes.Count == 0
+            ? "Các lớp đã chọn đều đã được giao bài này."
+            : $"Đã giao bài cho {codes.Count} lớp. " + string.Join(" ", codes.Select(c => $"Mã bài học của lớp {c.ClassName}: {c.Code}."));
+        if (codes.Count > 0 && alreadyAssigned > 0) text += $" Bỏ qua {alreadyAssigned} lớp đã được giao từ trước.";
+        return new AppMessage(MessageCodes.LessonAssigned, text);
+    }
+
+    /// <summary>Lớp được chọn để giao bài không hợp lệ: khác khối, khác năm học, khác trường hoặc không phải lớp giáo viên dạy.</summary>
+    public static AppMessage LessonAssignClassInvalid(string className, string reason) =>
+        Invalid("Lớp được giao", $"lớp {className} {reason}");
+
+    /// <summary>Học sinh mở bài có "phải học xong bài trước" khi chưa học xong bài liền trước của lớp: nêu tên bài trước.</summary>
+    public static AppMessage LessonLocked(string? previousTitle) => new(MessageCodes.LessonLocked,
+        $"Em cần học xong bài \"{previousTitle}\" trước rồi mới mở được bài này.");
+
+    /// <summary>Học sinh mở bài trước giờ thầy cô hẹn mở cho lớp.</summary>
+    public static AppMessage LessonNotOpenYet(DateTime openAt) => new(MessageCodes.LessonNotOpenYet,
+        $"Bài học chưa mở. Thầy cô hẹn mở bài cho lớp em lúc {Domain.Rules.QuizRules.FormatVietnamTime(openAt)}.");
 
     /// <summary>
     /// Nhân bản bài học sang lớp khác xong. Khi chép kèm bài kiểm tra thì nhắc đã chép mấy bài (thành bản nháp, giờ mở và giờ đóng để trống)
     /// và bỏ qua mấy câu hỏi đã ẩn hoặc không dùng được ở cấp của lớp đích.
     /// </summary>
-    public static AppMessage LessonDuplicated(string className, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
+    public static AppMessage LessonDuplicated(string target, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
     {
-        var text = $"Đã tạo bài học nháp ở lớp {className}.";
+        var text = $"Đã tạo bài học nháp cho {target}.";
         if (skippedHeritages > 0) text += $" Bỏ qua {skippedHeritages} di sản đã ẩn.";
         if (copiedQuizzes > 0) text += $" Đã chép {copiedQuizzes} bài kiểm tra thành bản nháp; hãy đặt lại giờ mở và giờ đóng.";
         if (skippedQuestions > 0) text += $" Bỏ qua {skippedQuestions} câu hỏi đã ẩn hoặc không dùng được ở cấp của lớp.";
@@ -284,9 +312,9 @@ public static class Messages
     public const string LessonSampleResetNotice = "Bài đang ở thư viện bài mẫu nên sẽ chờ quản trị duyệt lại.";
 
     /// <summary>Dùng bài mẫu xong: giống nhân bản nhưng nhắc bài được tạo từ thư viện.</summary>
-    public static AppMessage LessonSampleUsed(string className, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
+    public static AppMessage LessonSampleUsed(string target, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
     {
-        var text = $"Đã tạo bài học nháp ở lớp {className} từ bài mẫu. Hãy xem lại và chỉnh cho hợp lớp của bạn.";
+        var text = $"Đã tạo bài học nháp cho {target} từ bài mẫu. Hãy xem lại và chỉnh cho hợp lớp của bạn.";
         if (skippedHeritages > 0) text += $" Bỏ qua {skippedHeritages} di sản đã ẩn.";
         if (copiedQuizzes > 0) text += $" Đã chép {copiedQuizzes} bài kiểm tra thành bản nháp; hãy đặt lại giờ mở và giờ đóng.";
         if (skippedQuestions > 0) text += $" Bỏ qua {skippedQuestions} câu hỏi đã ẩn hoặc không dùng được ở cấp của lớp.";
@@ -344,9 +372,9 @@ public static class Messages
     public static AppMessage CurriculumHeritagesMissing(int count) =>
         Invalid("Danh sách di sản", $"có {count} di sản không tồn tại hoặc đã bị xóa");
 
-    /// <summary>Lớp đích khác cấp với lớp nguồn khi nhân bản bài học: nội dung vẫn được chép nguyên, cảnh báo giáo viên xem lại.</summary>
-    public static string LessonLevelDiffers(string className, int targetLevel, int sourceLevel) =>
-        $"Lớp {className} thuộc cấp {targetLevel}, khác cấp {sourceLevel} của bài gốc. Nội dung đang theo khung của cấp {sourceLevel}; " +
+    /// <summary>Môn của khối đích khác cấp với bài nguồn khi nhân bản bài học: nội dung vẫn được chép nguyên, cảnh báo giáo viên xem lại.</summary>
+    public static string LessonLevelDiffers(string target, int targetLevel, int sourceLevel) =>
+        $"{char.ToUpper(target[0])}{target[1..]} thuộc cấp {targetLevel}, khác cấp {sourceLevel} của bài gốc. Nội dung đang theo khung của cấp {sourceLevel}; " +
         "bạn nên xem lại hoặc nhờ AI soạn lại.";
 
     /// <summary>AI trả về bản nháp nội dung bài học; kèm số lượt AI còn lại trong kỳ.</summary>

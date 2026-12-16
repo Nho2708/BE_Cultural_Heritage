@@ -41,7 +41,7 @@ public sealed class QuizService(
     {
         var quizzes = db.QuizzesOf(actor).AsNoTracking();
         if (query.LessonId is { } lessonId) quizzes = quizzes.Where(q => q.LessonId == lessonId);
-        if (query.ClassId is { } classId) quizzes = quizzes.Where(q => q.Lesson!.ClassId == classId);
+        if (query.ClassId is { } classId) quizzes = quizzes.Where(q => q.Lesson!.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)));
         if (query.Status is { } status) quizzes = quizzes.Where(q => q.Status == status);
         if (!string.IsNullOrWhiteSpace(query.Keyword))
         {
@@ -56,23 +56,32 @@ public sealed class QuizService(
             {
                 Quiz = q,
                 LessonTitle = q.Lesson!.Title,
-                ClassId = q.Lesson.ClassId,
-                ClassName = q.Lesson.Class!.Name,
-                q.Lesson.Class.Grade,
+                Grade = q.Lesson.GradeSubject!.GradeId,
                 Questions = q.Questions.Count,
                 Submitted = db.Attempts.Count(a => a.QuizId == q.Id && a.Status != AttemptStatus.IN_PROGRESS),
-                Students = db.Students.Count(s => s.ClassId == q.Lesson.ClassId && s.DeletedAt == null && s.IsActive),
+                Students = db.Students.Count(s => s.DeletedAt == null && s.IsActive
+                                                  && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == s.ClassId && al.Class!.DeletedAt == null))),
             });
         var page = await rows.ToPagedAsync(query.Page, query.PageSize, ct);
+
+        var lessonIds = page.Items.Select(r => r.Quiz.LessonId).Distinct().ToList();
+        var classesByLesson = (await db.AssignedLessons.AsNoTracking()
+                .Where(a => lessonIds.Contains(a.PlannedLesson!.LessonId) && a.Class!.DeletedAt == null)
+                .OrderBy(a => a.Class!.Name).ThenBy(a => a.Id)
+                .Select(a => new { a.PlannedLesson!.LessonId, Dto = new LessonAssignmentBriefDto(a.Id, a.ClassId, a.Class!.Name, a.AccessCode) })
+                .ToListAsync(ct))
+            .ToLookup(a => a.LessonId, a => a.Dto);
 
         var items = page.Items.Select(r =>
         {
             var state = QuizRules.OpenStateOf(r.Quiz.Status, r.Quiz.OpenAt, r.Quiz.CloseAt, now);
+            var classes = classesByLesson[r.Quiz.LessonId].ToList();
+            var single = classes.Count == 1 ? classes[0] : null;
             return new QuizRowDto(
-                r.Quiz.Id, r.Quiz.Name, r.Quiz.LessonId, r.LessonTitle, r.ClassId, r.ClassName, r.Grade, SchoolClass.SchoolLevelOf(r.Grade),
+                r.Quiz.Id, r.Quiz.Name, r.Quiz.LessonId, r.LessonTitle, single?.ClassId, single?.ClassName, r.Grade, SchoolClass.SchoolLevelOf(r.Grade),
                 r.Quiz.Status, QuizRules.StatusLabel(r.Quiz.Status), state, QuizRules.OpenStateLabel(state), r.Quiz.OpenAt, r.Quiz.CloseAt,
                 r.Quiz.TimeLimitMinutes, r.Quiz.DifficultyLevel, r.Questions, r.Quiz.TotalPoint, r.Submitted, r.Students, r.Quiz.PublishedAt,
-                r.Quiz.CreatedAt, r.Quiz.UpdatedAt);
+                r.Quiz.CreatedAt, r.Quiz.UpdatedAt, classes);
         }).ToList();
         return new QuizPageDto(items, page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
@@ -91,7 +100,7 @@ public sealed class QuizService(
     public async Task<QuizCandidatePageDto> CandidatesAsync(Actor actor, long quizId, QuizCandidateQuery query, CancellationToken ct)
     {
         var quiz = await db.FindQuizAsync(actor, quizId, "chọn câu hỏi cho bài kiểm tra", tracking: false, ct);
-        var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
         var allowedTypes = QuestionTypes.ForLevel(level);
         var nullableTypes = allowedTypes.Select(t => (QuestionType?)t).ToList();
         var levelByte = (byte)level;
@@ -140,7 +149,7 @@ public sealed class QuizService(
             throw AppException.BusinessRule(Messages.Blocked("tạo bài kiểm tra", "Bài học đã lưu trữ. Hãy xuất bản lại bài học hoặc chọn bài học khác."));
         await EnsureEffectivePlanAsync(orgId, "tạo bài kiểm tra", ct);
 
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         EnsureTimeLimit(level, request.TimeLimitMinutes, forPublish: false);
 
         var quiz = new Quiz
@@ -171,7 +180,7 @@ public sealed class QuizService(
     {
         await validator.EnsureValidAsync(request, ct);
         var quiz = await db.FindQuizAsync(actor, quizId, "lưu bài kiểm tra", tracking: true, ct);
-        var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
         var open = request.OpenAt is { } o ? QuizRules.ToUtc(o) : (DateTime?)null;
         var close = request.CloseAt is { } c ? QuizRules.ToUtc(c) : (DateTime?)null;
 
@@ -239,7 +248,7 @@ public sealed class QuizService(
         await WithLockedQuizAsync(actor, quizId, "thêm câu hỏi vào bài kiểm tra", async quiz =>
         {
             EnsureDraft(quiz, "thêm câu hỏi vào bài kiểm tra");
-            var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.Class!.Grade);
+            var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
 
             var already = quiz.Questions.Select(x => x.QuestionId).ToHashSet();
             if (already.Count + ids.Count > QuizRules.MaxQuestions)
@@ -365,7 +374,7 @@ public sealed class QuizService(
                 oldValue: new { status = QuizStatus.DRAFT },
                 newValue: new
                 {
-                    status = QuizStatus.PUBLISHED, quizName = quiz.Name, lessonId = quiz.LessonId, classId = quiz.Lesson!.ClassId,
+                    status = QuizStatus.PUBLISHED, quizName = quiz.Name, lessonId = quiz.LessonId,
                     questionCount = quiz.Questions.Count, totalPoint = quiz.TotalPoint, openAt = quiz.OpenAt, closeAt = quiz.CloseAt,
                     timeLimitMinutes = quiz.TimeLimitMinutes,
                 });
@@ -378,7 +387,8 @@ public sealed class QuizService(
 
         var detail = await GetAsync(actor, quizId, ct);
         var message = published
-            ? Messages.QuizPublished(detail.ClassName ?? string.Empty, detail.Name ?? string.Empty, detail.AccessCode, detail.LessonAccessCode, detail.OpenAt, detail.CloseAt).Text
+            ? Messages.QuizPublished(QuizDetailBuilder.ClassNamesOf(detail.Classes ?? []), detail.Name ?? string.Empty, detail.AccessCode, detail.LessonAccessCode,
+                detail.OpenAt, detail.CloseAt).Text
             : Messages.Success("Phát hành bài kiểm tra").Text;
         return new PublishQuizResultDto(detail, message);
     }
@@ -443,15 +453,15 @@ public sealed class QuizService(
     }
 
     /// <summary>
-    /// Chạy một thao tác ghi trên bài kiểm tra trong giao dịch có khóa lớp của bài học, để hai yêu cầu đồng thời trên cùng một lớp chạy tuần tự
+    /// Chạy một thao tác ghi trên bài kiểm tra trong giao dịch có khóa bài học của bài kiểm tra, để hai yêu cầu đồng thời trên cùng một bài học chạy tuần tự
     /// (hai lần bấm phát hành không ghi hai dòng nhật ký, thêm câu không vượt 50).
     /// </summary>
     private async Task<T> WithLockedQuizAsync<T>(Actor actor, long quizId, string action, Func<Quiz, Task<T>> body, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var classId = await db.QuizzesOf(actor).Where(q => q.Id == quizId).Select(q => (long?)q.Lesson!.ClassId).SingleOrDefaultAsync(ct)
-                      ?? throw AppException.NotFound(Messages.NotFound(action, "bài kiểm tra của bạn"));
-        await db.LockClassAsync(classId, ct);
+        var lessonId = await db.QuizzesOf(actor).Where(q => q.Id == quizId).Select(q => (long?)q.LessonId).SingleOrDefaultAsync(ct)
+                       ?? throw AppException.NotFound(Messages.NotFound(action, "bài kiểm tra của bạn"));
+        await db.LockLessonAsync(lessonId, ct);
         var quiz = await db.FindQuizAsync(actor, quizId, action, tracking: true, ct);
         var result = await body(quiz);
         await tx.CommitAsync(ct);

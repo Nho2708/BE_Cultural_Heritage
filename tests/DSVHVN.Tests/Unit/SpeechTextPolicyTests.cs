@@ -63,7 +63,7 @@ public sealed class SpeechTextPolicyTests : IDisposable
         {
             var lesson = new Lesson
             {
-                TeacherId = teacher.Id, ClassId = classId, Title = "Thánh Gióng", Status = ContentStatus.PUBLISHED, AccessCode = "BH111111",
+                TeacherId = teacher.Id, Title = "Thánh Gióng", Status = ContentStatus.PUBLISHED,
                 KeyPoints = "[\"Gióng là cậu bé làng Phù Đổng\",\"Hội Gióng mở vào mùa xuân\"]",
                 Sections =
                 [
@@ -73,16 +73,17 @@ public sealed class SpeechTextPolicyTests : IDisposable
             };
             var draft = new Lesson
             {
-                TeacherId = teacher.Id, ClassId = classId, Title = "Bài nháp", Status = ContentStatus.DRAFT,
+                TeacherId = teacher.Id, Title = "Bài nháp", Status = ContentStatus.DRAFT,
                 Sections = [new LessonSection { SectionType = LessonSectionType.STORY, Title = "Nháp", Body = DraftSentence, SortOrder = 1 }],
             };
             var otherLesson = new Lesson
             {
-                TeacherId = otherTeacher.Id, ClassId = otherClassId, Title = "Chùa Một Cột", Status = ContentStatus.PUBLISHED, AccessCode = "BH222222",
+                TeacherId = otherTeacher.Id, Title = "Chùa Một Cột", Status = ContentStatus.PUBLISHED,
                 Sections = [new LessonSection { SectionType = LessonSectionType.STORY, Title = "Chùa", Body = OtherClassSentence, SortOrder = 1 }],
             };
-            db.Lessons.AddRange(lesson, draft, otherLesson);
-            await db.SaveChangesAsync();
+            await TestLessons.AddForClassAsync(db, lesson, classId, "BH111111");
+            await TestLessons.AddForClassAsync(db, draft, classId);
+            await TestLessons.AddForClassAsync(db, otherLesson, otherClassId, "BH222222");
             db.LessonHeritages.Add(new LessonHeritage { LessonId = lesson.Id, HeritageId = heritageId });
 
             var question = new Question

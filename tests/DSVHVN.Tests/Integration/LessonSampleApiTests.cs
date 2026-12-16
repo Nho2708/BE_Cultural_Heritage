@@ -437,13 +437,14 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         var (res, body) = await Http.GetAsync<object>($"{Lib}/{two.Id}", viewer.Token);
         AssertFail(res, body, HttpStatusCode.NotFound, "BLOCKED");
 
+        // Bài mẫu thuộc trường và môn của khối, không thuộc lớp: xóa lớp đã được giao bài thì bài mẫu vẫn ở thư viện.
         var classGone = await ApprovedAsync();
         await factory.WithDbAsync(async db =>
         {
             (await db.Classes.SingleAsync(c => c.Id == classGone.ClassId)).DeletedAt = DateTime.UtcNow;
             return await db.SaveChangesAsync();
         });
-        Assert.Empty((await LibraryAsync(viewer.Token, $"heritageId={classGone.Heritage.Id}")).Items);
+        Assert.Single((await LibraryAsync(viewer.Token, $"heritageId={classGone.Heritage.Id}")).Items);
 
         var schoolGone = await ApprovedAsync();
         await factory.WithDbAsync(async db =>
@@ -478,7 +479,7 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         var viewerClass2 = await L.Classroom.CreateClassAsync(viewer.Token, "Lớp thêm", 9);
         foreach (var (lesson, times) in new[] { (a, 2), (b, 1) })
             for (var i = 0; i < times; i++)
-                await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{lesson.LessonId}/use", new { targetClassId = viewer.ClassId }, viewerToken), HttpStatusCode.Created);
+                await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{lesson.LessonId}/use", new { }, viewerToken), HttpStatusCode.Created);
         Assert.Equal($"{a.LessonId},{b.LessonId},{c.LessonId}", Ids(await LibraryAsync(viewerToken, $"keyword={tag}&sort=popular")));
         Assert.Equal([2, 1, 0], (await LibraryAsync(viewerToken, $"keyword={tag}&sort=popular")).Items.Select(i => i.UseCount));
         Assert.Equal($"{c.LessonId},{b.LessonId},{a.LessonId}", Ids(await LibraryAsync(viewerToken, $"keyword={tag}&sort=newest")));
@@ -540,14 +541,14 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         var aiRowsBefore = await factory.WithDbAsync(db => db.AiGenerations.CountAsync());
         var source = await L.GetAsync(s.Token, s.LessonId);
 
-        var (res, body) = await Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { targetClassId = target.Id }, teacher.Token);
+        var (res, body) = await Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { gradeSubjectId = target.Grade }, teacher.Token);
 
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         var result = body.Data!;
-        Assert.StartsWith($"Đã tạo bài học nháp ở lớp {target.Name} từ bài mẫu.", body.Message);
+        Assert.StartsWith("Đã tạo bài học nháp cho môn Lịch sử và Địa lí khối 9 từ bài mẫu.", body.Message);
         Assert.Equal((0, null, 0, 0), (result.SkippedHeritages, result.LevelNotice, result.CopiedQuizzes, result.SkippedQuestions));
         var copy = result.Lesson;
-        Assert.Equal((ContentStatus.DRAFT, null, target.Id, source.Title, source.Summary), (copy.Status, copy.AccessCode, copy.ClassId, copy.Title, copy.Summary));
+        Assert.Equal((ContentStatus.DRAFT, null, (long?)null, 9, source.Title, source.Summary), (copy.Status, copy.AccessCode, copy.ClassId, copy.Grade, copy.Title, copy.Summary));
         Assert.Equal(source.KeyPoints, copy.KeyPoints);
         Assert.Equal(source.Sections.Select(x => (x.Type, x.Body, x.ImageUrl, x.MilestoneYear)), copy.Sections.Select(x => (x.Type, x.Body, x.ImageUrl, x.MilestoneYear)));
         Assert.Equal(source.Heritages.Select(h => h.Id), copy.Heritages.Select(h => h.Id));
@@ -568,10 +569,11 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         Assert.Contains(copy.Id.ToString(), audit.NewValue);
 
         // Mỗi lần dùng là một bài mới; bài mới xuất bản được như bài thường.
-        await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { targetClassId = target.Id }, teacher.Token), HttpStatusCode.Created);
+        await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { gradeSubjectId = target.Grade }, teacher.Token), HttpStatusCode.Created);
         Assert.Equal(2, (await L.GetAsync(s.Token, s.LessonId)).Sample!.UseCount);
-        var published = await L.PublishAsync(teacher.Token, copy.Id);
-        Assert.NotNull(published.AccessCode);
+        await L.PublishAsync(teacher.Token, copy.Id);
+        var assigned = await L.AssignAsync(teacher.Token, copy.Id, target.Id);
+        Assert.NotNull(assigned.Assignments.Single().AccessCode);
     }
 
     [Fact]
@@ -582,7 +584,7 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         var target = await L.Classroom.CreateClassAsync(teacher.Token, "Lớp cấp một", 4);
 
         var result = await DiscoveryTestKit.Expect(
-            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { targetClassId = target.Id }, teacher.Token), HttpStatusCode.Created);
+            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { gradeSubjectId = target.Grade }, teacher.Token), HttpStatusCode.Created);
 
         Assert.Contains("khác cấp 2 của bài gốc", result.LevelNotice);
         Assert.Equal((await L.GetAsync(s.Token, s.LessonId)).Sections.Count, result.Lesson.Sections.Count);
@@ -602,7 +604,7 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         var teacher = await SetupAsync(2);
         var target = await L.Classroom.CreateClassAsync(teacher.Token, "Lớp nhận", 9);
 
-        var (res, body) = await Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{lesson.Id}/use", new { targetClassId = target.Id }, teacher.Token);
+        var (res, body) = await Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{lesson.Id}/use", new { gradeSubjectId = target.Grade }, teacher.Token);
 
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         Assert.Equal(1, body.Data!.SkippedHeritages);
@@ -630,7 +632,7 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         var teacher = await SetupAsync(2);
         var sameLevel = await L.Classroom.CreateClassAsync(teacher.Token, "Lớp cùng cấp", 7);
         var withQuizzes = await DiscoveryTestKit.Expect(
-            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { targetClassId = sameLevel.Id, includeQuizzes = true }, teacher.Token), HttpStatusCode.Created);
+            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { gradeSubjectId = sameLevel.Grade, includeQuizzes = true }, teacher.Token), HttpStatusCode.Created);
         Assert.Equal((1, 1), (withQuizzes.CopiedQuizzes, withQuizzes.SkippedQuestions));
         var copied = await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(x => x.Questions).SingleAsync(x => x.LessonId == withQuizzes.Lesson.Id));
         Assert.Equal((QuizStatus.DRAFT, teacher.School.Teacher.Id, null, null), (copied.Status, copied.CreatedBy, copied.OpenAt, copied.CloseAt));
@@ -642,49 +644,46 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         // Lớp cấp 1: bỏ thêm câu không dùng được ở cấp 1.
         var level1 = await L.Classroom.CreateClassAsync(teacher.Token, "Lớp cấp một", 3);
         var down = await DiscoveryTestKit.Expect(
-            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { targetClassId = level1.Id, includeQuizzes = true }, teacher.Token), HttpStatusCode.Created);
+            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { gradeSubjectId = level1.Grade, includeQuizzes = true }, teacher.Token), HttpStatusCode.Created);
         var fitting = await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(x => x.Questions).ThenInclude(x => x.Question).SingleAsync(x => x.LessonId == down.Lesson.Id));
         Assert.True(down.SkippedQuestions > 1);
         Assert.All(fitting.Questions, x => Assert.True(QuizRules.QuestionFitsLevel(x.Question!.QuestionType, x.Question.LevelMin, x.Question.LevelMax, 1)));
 
         // Không chọn chép kèm: không có bài kiểm tra nào.
         var plain = await DiscoveryTestKit.Expect(
-            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { targetClassId = sameLevel.Id }, teacher.Token), HttpStatusCode.Created);
+            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { gradeSubjectId = sameLevel.Grade }, teacher.Token), HttpStatusCode.Created);
         Assert.Equal(0, plain.CopiedQuizzes);
         Assert.Equal(0, await factory.WithDbAsync(db => db.Quizzes.CountAsync(x => x.LessonId == plain.Lesson.Id)));
     }
 
     [Fact]
-    public async Task Using_a_sample_needs_a_plan_my_own_class_a_target_and_a_sample_in_the_library_and_my_own_sample_follows_the_duplicate_rule()
+    public async Task Using_a_sample_needs_a_plan_a_valid_grade_subject_and_a_sample_in_the_library_and_defaults_to_the_grade_subject_of_the_sample()
     {
         var s = await ApprovedAsync();
         var teacher = await SetupAsync(2);
         var target = await L.Classroom.CreateClassAsync(teacher.Token, "Lớp đích", 9);
         string Use(long id) => $"{Lib}/{id}/use";
 
-        // Lớp của người khác (kể cả lớp của chính tác giả) hoặc không có: 404; thiếu lớp: 400.
-        var (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { targetClassId = s.ClassId }, teacher.Token);
-        AssertFail(res, body, HttpStatusCode.NotFound, "BLOCKED");
-        (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { targetClassId = 999999 }, teacher.Token);
-        AssertFail(res, body, HttpStatusCode.NotFound, "BLOCKED");
-        (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { }, teacher.Token);
-        AssertFail(res, body, HttpStatusCode.BadRequest, "REQUIRED");
+        // Môn của khối sai hoặc không có: 400.
+        var (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { gradeSubjectId = 0 }, teacher.Token);
+        AssertFail(res, body, HttpStatusCode.BadRequest, "INVALID");
+        (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { gradeSubjectId = 999999 }, teacher.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.True(body.Errors!.ContainsKey("gradeSubjectId"));
 
         // Bài không ở thư viện: 404.
         var notInLibrary = await SetupAsync();
-        (res, body) = await Http.PostAsync<object>(Use(notInLibrary.LessonId), new { targetClassId = target.Id }, teacher.Token);
+        (res, body) = await Http.PostAsync<object>(Use(notInLibrary.LessonId), new { gradeSubjectId = target.Grade }, teacher.Token);
         AssertFail(res, body, HttpStatusCode.NotFound, "BLOCKED");
 
-        // Dùng bài của chính mình: lớp đích phải khác lớp của bài, như nhân bản.
-        (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { targetClassId = s.ClassId }, s.Token);
-        AssertFail(res, body, HttpStatusCode.BadRequest, "INVALID");
-        var ownClass = await L.Classroom.CreateClassAsync(s.Token, "Lớp khác của tôi", 9);
-        Assert.Equal(HttpStatusCode.Created, (await Http.PostAsync<DuplicateLessonResultDto>(Use(s.LessonId), new { targetClassId = ownClass.Id }, s.Token)).Response.StatusCode);
+        // Để trống là môn của khối của bài mẫu; bài mới chưa giao lớp nào. Dùng bài của chính mình cũng được.
+        var mine = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>(Use(s.LessonId), new { }, s.Token), HttpStatusCode.Created);
+        Assert.Equal((8, (long?)null), (mine.Lesson.Grade, mine.Lesson.ClassId));
 
         // Hết gói: 422, không tạo bài nào.
         var lessonsBefore = await factory.WithDbAsync(db => db.Lessons.CountAsync());
         await _q.ExpirePlanAsync(teacher.School.OrgId);
-        (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { targetClassId = target.Id }, teacher.Token);
+        (res, body) = await Http.PostAsync<object>(Use(s.LessonId), new { gradeSubjectId = target.Grade }, teacher.Token);
         AssertFail(res, body, HttpStatusCode.UnprocessableEntity, "PLAN_REQUIRED");
         Assert.StartsWith("Không thể dùng bài mẫu.", body.Message);
         Assert.Equal(lessonsBefore, await factory.WithDbAsync(db => db.Lessons.CountAsync()));
@@ -703,7 +702,7 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         {
             foreach (var (method, url) in new[] { (HttpMethod.Get, Lib), (HttpMethod.Get, $"{Lib}/{s.LessonId}"), (HttpMethod.Post, $"{Lib}/{s.LessonId}/use") })
             {
-                var (res, _) = await Http.SendJsonAsync<object>(method, url, method == HttpMethod.Post ? new { targetClassId = s.ClassId } : null, token);
+                var (res, _) = await Http.SendJsonAsync<object>(method, url, method == HttpMethod.Post ? new { } : null, token);
                 Assert.True(res.StatusCode == HttpStatusCode.Forbidden, $"{method} {url}: {(int)res.StatusCode}");
             }
         }
@@ -756,13 +755,13 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
             Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
 
             // Không có đường dùng bài ở khu quản trị trường; đường của giáo viên vẫn từ chối.
-            using (var use = new HttpRequestMessage(HttpMethod.Post, $"{Org}/{s.LessonId}/use") { Content = System.Net.Http.Json.JsonContent.Create(new { targetClassId = s.ClassId }) })
+            using (var use = new HttpRequestMessage(HttpMethod.Post, $"{Org}/{s.LessonId}/use") { Content = System.Net.Http.Json.JsonContent.Create(new { }) })
             {
                 use.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", orgToken);
                 var useRes = await Http.SendAsync(use);
                 Assert.True(useRes.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, $"{(int)useRes.StatusCode}");
             }
-            (res, _) = await Http.SendJsonAsync<object>(HttpMethod.Post, $"{Lib}/{s.LessonId}/use", new { targetClassId = s.ClassId }, orgToken);
+            (res, _) = await Http.SendJsonAsync<object>(HttpMethod.Post, $"{Lib}/{s.LessonId}/use", new { }, orgToken);
             Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
         }
         Assert.Equal(0, (await LibraryAsync(s.Token, $"keyword={tag}")).Items.Single().UseCount);   // xem không tính là lượt dùng

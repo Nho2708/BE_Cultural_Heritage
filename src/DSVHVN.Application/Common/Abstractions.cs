@@ -64,6 +64,9 @@ public interface IAppDbContext
     DbSet<LessonSection> LessonSections { get; }
     DbSet<LessonCompletion> LessonCompletions { get; }
     DbSet<LessonVisit> LessonVisits { get; }
+    DbSet<TeachingPlan> TeachingPlans { get; }
+    DbSet<PlannedLesson> PlannedLessons { get; }
+    DbSet<AssignedLesson> AssignedLessons { get; }
     DbSet<DSVHVN.Domain.Notifications.StudentNotification> StudentNotifications { get; }
     DbSet<AiGeneration> AiGenerations { get; }
 
@@ -96,6 +99,9 @@ public interface IAppDbContext
     /// (sĩ số tối đa 60 học sinh đang hoạt động) chạy tuần tự. Phải gọi bên trong giao dịch.
     /// </summary>
     Task LockClassAsync(long classId, CancellationToken cancellationToken);
+
+    /// <summary>Khóa dòng bài học tới hết giao dịch (thao tác ghi trên bài kiểm tra, giao bài cho lớp của cùng một bài chạy tuần tự).</summary>
+    Task LockLessonAsync(long lessonId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Khóa việc đánh số hóa đơn tới hết giao dịch hiện tại (khóa ứng dụng của SQL Server, có hiệu lực giữa mọi tiến trình dùng chung CSDL) để hai trường mua cùng lúc

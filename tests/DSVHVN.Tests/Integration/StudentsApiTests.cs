@@ -9,6 +9,7 @@ using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Identity;
 using DSVHVN.Domain.Quizzes;
 using DSVHVN.Domain.Lessons;
+using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -306,9 +307,7 @@ public sealed class StudentsApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var student = (await _c.AddStudentAsync(school.TeacherToken, schoolClass.Id, "Đang Làm Bài")).Students.Single();
         await factory.WithDbAsync(async db =>
         {
-            var lesson = new Lesson { TeacherId = school.Teacher.Id, ClassId = schoolClass.Id, Title = "Bài 1" };
-            db.Lessons.Add(lesson);
-            await db.SaveChangesAsync();
+            var lesson = await TestLessons.AddForClassAsync(db, new Lesson { TeacherId = school.Teacher.Id, Title = "Bài 1" }, schoolClass.Id);
             var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = school.Teacher.Id, Name = "Kiểm tra", Status = QuizStatus.PUBLISHED };
             db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();

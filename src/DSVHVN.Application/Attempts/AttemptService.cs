@@ -92,6 +92,8 @@ public sealed class AttemptService(
             case QuizOpenState.ENDED: throw new AppException(422, Messages.QuizEnded);
             case QuizOpenState.NONE: throw NotFoundQuiz();
         }
+        // Bài học chưa tới giờ mở cho lớp hoặc còn khóa vì chưa học xong bài trước thì chưa làm bài kiểm tra của bài đó.
+        await StudentLessonAccess.EnsureCanOpenAsync(db, student.Id, student.ClassId, quiz.LessonId, now, ct);
 
         var attempt = new Attempt
         {
@@ -314,7 +316,7 @@ public sealed class AttemptService(
     private async Task<QuizInfo?> FindQuizAsync(StudentContext student, long quizId, CancellationToken ct) =>
         await db.Quizzes.AsNoTracking()
             .Where(q => q.Id == quizId && q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED)
-                        && q.Lesson!.DeletedAt == null && q.Lesson.ClassId == student.ClassId)
+                        && q.Lesson!.DeletedAt == null && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)))
             .Select(q => new QuizInfo(q.Id, q.Name, q.Description, q.LessonId, q.Lesson!.Title, q.Lesson.Status, q.Status, q.OpenAt, q.CloseAt,
                 q.TimeLimitMinutes, q.TotalPoint, q.Questions.Count))
             .SingleOrDefaultAsync(ct);

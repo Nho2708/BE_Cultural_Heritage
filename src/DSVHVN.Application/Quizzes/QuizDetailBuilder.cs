@@ -1,3 +1,4 @@
+using DSVHVN.Application.Lessons;
 using DSVHVN.Application.Attempts;
 using DSVHVN.Application.Audit;
 using DSVHVN.Application.Common;
@@ -13,12 +14,12 @@ namespace DSVHVN.Application.Quizzes;
 /// <summary>Dựng chi tiết bài kiểm tra cho giáo viên: thiết lập, các câu (kèm cảnh báo câu không dùng được), điều kiện phát hành, quyền thao tác.</summary>
 public sealed class QuizDetailBuilder(IAppDbContext db, TimeProvider clock)
 {
-    /// <summary>Người gọi phải nạp sẵn <c>Lesson</c> kèm lớp và <c>Questions</c> kèm <c>Question</c>.</summary>
+    /// <summary>Người gọi phải nạp sẵn <c>Lesson</c> kèm môn của khối và <c>Questions</c> kèm <c>Question</c>.</summary>
     public async Task<QuizDetailDto> BuildAsync(Quiz quiz, CancellationToken ct)
     {
         var lesson = quiz.Lesson!;
-        var schoolClass = lesson.Class!;
-        var level = SchoolClass.SchoolLevelOf(schoolClass.Grade);
+        var grade = lesson.GradeSubject!.GradeId;
+        var level = SchoolClass.SchoolLevelOf(grade);
         var now = clock.GetUtcNow().UtcDateTime;
 
         var heritageIds = quiz.Questions.Select(x => x.Question!.HeritageId).Distinct().ToList();
@@ -35,7 +36,10 @@ public sealed class QuizDetailBuilder(IAppDbContext db, TimeProvider clock)
         }).ToList();
 
         var submitted = await db.Attempts.CountAsync(a => a.QuizId == quiz.Id && a.Status != AttemptStatus.IN_PROGRESS, ct);
-        var students = await db.Students.CountAsync(s => s.ClassId == schoolClass.Id && s.DeletedAt == null && s.IsActive, ct);
+        var classes = await ClassesOfAsync(db, lesson.Id, ct);
+        var classIds = classes.Select(c => c.ClassId).ToList();
+        var students = await db.Students.CountAsync(s => classIds.Contains(s.ClassId) && s.DeletedAt == null && s.IsActive, ct);
+        var single = classes.Count == 1 ? classes[0] : null;
 
         var check = quiz.Status == QuizStatus.DRAFT ? Evaluate(quiz, now) : new QuizReadinessDto(true, [], []);
         var state = QuizRules.OpenStateOf(quiz.Status, quiz.OpenAt, quiz.CloseAt, now);
@@ -51,16 +55,28 @@ public sealed class QuizDetailBuilder(IAppDbContext db, TimeProvider clock)
             CanDuplicate: lesson.Status != ContentStatus.ARCHIVED);
 
         var notice = draft && check.IsReady
-            ? Messages.QuizPublishNotice(schoolClass.Name ?? string.Empty, quiz.Name ?? string.Empty, lesson.AccessCode, quiz.OpenAt, quiz.CloseAt)
+            ? Messages.QuizPublishNotice(ClassNamesOf(classes), quiz.Name ?? string.Empty, single?.AccessCode, quiz.OpenAt, quiz.CloseAt)
             : null;
 
         return new QuizDetailDto(
-            quiz.Id, quiz.Name, quiz.Description, quiz.AccessCode, lesson.Id, lesson.Title, lesson.Status, lesson.AccessCode, schoolClass.Id, schoolClass.Name,
-            schoolClass.Grade, level, SchoolLevels.NameOf(level), quiz.DifficultyLevel, quiz.TimeLimitMinutes, QuizRules.TimeLimitRuleOf(level),
+            quiz.Id, quiz.Name, quiz.Description, quiz.AccessCode, lesson.Id, lesson.Title, lesson.Status, single?.AccessCode, single?.ClassId, single?.ClassName,
+            grade, level, SchoolLevels.NameOf(level), quiz.DifficultyLevel, quiz.TimeLimitMinutes, QuizRules.TimeLimitRuleOf(level),
             QuizRules.TimeLimitRuleText(level), quiz.OpenAt, quiz.CloseAt, quiz.ShuffleQuestions, quiz.ShowAnswersAfterSubmit,
             questions.Sum(x => x.Point), quiz.Status, QuizRules.StatusLabel(quiz.Status), state, QuizRules.OpenStateLabel(state), quiz.PublishedAt,
-            questions, questions.Count, check, access, submitted, students, notice, quiz.CreatedAt, quiz.UpdatedAt);
+            questions, questions.Count, check, access, submitted, students, notice, quiz.CreatedAt, quiz.UpdatedAt, classes);
     }
+
+    /// <summary>Các lớp (chưa xóa) đã được giao bài học của bài kiểm tra, xếp theo tên lớp: học sinh các lớp này làm được bài kiểm tra.</summary>
+    internal static async Task<List<LessonAssignmentBriefDto>> ClassesOfAsync(IAppDbContext db, long lessonId, CancellationToken ct) =>
+        await db.AssignedLessons.AsNoTracking()
+            .Where(a => a.PlannedLesson!.LessonId == lessonId && a.Class!.DeletedAt == null)
+            .OrderBy(a => a.Class!.Name).ThenBy(a => a.Id)
+            .Select(a => new LessonAssignmentBriefDto(a.Id, a.ClassId, a.Class!.Name, a.AccessCode))
+            .ToListAsync(ct);
+
+    /// <summary>Tên các lớp trong câu báo ("8A1, 8A2"); chưa giao lớp nào thì nói chung.</summary>
+    internal static string ClassNamesOf(IReadOnlyList<LessonAssignmentBriefDto> classes) =>
+        classes.Count == 0 ? "được giao bài học" : string.Join(", ", classes.Select(c => c.ClassName));
 
     /// <summary>
     /// Điều kiện phát hành (quy tắc Phát hành, sửa và đóng quiz). <c>Missing</c> liệt kê mọi thứ còn thiếu để giáo viên sửa một lượt.
@@ -69,7 +85,7 @@ public sealed class QuizDetailBuilder(IAppDbContext db, TimeProvider clock)
     public QuizReadinessDto Evaluate(Quiz quiz, DateTime now)
     {
         var lesson = quiz.Lesson!;
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         var missing = new List<string>();
         var warnings = new List<string>();
 
@@ -116,7 +132,7 @@ internal static class QuizLifecycle
         if (attempts.Count > 0)
         {
             // Chấm các câu em đã lưu, ghi thêm dòng 0 điểm cho câu bỏ trống; lúc nộp không muộn hơn hạn nộp của từng lượt.
-            var grade = await db.Lessons.Where(l => l.Id == quiz.LessonId).Select(l => l.Class!.Grade).SingleAsync(ct);
+            var grade = await db.Lessons.Where(l => l.Id == quiz.LessonId).Select(l => l.GradeSubject!.GradeId).SingleAsync(ct);
             var level = SchoolClass.SchoolLevelOf(grade);
             var items = await AttemptFinisher.LoadQuizQuestionsAsync(db, quiz.Id, ct);
             foreach (var attempt in attempts)

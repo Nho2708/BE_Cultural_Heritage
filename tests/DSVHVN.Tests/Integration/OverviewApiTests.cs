@@ -77,7 +77,7 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
     }
 
     [Fact]
-    public async Task Only_submitted_attempts_of_active_students_in_live_classes_count_and_a_deleted_class_disappears()
+    public async Task Only_submitted_attempts_of_active_students_in_live_classes_count_and_a_deleted_class_drops_its_students_but_not_the_lessons()
     {
         var (quiz, _) = await SchoolSceneAsync();
         var s = quiz.Setup;
@@ -105,14 +105,14 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Equal((0, 0, 0, (decimal?)null), (noQuiz.Quizzes.Published, noQuiz.Quizzes.Open, noQuiz.Attempts.Finished, noQuiz.Attempts.AveragePercent));
         Assert.Equal(em1, await _k.StudentIdAsync(s.ClassId, "Em 1"));
 
-        // Lớp đã xóa mềm biến khỏi tổng quan cùng học sinh và bài học của lớp.
+        // Lớp đã xóa mềm biến khỏi tổng quan cùng học sinh của lớp; bài học thuộc trường (môn của khối) nên vẫn được đếm.
         await factory.WithDbAsync(async db =>
         {
             (await db.Classes.SingleAsync(c => c.Id == s.ClassId)).DeletedAt = DateTime.UtcNow;
             return await db.SaveChangesAsync();
         });
         var gone = await SchoolAsync(token);
-        Assert.Equal((0, 0, 0, 0), (gone.ClassCount, gone.Students.Active, gone.Lessons.Total, gone.Quizzes.Published));
+        Assert.Equal((0, 0, 1, 0), (gone.ClassCount, gone.Students.Active, gone.Lessons.Total, gone.Quizzes.Published));
     }
 
     [Fact]

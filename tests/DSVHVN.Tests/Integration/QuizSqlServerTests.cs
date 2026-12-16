@@ -127,7 +127,7 @@ public sealed class QuizSqlServerTests(SqlServerApiFactory factory) : IClassFixt
         var target = await _k.Questions.Lesson.Classroom.CreateClassAsync(s.Token, "9A1", 9);
 
         var result = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{LessonTestKit.Teacher}/{s.LessonId}/duplicate",
-            new { targetClassId = target.Id, includeQuizzes = true }, s.Token), HttpStatusCode.Created);
+            new { gradeSubjectId = target.Grade, includeQuizzes = true }, s.Token), HttpStatusCode.Created);
         Assert.Equal((1, 1), (result.CopiedQuizzes, result.SkippedQuestions));
 
         var hardPage = await DiscoveryTestKit.Expect(Http.GetAsync<LessonPageDto>($"{LessonTestKit.Teacher}?difficulty=HARD&pageSize=100", s.Token));

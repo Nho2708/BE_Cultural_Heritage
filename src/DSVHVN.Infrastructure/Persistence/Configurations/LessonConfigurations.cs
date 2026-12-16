@@ -21,24 +21,75 @@ internal sealed class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         b.Property(x => x.Summary);
         b.Property(x => x.KeyPoints);
         b.Property(x => x.Status).AsEnumText();
-        b.Property(x => x.AccessCode).HasMaxLength(10);
 
         // Thư viện bài mẫu dùng chung: trạng thái đề xuất, người duyệt, lý do, và bài mẫu mà bài này được tạo từ đó.
         b.Property(x => x.SampleStatus).AsEnumText();
         b.Property(x => x.SampleNote).HasMaxLength(500);
 
-        // UNIQUE có lọc: bài chưa xuất bản chưa có mã.
-        b.HasIndex(x => x.AccessCode).IsUnique().HasFilter("[access_code] IS NOT NULL")
-            .HasDatabaseName("UX_lessons_access_code");
-
         b.HasOne(x => x.Teacher).WithMany().HasForeignKey(x => x.TeacherId).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.Class).WithMany().HasForeignKey(x => x.ClassId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Organization).WithMany().HasForeignKey(x => x.OrganizationId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.GradeSubject).WithMany().HasForeignKey(x => x.GradeSubjectId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.CurriculumTopic).WithMany().HasForeignKey(x => x.CurriculumTopicId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.SampleReviewer).WithMany().HasForeignKey(x => x.SampleReviewedBy).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.SourceLesson).WithMany().HasForeignKey(x => x.SourceLessonId).OnDelete(DeleteBehavior.Restrict);
 
         // Chỉ mục lọc: thư viện và màn hình duyệt chỉ đọc các bài có trạng thái thư viện; đếm lượt dùng chỉ đọc các bài tạo từ bài mẫu.
         b.HasIndex(x => x.SampleStatus).HasFilter("[sample_status] IS NOT NULL").HasDatabaseName("IX_lessons_sample_status");
         b.HasIndex(x => x.SourceLessonId).HasFilter("[source_lesson_id] IS NOT NULL").HasDatabaseName("IX_lessons_source_lesson_id");
+    }
+}
+
+/// <summary>Bảng <c>teaching_plans</c>: mỗi (năm học, môn của khối) một kế hoạch.</summary>
+internal sealed class TeachingPlanConfiguration : IEntityTypeConfiguration<TeachingPlan>
+{
+    public void Configure(EntityTypeBuilder<TeachingPlan> b)
+    {
+        b.ToTable("teaching_plans");
+        b.HasIndex(x => new { x.SchoolYearId, x.GradeSubjectId }).IsPlainUnique("UX_teaching_plans_school_year_grade_subject");
+
+        b.HasOne(x => x.SchoolYear).WithMany().HasForeignKey(x => x.SchoolYearId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.GradeSubject).WithMany().HasForeignKey(x => x.GradeSubjectId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Creator).WithMany().HasForeignKey(x => x.CreatedBy).IsRequired().OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>Bảng <c>planned_lessons</c>: bài học trong kế hoạch theo thứ tự; (kế hoạch, bài học) không trùng.</summary>
+internal sealed class PlannedLessonConfiguration : IEntityTypeConfiguration<PlannedLesson>
+{
+    public void Configure(EntityTypeBuilder<PlannedLesson> b)
+    {
+        b.ToTable("planned_lessons");
+        b.Property(x => x.SortOrder).IsRequired();
+        b.Property(x => x.RequiresPrevious).IsRequired().HasDefaultValue(false);
+
+        b.HasIndex(x => new { x.TeachingPlanId, x.LessonId }).IsPlainUnique("UX_planned_lessons_plan_lesson");
+        b.HasIndex(x => new { x.TeachingPlanId, x.SortOrder }).HasDatabaseName("IX_planned_lessons_plan_order");
+
+        b.HasOne(x => x.TeachingPlan).WithMany(p => p.Lessons).HasForeignKey(x => x.TeachingPlanId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Lesson).WithMany(l => l.Plannings).HasForeignKey(x => x.LessonId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>
+/// Bảng <c>assigned_lessons</c>: bài trong kế hoạch đã giao cho một lớp; (bài trong kế hoạch, lớp) không trùng; mã bài học của lớp không trùng khi có giá trị
+/// (UNIQUE có lọc, như mã bài học cũ ở bảng bài học).
+/// </summary>
+internal sealed class AssignedLessonConfiguration : IEntityTypeConfiguration<AssignedLesson>
+{
+    public void Configure(EntityTypeBuilder<AssignedLesson> b)
+    {
+        b.ToTable("assigned_lessons", t => t.HasCheckConstraint("CK_assigned_lessons_due_after_open",
+            "[due_at] IS NULL OR [open_at] IS NULL OR [due_at] > [open_at]"));
+        b.Property(x => x.AccessCode).HasMaxLength(10);
+        b.Property(x => x.AssignedAt).IsRequired();
+
+        b.HasIndex(x => new { x.PlannedLessonId, x.ClassId }).IsPlainUnique("UX_assigned_lessons_planned_lesson_class");
+        b.HasIndex(x => x.AccessCode).IsUnique().HasFilter("[access_code] IS NOT NULL").HasDatabaseName("UX_assigned_lessons_access_code");
+        b.HasIndex(x => x.ClassId).HasDatabaseName("IX_assigned_lessons_class_id");
+
+        b.HasOne(x => x.PlannedLesson).WithMany(p => p.Assignments).HasForeignKey(x => x.PlannedLessonId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Class).WithMany().HasForeignKey(x => x.ClassId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Assigner).WithMany().HasForeignKey(x => x.AssignedBy).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
 }
 

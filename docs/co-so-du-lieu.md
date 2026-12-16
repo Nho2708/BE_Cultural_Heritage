@@ -2,7 +2,8 @@
 
 Backend hiện thực CSDL của DiViet bằng EF Core 9 trên SQL Server 2019: **43 bảng** trong 10 nhóm, mô tả ở `docs/so-do/dsvhvn.dbml` và khớp ảnh chụp mô hình
 `AppDbContextModelSnapshot.cs`. Lược đồ đầu tiên (27 bảng) tạo bằng migration `KhoiTaoCsdl` ngày 28/09/2026; từ đó mỗi luồng thêm bảng, cột hay ràng buộc bằng một migration mới,
-nay là **15 migration**. Các mục 3 đến 16 bên dưới ghi từng đợt thay đổi và giữ số liệu của thời điểm đó (mục 3 đối chiếu thiết kế 27 bảng ban đầu); số liệu hiện tại ở bảng sau.
+nay là **21 migration**, **52 bảng**. Các mục 3 đến 20 bên dưới ghi từng đợt thay đổi và giữ số liệu của thời điểm đó (mục 3 đối chiếu thiết kế 27 bảng ban đầu); bảng sau giữ số liệu ngày 10/11/2026,
+số liệu mới nhất (16/12/2026: 52 bảng, 90 khóa ngoại, 62 CHECK) ở cuối mục 20.
 
 | Mục | Giá trị |
 |---|---|
@@ -345,3 +346,26 @@ Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')` để chạy được tron
   `SCHOOL_YEAR_CREATED`, `SCHOOL_YEAR_UPDATED`, `SCHOOL_YEAR_CLOSED`, `SCHOOL_YEAR_REOPENED`; đối tượng `subjects`, `grade_subjects`, `school_years`.
 
 Số liệu sau migration: 49 bảng, 433 cột, 79 khóa ngoại (thêm 6), 61 CHECK (thêm 5, bớt 1), 11 UNIQUE có lọc, 25 UNIQUE thường (thêm 3). Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 20. Phần CSDL của luồng "Giao bài học cho nhiều lớp theo kế hoạch dạy học"
+
+Migration `GiaoBaiHocChoNhieuLopTheoKeHoach` (16/12/2026), tiếp góp ý của hội đồng: bài học viết một lần cho **một môn của một khối** rồi giao cho nhiều lớp,
+nằm trong **kế hoạch dạy học** có thứ tự của từng năm học; mã bài học thuộc từng lần giao cho lớp. Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')`.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `teaching_plans` | `id` (bigint, identity), `school_year_id` (bigint NOT NULL), `grade_subject_id` (int NOT NULL), `created_by` (bigint NOT NULL), `created_at`, `updated_at` | UNIQUE thường `UX_teaching_plans_school_year_grade_subject`; khóa ngoại tới `school_years`, `grade_subjects`, `users` (NO ACTION) |
+| `planned_lessons` | `id` (bigint, identity), `teaching_plan_id` (bigint NOT NULL), `lesson_id` (bigint NOT NULL), `sort_order` (int NOT NULL), `requires_previous` (bit, mặc định 0) | UNIQUE thường `UX_planned_lessons_plan_lesson` (`teaching_plan_id`, `lesson_id`); chỉ mục `IX_planned_lessons_plan_order`; khóa ngoại tới `teaching_plans`, `lessons` (NO ACTION) |
+| `assigned_lessons` | `id` (bigint, identity), `planned_lesson_id` (bigint NOT NULL), `class_id` (bigint NOT NULL), `access_code` (nvarchar(10) NULL), `open_at`, `due_at` (`datetime2(3)` NULL), `assigned_by` (bigint NOT NULL), `assigned_at` (`datetime2(3)` NOT NULL), `notified_at` (`datetime2(3)` NULL) | UNIQUE thường `UX_assigned_lessons_planned_lesson_class`; UNIQUE có lọc `UX_assigned_lessons_access_code` WHERE `access_code IS NOT NULL` (không lọc xóa mềm: mã không cấp lại); CHECK `CK_assigned_lessons_due_after_open`; khóa ngoại tới `planned_lessons`, `classes`, `users` (NO ACTION) |
+
+- `lessons`: **bỏ** `class_id`, `access_code` (cùng `UX_lessons_access_code`, `IX_lessons_class_id`, `fk_lessons_class_id`); thêm `organization_id` (bigint NOT NULL), `grade_subject_id` (int NOT NULL),
+  `curriculum_topic_id` (int NULL), khóa ngoại `fk_lessons_organization_id`, `fk_lessons_grade_subject_id`, `fk_lessons_curriculum_topic_id` (NO ACTION).
+- `student_notifications`: thêm `assigned_lesson_id` (bigint NULL, `fk_student_notifications_assigned_lesson_id`, NO ACTION).
+- Chuyển dữ liệu: trường của bài là trường của lớp cũ, môn của khối là môn nạp sẵn của khối của lớp (mã bằng số khối); mỗi cặp (năm học của lớp, môn của khối) một kế hoạch
+  (người tạo là giáo viên của bài tạo sớm nhất); bài vào kế hoạch theo thứ tự tạo, `requires_previous` = 0; mỗi bài (kể cả đã xóa mềm) được giao cho lớp cũ **giữ nguyên mã cũ**
+  (bài nháp mã để trống, xuất bản sẽ sinh mã); `notified_at` là lần gửi thông báo bài học gần nhất; thông báo cũ trỏ tới lần giao cho lớp của em nhận. Trạng thái thư viện bài mẫu không đổi.
+- Down thêm lại `lessons.class_id`, `access_code` lấy từ lần giao sớm nhất của bài (các lần giao khác mất); bài chưa giao lớp nào lấy một lớp của trường, ưu tiên đúng khối; rồi xóa ba bảng mới.
+- Kiểm thử migration trên SQL Server: `Integration/TeachingPlanMigrationTests` (dữ liệu cũ đi lên, đi xuống, áp lại). Đã chạy thử trên bản sao của CSDL demo (6 bài, 3 lớp):
+  lên thì 3 kế hoạch, mỗi bài giao cho lớp cũ giữ nguyên mã; xuống thì lớp và mã của bài trở lại như cũ.
+
+Số liệu sau migration: 52 bảng, 455 cột, 90 khóa ngoại (thêm 12, bớt 1), 62 CHECK, 11 UNIQUE có lọc, 28 UNIQUE thường. Sơ đồ trong `docs/so-do` chưa vẽ lại.

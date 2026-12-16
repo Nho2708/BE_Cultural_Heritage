@@ -143,6 +143,15 @@ public sealed class QuizTestKit(ApiFactory factory)
             return await db.SaveChangesAsync();
         });
 
+    /// <summary>Đổi môn của khối của bài học thẳng trong CSDL (môn nạp sẵn của khối g có mã g): cấp của bài và bài kiểm tra đổi theo.</summary>
+    public Task SetLessonGradeSubjectAsync(long lessonId, int gradeSubjectId) =>
+        Factory.WithDbAsync(async db =>
+        {
+            var lesson = await db.Lessons.SingleAsync(x => x.Id == lessonId);
+            lesson.GradeSubjectId = gradeSubjectId;
+            return await db.SaveChangesAsync();
+        });
+
     public Task SetClassGradeAsync(long classId, byte grade) =>
         Factory.WithDbAsync(async db =>
         {

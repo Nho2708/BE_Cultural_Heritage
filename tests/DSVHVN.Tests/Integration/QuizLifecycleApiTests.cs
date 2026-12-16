@@ -140,7 +140,7 @@ public sealed class QuizLifecycleApiTests(ApiFactory factory) : IClassFixture<Ap
     }
 
     [Fact]
-    public async Task Publishing_is_blocked_when_a_question_was_hidden_or_the_class_moved_to_another_level_and_works_after_removing_them()
+    public async Task Publishing_is_blocked_when_a_question_was_hidden_or_the_lesson_moved_to_another_level_and_works_after_removing_them()
     {
         var s = await _k.SetupAsync(2);
         var quiz = await _k.ReadyQuizAsync(s, questions: 4);   // một đáp án đúng, Đúng/Sai, sắp xếp, điền từ
@@ -158,9 +158,9 @@ public sealed class QuizLifecycleApiTests(ApiFactory factory) : IClassFixture<Ap
         await Http.DeleteAsync<QuizDetailDto>($"{Q}/{quiz.Id}/questions/{hiddenId}", s.Token);
         Assert.True((await _k.GetAsync(s.Token, quiz.Id)).Readiness.IsReady);
 
-        // Lớp chuyển từ khối 8 (cấp 2) sang khối 3 (cấp 1): câu điền từ chỉ dùng ở cấp 2 nên không còn dùng được (cảnh báo theo câu),
-        // và lớp cấp 1 không có thời gian làm bài.
-        await _k.SetClassGradeAsync(s.ClassId, 3);
+        // Bài học chuyển từ môn của khối 8 (cấp 2) sang môn của khối 3 (cấp 1): câu điền từ chỉ dùng ở cấp 2 nên không còn dùng được (cảnh báo theo câu),
+        // và cấp 1 không có thời gian làm bài.
+        await _k.SetLessonGradeSubjectAsync(s.LessonId, 3);
         var moved = await _k.GetAsync(s.Token, quiz.Id);
         Assert.Equal(1, moved.SchoolLevel);
         var fill = Assert.Single(moved.Questions, x => !x.IsUsable);

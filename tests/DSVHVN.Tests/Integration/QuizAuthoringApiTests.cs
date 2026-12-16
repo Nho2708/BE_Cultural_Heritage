@@ -535,16 +535,18 @@ public sealed class QuizAuthoringApiTests(ApiFactory factory) : IClassFixture<Ap
     }
 
     [Fact]
-    public async Task A_quiz_of_a_deleted_class_is_not_found()
+    public async Task A_quiz_stays_with_its_lesson_after_the_class_is_deleted_and_no_longer_lists_that_class()
     {
+        // Bài học thuộc môn của khối, không thuộc lớp: xóa lớp không làm mất bài kiểm tra của bài, chỉ bỏ lớp khỏi danh sách lớp được giao.
         var s = await _k.SetupAsync(2);
         var quiz = await _k.CreateAsync(s, "Của lớp sẽ xóa");
+        Assert.Equal(s.ClassId, (await _k.GetAsync(s.Token, quiz.Id)).ClassId);
         var (del, _) = await Http.DeleteAsync<object>($"/api/v1/teacher/classes/{s.ClassId}", s.Token);
         Assert.Equal(HttpStatusCode.OK, del.StatusCode);
 
-        var (res, body) = await Http.GetAsync<object>($"{Q}/{quiz.Id}", s.Token);
-        AssertFail(res, body, HttpStatusCode.NotFound, "BLOCKED");
-        Assert.Empty((await DiscoveryTestKit.Expect(Http.GetAsync<QuizPageDto>(Q, s.Token))).Items);
+        var detail = await _k.GetAsync(s.Token, quiz.Id);
+        Assert.Equal(((long?)null, 0, 0), (detail.ClassId, detail.Classes!.Count, detail.StudentCount));
+        Assert.Single((await DiscoveryTestKit.Expect(Http.GetAsync<QuizPageDto>(Q, s.Token))).Items);
     }
 
     // ---- Phát hành khóa danh sách câu ----

@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace DSVHVN.Application.Quizzes;
 
 /// <summary>
-/// Phạm vi bài kiểm tra của giáo viên: bài do chính người gọi tạo, thuộc bài học của chính mình ở lớp của trường mình, bài kiểm tra, bài học
-/// và lớp đều chưa xóa mềm. Bài kiểm tra của giáo viên khác (kể cả cùng trường), của trường khác hay của lớp đã xóa đều như không tồn tại (404).
+/// Phạm vi bài kiểm tra của giáo viên: bài do chính người gọi tạo, thuộc bài học của chính mình ở trường mình, bài kiểm tra và bài học
+/// đều chưa xóa mềm. Bài kiểm tra của giáo viên khác (kể cả cùng trường) hay của trường khác đều như không tồn tại (404).
 /// </summary>
 internal static class QuizScope
 {
@@ -19,14 +19,14 @@ internal static class QuizScope
         var orgId = actor.RequireOrganizationId();
         return db.Quizzes.Where(q => q.DeletedAt == null && q.CreatedBy == actor.UserId
                                      && q.Lesson!.TeacherId == actor.UserId && q.Lesson.DeletedAt == null
-                                     && q.Lesson.Class!.OrganizationId == orgId && q.Lesson.Class.DeletedAt == null);
+                                     && q.Lesson.OrganizationId == orgId);
     }
 
     /// <summary>Bài kiểm tra kèm bài học, lớp và các câu (kèm nội dung câu).</summary>
     public static async Task<Quiz> FindQuizAsync(this IAppDbContext db, Actor actor, long quizId, string action, bool tracking, CancellationToken ct)
     {
         var query = db.QuizzesOf(actor)
-            .Include(q => q.Lesson).ThenInclude(l => l!.Class)
+            .Include(q => q.Lesson).ThenInclude(l => l!.GradeSubject)
             .Include(q => q.Questions).ThenInclude(x => x.Question)
             .AsQueryable();
         if (!tracking) query = query.AsNoTracking();

@@ -36,9 +36,9 @@ public sealed class SystemOverviewService(IAppDbContext db, TimeProvider clock)
         var activeStudents = await db.Students.AsNoTracking().CountAsync(s => s.DeletedAt == null && s.IsActive
             && s.Class!.DeletedAt == null && s.Class.Organization!.DeletedAt == null, ct);
 
-        var lessons = db.Lessons.AsNoTracking().Where(l => l.DeletedAt == null && l.Class!.DeletedAt == null && l.Class.Organization!.DeletedAt == null);
+        var lessons = db.Lessons.AsNoTracking().Where(l => l.DeletedAt == null && l.Organization!.DeletedAt == null);
         var quizzes = db.Quizzes.AsNoTracking().Where(q => q.DeletedAt == null && q.Lesson!.DeletedAt == null
-            && q.Lesson.Class!.DeletedAt == null && q.Lesson.Class.Organization!.DeletedAt == null);
+            && q.Lesson.Organization!.DeletedAt == null);
         var questions = db.Questions.AsNoTracking().Where(q => q.DeletedAt == null);
         var content = new SystemContentDto(
             await db.Heritages.AsNoTracking().CountAsync(h => h.DeletedAt == null && h.Status == ContentStatus.PUBLISHED, ct),
@@ -121,10 +121,10 @@ public sealed class SystemOverviewService(IAppDbContext db, TimeProvider clock)
             .Where(s => s.DeletedAt == null && s.Class!.DeletedAt == null && s.Class.Organization!.DeletedAt == null && s.CreatedAt >= fromUtc && s.CreatedAt < toUtc)
             .Select(s => s.CreatedAt).ToListAsync(ct);
         var lessons = await db.Lessons.AsNoTracking()
-            .Where(l => l.DeletedAt == null && l.Class!.DeletedAt == null && l.Class.Organization!.DeletedAt == null && l.CreatedAt >= fromUtc && l.CreatedAt < toUtc)
+            .Where(l => l.DeletedAt == null && l.Organization!.DeletedAt == null && l.CreatedAt >= fromUtc && l.CreatedAt < toUtc)
             .Select(l => l.CreatedAt).ToListAsync(ct);
         var quizzes = await db.Quizzes.AsNoTracking()
-            .Where(q => q.DeletedAt == null && q.Lesson!.DeletedAt == null && q.Lesson.Class!.DeletedAt == null && q.Lesson.Class.Organization!.DeletedAt == null
+            .Where(q => q.DeletedAt == null && q.Lesson!.DeletedAt == null && q.Lesson.Organization!.DeletedAt == null
                         && q.PublishedAt >= fromUtc && q.PublishedAt < toUtc)
             .Select(q => q.PublishedAt).ToListAsync(ct);
         var attempts = await FinishedAttempts().Where(a => a.SubmittedAt >= fromUtc && a.SubmittedAt < toUtc).Select(a => a.SubmittedAt).ToListAsync(ct);
@@ -220,7 +220,7 @@ public sealed class SystemOverviewService(IAppDbContext db, TimeProvider clock)
     private IQueryable<Domain.Quizzes.Attempt> FinishedAttempts() =>
         db.Attempts.AsNoTracking().Where(a => a.Status != AttemptStatus.IN_PROGRESS
             && a.Quiz!.DeletedAt == null && a.Quiz.Lesson!.DeletedAt == null
-            && a.Quiz.Lesson.Class!.DeletedAt == null && a.Quiz.Lesson.Class.Organization!.DeletedAt == null);
+            && a.Quiz.Lesson.Organization!.DeletedAt == null);
 
     private async Task<IReadOnlyList<SystemPlanUsageDto>> PlanUsageAsync(DateOnly today, CancellationToken ct)
     {

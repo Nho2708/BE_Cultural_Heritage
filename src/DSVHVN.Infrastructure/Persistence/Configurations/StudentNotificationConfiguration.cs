@@ -20,6 +20,7 @@ internal sealed class StudentNotificationConfiguration : IEntityTypeConfiguratio
 
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).IsRequired().OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.AssignedLesson).WithMany().HasForeignKey(x => x.AssignedLessonId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Quiz).WithMany().HasForeignKey(x => x.QuizId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Sender).WithMany().HasForeignKey(x => x.SentBy).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }

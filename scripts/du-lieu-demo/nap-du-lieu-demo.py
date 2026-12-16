@@ -453,12 +453,15 @@ def main():
         grade, hid = spec["grade"], spec["heritage"]
         teacher = next(t for g, _, t in CLASSES if g == grade)
         T = tokens[teacher]
-        les, _ = call("POST", "/teacher/lessons", {"classId": classes[grade], "title": spec["title"], "heritageIds": [hid]}, token=T, expect=201)
+        # Bài viết cho môn nạp sẵn của khối (mã môn của khối bằng số khối), xuất bản rồi giao cho lớp: mã bài học thuộc lớp được giao.
+        les, _ = call("POST", "/teacher/lessons", {"gradeSubjectId": grade, "title": spec["title"], "heritageIds": [hid]}, token=T, expect=201)
         draft, _ = call("POST", f"/teacher/lessons/{les['id']}/ai/compose", {"length": "DETAILED"}, token=T, expect=200)
         body = {"summary": draft["summary"], "keyPoints": draft["keyPoints"], "sections": [
             {k: s[k] for k in ("type", "title", "body", "imageUrl", "milestoneYear", "eventId", "sourceCitation")} for s in draft["sections"]]}
         call("PUT", f"/teacher/lessons/{les['id']}", body, token=T, expect=200)
-        pub_lesson, _ = call("POST", f"/teacher/lessons/{les['id']}/publish", token=T, expect=200)
+        call("POST", f"/teacher/lessons/{les['id']}/publish", token=T, expect=200)
+        assigned, _ = call("POST", f"/teacher/lessons/{les['id']}/assignments", {"classIds": [classes[grade]]}, token=T, expect=200)
+        lesson_code = assigned["assignments"][0]["accessCode"]
 
         materials, _ = call("GET", f"/teacher/lessons/{les['id']}/materials", token=T, expect=200)
         images = materials["images"]
@@ -490,7 +493,7 @@ def main():
         pub_quiz, _ = call("POST", f"/teacher/quizzes/{quiz['id']}/publish", token=T, expect=200)
         # Thông báo tới học sinh do giáo viên bấm gửi: gửi một thông báo giao bài cho cả lớp.
         call("POST", f"/teacher/lessons/{les['id']}/notify-class", {"message": None}, token=T, expect=200)
-        lessons.append({"grade": grade, "lessonId": les["id"], "title": spec["title"], "code": pub_lesson["accessCode"],
+        lessons.append({"grade": grade, "lessonId": les["id"], "title": spec["title"], "code": lesson_code,
                         "quizId": quiz["id"], "quizCode": pub_quiz["quiz"]["accessCode"], "quizName": spec["quiz"], "questions": qdefs, "questionIds": qids})
     print(f"Đã tạo {len(lessons)} bài học đã phát hành, {sum(len(x['questionIds']) for x in lessons)} câu hỏi, {len(lessons)} bài kiểm tra đang mở")
 

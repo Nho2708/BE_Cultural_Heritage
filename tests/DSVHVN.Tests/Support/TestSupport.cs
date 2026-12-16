@@ -63,6 +63,58 @@ public static class TestSchoolYears
 }
 
 /// <summary>
+/// Giao bài học cho lớp thẳng trong CSDL thử (như dữ liệu cũ đã chuyển sang): dùng hoặc tạo kế hoạch dạy học của năm học của lớp và môn của khối của bài,
+/// thêm bài vào cuối kế hoạch (nếu chưa có) rồi giao cho lớp với mã cho trước (null: bài nháp chưa có mã, xuất bản sẽ sinh mã).
+/// </summary>
+public static class TestLessons
+{
+    public static async Task<Domain.Lessons.AssignedLesson> AssignAsync(
+        AppDbContext db, long lessonId, long classId, string? code = null, bool requiresPrevious = false, DateTime? openAt = null, DateTime? dueAt = null)
+    {
+        var lesson = await db.Lessons.SingleAsync(l => l.Id == lessonId);
+        var schoolYearId = await db.Classes.Where(c => c.Id == classId).Select(c => c.SchoolYearId).SingleAsync();
+        var plan = await db.TeachingPlans.SingleOrDefaultAsync(p => p.SchoolYearId == schoolYearId && p.GradeSubjectId == lesson.GradeSubjectId);
+        if (plan is null)
+        {
+            plan = new Domain.Lessons.TeachingPlan
+            {
+                SchoolYearId = schoolYearId, GradeSubjectId = lesson.GradeSubjectId, CreatedBy = lesson.TeacherId, CreatedAt = DateTime.UtcNow,
+            };
+            db.TeachingPlans.Add(plan);
+            await db.SaveChangesAsync();
+        }
+        var planned = await db.PlannedLessons.SingleOrDefaultAsync(p => p.TeachingPlanId == plan.Id && p.LessonId == lessonId);
+        if (planned is null)
+        {
+            var last = await db.PlannedLessons.Where(p => p.TeachingPlanId == plan.Id).MaxAsync(p => (int?)p.SortOrder) ?? 0;
+            planned = new Domain.Lessons.PlannedLesson { TeachingPlanId = plan.Id, LessonId = lessonId, SortOrder = last + 1, RequiresPrevious = requiresPrevious };
+            db.PlannedLessons.Add(planned);
+            await db.SaveChangesAsync();
+        }
+        var assigned = new Domain.Lessons.AssignedLesson
+        {
+            PlannedLessonId = planned.Id, ClassId = classId, AccessCode = code, OpenAt = openAt, DueAt = dueAt, AssignedBy = lesson.TeacherId,
+            AssignedAt = DateTime.UtcNow,
+        };
+        db.AssignedLessons.Add(assigned);
+        await db.SaveChangesAsync();
+        return assigned;
+    }
+
+    /// <summary>Thêm bài học của lớp (trường và môn của khối theo lớp) rồi giao cho lớp với mã cho trước; trả bài đã lưu.</summary>
+    public static async Task<Domain.Lessons.Lesson> AddForClassAsync(AppDbContext db, Domain.Lessons.Lesson lesson, long classId, string? code = null)
+    {
+        var schoolClass = await db.Classes.SingleAsync(c => c.Id == classId);
+        lesson.OrganizationId = schoolClass.OrganizationId;
+        lesson.GradeSubjectId = schoolClass.Grade;
+        db.Lessons.Add(lesson);
+        await db.SaveChangesAsync();
+        await AssignAsync(db, lesson.Id, classId, code);
+        return lesson;
+    }
+}
+
+/// <summary>
 /// Môn của khối dùng trong kiểm thử: tìm môn theo tên (không phân biệt hoa thường và dấu) và liên kết khối - môn; chưa có thì thêm như quản trị hệ thống đã gắn.
 /// Môn nạp sẵn của khối g có mã môn của khối là g (khối 1-3 Tự nhiên và Xã hội, 4-9 Lịch sử và Địa lí, 10-12 Lịch sử).
 /// </summary>

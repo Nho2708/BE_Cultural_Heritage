@@ -1,15 +1,17 @@
 using DSVHVN.Domain.Classes;
 using DSVHVN.Domain.Common;
+using DSVHVN.Domain.Curriculum;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Identity;
+using DSVHVN.Domain.Organizations;
 
 namespace DSVHVN.Domain.Lessons;
 
 /// <summary>
-/// Bảng <c>lessons</c>: bài học do giáo viên tạo cho đúng một lớp, dựa trên một hoặc nhiều di sản.
-/// Xuất bản lần đầu thì hệ thống sinh <see cref="AccessCode"/>: học sinh của lớp (đã đăng nhập) nhập mã để mở
-/// cả bài học lẫn quiz của bài. Dùng cho lớp khác thì nhân bản bài học.
+/// Bảng <c>lessons</c>: bài học giáo viên soạn MỘT lần cho một môn của một khối (<see cref="GradeSubjectId"/>) ở trường mình, dựa trên một hoặc nhiều di sản.
+/// Bài không gắn với lớp: xuất bản xong thì giáo viên giao bài cho một hoặc nhiều lớp cùng khối (<see cref="AssignedLesson"/>), mỗi lớp một mã bài học riêng;
+/// bài nằm trong kế hoạch dạy học của năm học (<see cref="PlannedLesson"/>) theo thứ tự. Cấp của bài là cấp của khối.
 /// </summary>
 public class Lesson : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 {
@@ -18,8 +20,17 @@ public class Lesson : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
     public long TeacherId { get; set; }
     public User? Teacher { get; set; }
 
-    public long ClassId { get; set; }
-    public SchoolClass? Class { get; set; }
+    /// <summary>Trường của bài (trường của giáo viên soạn).</summary>
+    public long OrganizationId { get; set; }
+    public Organization? Organization { get; set; }
+
+    /// <summary>Môn của khối mà bài dành cho; quyết định cấp của bài và các lớp được giao.</summary>
+    public int GradeSubjectId { get; set; }
+    public GradeSubject? GradeSubject { get; set; }
+
+    /// <summary>Chủ đề chương trình giáo viên chọn cho bài (không bắt buộc), cùng môn của khối với bài.</summary>
+    public int? CurriculumTopicId { get; set; }
+    public CurriculumTopic? CurriculumTopic { get; set; }
 
     public string? Title { get; set; }
 
@@ -30,9 +41,6 @@ public class Lesson : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
     public string? KeyPoints { get; set; }
 
     public ContentStatus? Status { get; set; }
-
-    /// <summary>Mã bài học, không trùng khi có giá trị; bài chưa xuất bản chưa có mã.</summary>
-    public string? AccessCode { get; set; }
 
     /// <summary>
     /// Trạng thái ở thư viện bài mẫu dùng chung: NULL là không ở thư viện, PENDING chờ quản trị hệ thống duyệt, APPROVED trong thư viện,
@@ -65,6 +73,12 @@ public class Lesson : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     /// <summary>Các phần nội dung theo khung của cấp, xếp theo <see cref="LessonSection.SortOrder"/> (CSDL v4).</summary>
     public List<LessonSection> Sections { get; set; } = [];
+
+    /// <summary>Các kế hoạch dạy học có bài này (mỗi năm học một dòng), kèm các lớp đã được giao.</summary>
+    public List<PlannedLesson> Plannings { get; set; } = [];
+
+    /// <summary>Cấp học của bài (1, 2, 3) suy từ khối của môn; người gọi phải nạp sẵn <see cref="GradeSubject"/>.</summary>
+    public int SchoolLevel => SchoolClass.SchoolLevelOf(GradeSubject!.GradeId);
 }
 
 /// <summary>Bảng <c>lesson_heritages</c>: nối bài học với di sản (nhiều - nhiều), khóa chính kép.</summary>

@@ -43,7 +43,7 @@ public sealed class SchoolOverviewService(IAppDbContext db, PlanGuard planGuard,
             .Where(a => a.Status != AttemptStatus.IN_PROGRESS
                         && a.Student!.DeletedAt == null && a.Student.IsActive
                         && a.Student.Class!.DeletedAt == null && a.Student.Class.OrganizationId == orgId
-                        && a.Quiz!.DeletedAt == null && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.ClassId == a.Student.ClassId)
+                        && a.Quiz!.DeletedAt == null && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == a.Student.ClassId)))
             .Select(a => new { a.Student!.ClassId, a.Score, a.TotalPoint })
             .ToListAsync(ct);
         var percentsByClass = attempts
@@ -71,12 +71,12 @@ public sealed class SchoolOverviewService(IAppDbContext db, PlanGuard planGuard,
         var never = classes.Sum(c => c.Never);
         var allPercents = percentsByClass.SelectMany(g => g).ToList();
 
-        var lessons = db.Lessons.AsNoTracking().Where(l => l.DeletedAt == null && l.Class!.OrganizationId == orgId && l.Class.DeletedAt == null);
+        var lessons = db.Lessons.AsNoTracking().Where(l => l.DeletedAt == null && l.OrganizationId == orgId);
         var lessonTotal = await lessons.CountAsync(ct);
         var lessonPublished = await lessons.CountAsync(l => l.Status == ContentStatus.PUBLISHED, ct);
 
         var quizzes = db.Quizzes.AsNoTracking().Where(q => q.DeletedAt == null && q.Lesson!.DeletedAt == null
-            && q.Lesson.Class!.OrganizationId == orgId && q.Lesson.Class.DeletedAt == null
+            && q.Lesson.OrganizationId == orgId
             && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED));
         var quizPublished = await quizzes.CountAsync(ct);
         var quizOpen = await quizzes.CountAsync(q => q.Status == QuizStatus.PUBLISHED && (q.CloseAt == null || q.CloseAt > now), ct);

@@ -54,8 +54,10 @@ public sealed class StudentRecommendationService(IAppDbContext db, AttemptLifecy
 
         // Ứng viên: chỉ bài học đã xuất bản của lớp em.
         var lessons = await db.Lessons.AsNoTracking()
-            .Where(l => l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED && l.ClassId == student.ClassId)
-            .Select(l => new LessonRow(l.Id, l.Title, l.AccessCode, l.CreatedAt))
+            .Where(l => l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED && l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)))
+            .Select(l => new LessonRow(l.Id, l.Title,
+                db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == l.Id && a.ClassId == student.ClassId).Select(a => a.AccessCode).FirstOrDefault(),
+                l.CreatedAt))
             .ToListAsync(ct);
         var lessonIds = lessons.Select(l => l.Id).ToList();
         var quizzes = await db.Quizzes.AsNoTracking()

@@ -94,6 +94,8 @@ public static class DependencyInjection
         services.AddScoped<LessonMaterialService>();
         services.AddScoped<LessonDetailBuilder>();
         services.AddScoped<LessonService>();
+        services.AddScoped<LessonCodeIssuer>();
+        services.AddScoped<TeachingPlanService>();
         services.AddScoped<LessonSampleService>();
         services.AddScoped<CurriculumTopicService>();
         services.AddScoped<GradeSubjectService>();

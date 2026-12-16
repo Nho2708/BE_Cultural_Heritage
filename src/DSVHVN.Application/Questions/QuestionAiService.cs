@@ -55,7 +55,7 @@ public sealed class QuestionAiService(
         if (lesson.Status == ContentStatus.ARCHIVED)
             throw AppException.BusinessRule(Messages.Blocked(Action, "Bài học đã lưu trữ."));
 
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         var types = ResolveTypes(request.Types, level);
 
         var lessonHeritageIds = await db.LessonHeritages.AsNoTracking()

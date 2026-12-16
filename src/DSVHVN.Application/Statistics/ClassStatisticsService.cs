@@ -30,7 +30,7 @@ public sealed class ClassStatisticsService(IAppDbContext db, TimeProvider clock)
         var now = Now;
         return await db.Quizzes.AsNoTracking()
             .Where(q => q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED) && (q.OpenAt == null || q.OpenAt <= now)
-                        && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.ClassId == classId)
+                        && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)))
             .OrderBy(q => q.LessonId).ThenBy(q => q.OpenAt).ThenBy(q => q.Id)
             .Select(q => new QuizRow(q.Id, q.Name, q.LessonId, q.Lesson!.Title, q.Status, q.OpenAt, q.CloseAt))
             .ToListAsync(ct);
@@ -162,7 +162,7 @@ public sealed class ClassStatisticsService(IAppDbContext db, TimeProvider clock)
 
         var attempts = await db.Attempts.AsNoTracking()
             .Where(a => a.StudentId == studentId && a.Status != AttemptStatus.IN_PROGRESS && a.Quiz!.DeletedAt == null
-                        && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.ClassId == classId)
+                        && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)))
             .OrderBy(a => a.SubmittedAt).ThenBy(a => a.Id)
             .Select(a => new
             {
@@ -193,7 +193,7 @@ public sealed class ClassStatisticsService(IAppDbContext db, TimeProvider clock)
         // Mức thành thạo theo di sản, tỉnh, loại di sản: qua mọi lượt đã nộp của em.
         var perHeritage = await db.AttemptAnswers.AsNoTracking()
             .Where(a => a.Attempt!.StudentId == studentId && a.Attempt.Status != AttemptStatus.IN_PROGRESS && a.Attempt.Quiz!.DeletedAt == null
-                        && a.Attempt.Quiz.Lesson!.DeletedAt == null && a.Attempt.Quiz.Lesson.ClassId == classId)
+                        && a.Attempt.Quiz.Lesson!.DeletedAt == null && a.Attempt.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)))
             .GroupBy(a => a.Question!.HeritageId)
             .Select(g => new { HeritageId = g.Key, Answered = g.Count(), Correct = g.Count(x => x.IsCorrect) })
             .ToListAsync(ct);

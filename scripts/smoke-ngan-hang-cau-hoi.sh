@@ -151,9 +151,10 @@ step 14-tao-lop-cap-2      201 POST /api/v1/teacher/classes class2.json "$LINH";
 step 15-tao-lop-cap-3      201 POST /api/v1/teacher/classes class3.json "$LINH"; C3=$(val 15-tao-lop-cap-3.json id)
 LES=()
 n=0
+GRADES=(3 8 11)   # môn nạp sẵn của khối g có mã môn của khối là g
 for C in "$C1" "$C2" "$C3"; do
-  n=$((n+1))
-  json "lesson-$n.json" "{\"classId\":$C,\"title\":\"Di sản qua câu hỏi cấp $n\",\"heritageIds\":[$H]}"
+  n=$((n+1)); G=${GRADES[$((n-1))]}
+  json "lesson-$n.json" "{\"gradeSubjectId\":$G,\"title\":\"Di sản qua câu hỏi cấp $n\",\"heritageIds\":[$H]}"
   step "16-tao-bai-cap-$n"   201 POST /api/v1/teacher/lessons "lesson-$n.json" "$LINH"
   LES+=("$(val "16-tao-bai-cap-$n.json" id)")
 done

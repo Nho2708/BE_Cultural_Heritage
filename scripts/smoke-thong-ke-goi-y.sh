@@ -179,14 +179,16 @@ LES=(); CODES=(); IMG=()
 n=0
 for H in $H1 $H2; do
   n=$((n+1))
-  json "lesson-$n.json" "{\"classId\":$C1,\"title\":\"Bài về di sản số $n\",\"heritageIds\":[$H]}"
+  json "lesson-$n.json" "{\"gradeSubjectId\":8,\"title\":\"Bài về di sản số $n\",\"heritageIds\":[$H]}"
   step "12-tao-bai-$n"      201 POST /api/v1/teacher/lessons "lesson-$n.json" "$LINH"
   L=$(val "12-tao-bai-$n.json" id); LES+=("$L")
   step "12-ai-soan-$n"      200 POST "/api/v1/teacher/lessons/$L/ai/compose" length-detailed.json "$LINH"
   draft_to_update "12-ai-soan-$n.json" "update-$n.json"
   step "12-luu-bai-$n"      200 PUT "/api/v1/teacher/lessons/$L" "update-$n.json" "$LINH"
   step "12-xuat-ban-$n"     200 POST "/api/v1/teacher/lessons/$L/publish" "" "$LINH"
-  CODES+=("$(val "12-xuat-ban-$n.json" accessCode)")
+  json "assign-$n.json" "{\"classIds\":[$C1]}"
+  step "12-giao-lop-$n"     200 POST "/api/v1/teacher/lessons/$L/assignments" "assign-$n.json" "$LINH"
+  CODES+=("$(val "12-giao-lop-$n.json" assignments.0.accessCode)")
   step "12-thu-vien-anh-$n" 200 GET "/api/v1/teacher/lessons/$L/materials" "" "$LINH"
   IMG+=("$(val "12-thu-vien-anh-$n.json" images.0.url)")
 done

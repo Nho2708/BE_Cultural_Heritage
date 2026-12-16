@@ -45,8 +45,8 @@ public sealed class TeacherQuizzesController(QuizService quizzes, StudentNotific
         => CreatedEnvelope(await quizzes.CreateAsync(CurrentActor, request, ct), Messages.Success("Tạo bài kiểm tra").Text);
 
     /// <summary>
-    /// Gửi thông báo cho cả lớp về bài đang phát hành và chưa hết hạn nhận bài: em thấy ở nút Thông báo và vào bài ngay. Lời nhắn tùy chọn, tối đa 500 ký tự.
-    /// Bài Nháp, bài đã đóng hoặc lớp chưa có học sinh là 422.
+    /// Gửi thông báo cho các lớp về bài đang phát hành và chưa hết hạn nhận bài: em thấy ở nút Thông báo và vào bài ngay. Lời nhắn tùy chọn, tối đa 500 ký tự.
+    /// <c>classId</c>: một lớp đã được giao bài học mà giáo viên đang dạy; để trống là gửi mọi lớp như vậy. Bài Nháp, bài đã đóng, bài học chưa giao lớp nào hoặc lớp chưa có học sinh là 422.
     /// </summary>
     [HttpPost("{quizId:long}/notify-class")]
     [ProducesResponseType<ApiResponse<NotifyClassResultDto>>(StatusCodes.Status200OK)]

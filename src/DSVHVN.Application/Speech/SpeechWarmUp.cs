@@ -116,12 +116,12 @@ public sealed class SpeechWarmUp(IAppDbContext db, ISpeechPrefetcher prefetcher,
         if (!prefetcher.Enabled) return;
         try
         {
-            var lesson = await db.Lessons.AsNoTracking().Include(l => l.Sections).Include(l => l.Class)
+            var lesson = await db.Lessons.AsNoTracking().Include(l => l.Sections).Include(l => l.GradeSubject)
                 .SingleOrDefaultAsync(l => l.Id == lessonId && l.DeletedAt == null, ct);
-            if (lesson?.Class is null) return;
+            if (lesson?.GradeSubject is null) return;
 
             IReadOnlyList<string> texts;
-            if (SchoolClass.SchoolLevelOf(lesson.Class.Grade) == 1)
+            if (SchoolClass.SchoolLevelOf(lesson.GradeSubject.GradeId) == 1)
             {
                 var takeHome = await album.TakeHomeAsync(lessonId, ct);
                 texts = SpeechWarmUpTexts.ForLesson(lesson.Sections, LessonJson.ParseKeyPoints(lesson.KeyPoints), takeHome);
@@ -144,9 +144,9 @@ public sealed class SpeechWarmUp(IAppDbContext db, ISpeechPrefetcher prefetcher,
         if (!prefetcher.Enabled) return;
         try
         {
-            var quiz = await db.Quizzes.AsNoTracking().Include(q => q.Lesson).ThenInclude(l => l!.Class)
+            var quiz = await db.Quizzes.AsNoTracking().Include(q => q.Lesson).ThenInclude(l => l!.GradeSubject)
                 .SingleOrDefaultAsync(q => q.Id == quizId && q.DeletedAt == null, ct);
-            if (quiz?.Lesson?.Class is null || SchoolClass.SchoolLevelOf(quiz.Lesson.Class.Grade) != 1) return;
+            if (quiz?.Lesson?.GradeSubject is null || SchoolClass.SchoolLevelOf(quiz.Lesson.GradeSubject.GradeId) != 1) return;
 
             // Cùng thứ tự câu và thứ tự phương án như lượt làm bài dựng (bài không xáo câu thì vị trí câu là cố định).
             var questions = await db.QuizQuestions.AsNoTracking()

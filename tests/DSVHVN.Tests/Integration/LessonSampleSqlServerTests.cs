@@ -135,7 +135,7 @@ public sealed class LessonSampleSqlServerTests(SqlServerApiFactory factory) : IC
         // Dùng kèm bài kiểm tra: một giao dịch, bài mới là Nháp, đếm lượt dùng.
         var target = await L.Classroom.CreateClassAsync(token, "Lớp nhận SQL", 9);
         var used = await DiscoveryTestKit.Expect(
-            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{lesson.Id}/use", new { targetClassId = target.Id, includeQuizzes = true }, token), HttpStatusCode.Created);
+            Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{lesson.Id}/use", new { gradeSubjectId = target.Grade, includeQuizzes = true }, token), HttpStatusCode.Created);
         Assert.Equal((1, 0, ContentStatus.DRAFT), (used.CopiedQuizzes, used.SkippedQuestions, used.Lesson.Status));
         var sourceId = await factory.WithDbAsync(db => db.Lessons.Where(l => l.Id == used.Lesson.Id).Select(l => l.SourceLessonId).SingleAsync());
         Assert.Equal(lesson.Id, sourceId);

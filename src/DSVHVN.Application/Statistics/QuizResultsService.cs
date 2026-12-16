@@ -1,3 +1,4 @@
+using DSVHVN.Application.Classes;
 using DSVHVN.Application.Attempts;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Questions;
@@ -46,12 +47,14 @@ public sealed class QuizResultsService(IAppDbContext db)
         return (classes.Select(c => c.ClassId).ToList(), single?.ClassId, single?.ClassName ?? QuizDetailBuilder.ClassNamesOf(classes));
     }
 
-    private IQueryable<Domain.Classes.Student> ActiveStudentsOf(IReadOnlyCollection<long> classIds) =>
-        db.Students.Where(s => classIds.Contains(s.ClassId) && s.DeletedAt == null && s.IsActive);
+    /// <summary>Mẫu số của kết quả: học sinh còn hoạt động là thành viên của các lớp (đang học hoặc đã học xong lớp).</summary>
+    private IQueryable<Domain.Classes.Student> ActiveStudentsOf(IReadOnlyCollection<long> classIds) => db.MembersOf(classIds);
 
     private async Task<List<AttemptRow>> LoadAttemptsAsync(long quizId, CancellationToken ct, IReadOnlyCollection<long>? classIds = null) =>
         await db.Attempts.AsNoTracking()
-            .Where(a => a.QuizId == quizId && a.Student!.DeletedAt == null && a.Student.IsActive && (classIds == null || classIds.Contains(a.Student.ClassId)))
+            // Lượt tính cho lớp làm bài: lớp của đợt kiểm tra của lượt.
+            .Where(a => a.QuizId == quizId && a.Student!.DeletedAt == null && a.Student.IsActive
+                        && (classIds == null || classIds.Contains(a.QuizSession!.AssignedLesson!.ClassId)))
             .OrderBy(a => a.Id)
             .Select(a => new AttemptRow(a.Id, a.StudentId, a.Status, a.StartedAt, a.SubmittedAt, a.DurationSeconds, a.Score, a.TotalPoint, a.CorrectCount, a.TotalQuestions))
             .ToListAsync(ct);
@@ -180,14 +183,14 @@ public sealed class QuizResultsService(IAppDbContext db)
         const string action = "xem chi tiết bài làm";
         var attempt = await db.Attempts.AsNoTracking()
             .Include(a => a.Student)
-            .Include(a => a.Student).ThenInclude(s => s!.Class)
+            .Include(a => a.QuizSession).ThenInclude(x => x!.AssignedLesson).ThenInclude(al => al!.Class)
             .Include(a => a.Quiz).ThenInclude(q => q!.Lesson).ThenInclude(l => l!.GradeSubject)
             .FirstOrDefaultAsync(a => a.Id == attemptId && db.QuizzesOf(actor).Any(q => q.Id == a.QuizId), ct);
         if (attempt?.Student is null || attempt.Student.DeletedAt is not null) throw AppException.NotFound(Messages.NotFound(action, "bài làm của lớp bạn"));
         if (attempt.Status == AttemptStatus.IN_PROGRESS) throw new AppException(409, Messages.Blocked(action, "Học sinh chưa nộp bài này."));
 
         var quiz = attempt.Quiz!;
-        var schoolClass = attempt.Student.Class!;
+        var schoolClass = attempt.QuizSession!.AssignedLesson!.Class!;
         var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
         var items = await AttemptFinisher.LoadQuizQuestionsAsync(db, quiz.Id, ct);
         var answers = await AttemptFinisher.LoadAnswersAsync(db, attemptId, ct);

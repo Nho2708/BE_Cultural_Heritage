@@ -422,6 +422,12 @@ public static class Messages
         new(MessageCodes.QuizPublished, $"Đã phát hành bài kiểm tra \"{quizName}\". Học sinh lớp {className} làm bài bằng mã {quizCode} (hoặc qua mã bài học {lessonCode ?? "của bài"}) " +
             $"{QuizWindowText(openAt, closeAt)}.");
 
+    /// <summary>Phát hành bài kiểm tra của bài học giao nhiều lớp: mỗi lớp một mã và giờ riêng.</summary>
+    public static AppMessage QuizPublishedForClasses(string quizName, IReadOnlyList<(string ClassName, string? Code)> classes) =>
+        new(MessageCodes.QuizPublished, $"Đã phát hành bài kiểm tra \"{quizName}\". " +
+            string.Join(" ", classes.Select(c => $"Mã bài kiểm tra của lớp {c.ClassName}: {c.Code}.")) +
+            " Mỗi lớp làm bài theo giờ mở và giờ đóng đã đặt cho lớp.");
+
     private static string QuizWindowText(DateTime? openAt, DateTime? closeAt) => openAt is null && closeAt is null
         ? "ngay sau khi phát hành, tới khi thầy cô đóng bài"
         : $"từ {Domain.Rules.QuizRules.FormatVietnamTime(openAt)} đến {Domain.Rules.QuizRules.FormatVietnamTime(closeAt)}";
@@ -449,8 +455,9 @@ public static class Messages
     // ---- Làm bài của học sinh (xưng "em") ----
 
     /// <summary>Em chưa tới giờ làm bài kiểm tra.</summary>
-    public static AppMessage QuizNotOpen(DateTime? openAt) => new(MessageCodes.QuizNotOpen,
-        $"Bài kiểm tra chưa mở. Em quay lại làm bài từ {Domain.Rules.QuizRules.FormatVietnamTime(openAt)} nhé.");
+    public static AppMessage QuizNotOpen(DateTime? openAt) => new(MessageCodes.QuizNotOpen, openAt is null
+        ? "Bài kiểm tra chưa mở. Thầy cô chưa đặt giờ làm bài cho lớp em, em chờ thầy cô báo nhé."
+        : $"Bài kiểm tra chưa mở. Em quay lại làm bài từ {Domain.Rules.QuizRules.FormatVietnamTime(openAt)} nhé.");
 
     /// <summary>Bài kiểm tra đã đóng hoặc quá giờ đóng, em chưa có lượt làm bài.</summary>
     public static readonly AppMessage QuizEnded = new(MessageCodes.QuizEnded,

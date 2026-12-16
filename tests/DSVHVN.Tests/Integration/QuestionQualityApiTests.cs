@@ -27,7 +27,7 @@ public sealed class QuestionQualityApiTests(ApiFactory factory) : IClassFixture<
         var quiz = await _k.Attempts.OpenQuizAsync(2, [QuestionType.SINGLE_CHOICE, QuestionType.TRUE_FALSE, QuestionType.ORDERING]);
         var classroom = _k.Quizzes.Questions.Lesson.Classroom;
         await classroom.ImportAsync(quiz.TeacherToken, quiz.Setup.ClassId, Enumerable.Range(1, students).Select(i => $"Em {i}"));
-        var ids = await factory.WithDbAsync(db => db.Students.Where(s => s.ClassId == quiz.Setup.ClassId && s.FullName!.StartsWith("Em "))
+        var ids = await factory.WithDbAsync(db => db.Students.InClass(quiz.Setup.ClassId).Where(s => s.FullName!.StartsWith("Em "))
             .OrderBy(s => s.Id).Select(s => s.Id).ToListAsync());
         for (var j = 0; j < ids.Count; j++)
         {

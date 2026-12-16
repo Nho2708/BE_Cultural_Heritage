@@ -3,7 +3,7 @@ namespace DSVHVN.Domain.Enums;
 // Tên thành viên viết HOA đúng như CSDL v3: tên thành viên chính là giá trị lưu trong CSDL (nvarchar(20) + CHECK,
 // hoặc chuỗi không CHECK) và là giá trị trong JSON của API. Giao diện luôn hiện nhãn tiếng Việt tương ứng.
 // Đổi tên hay thêm bớt thành viên của enum có CHECK là đổi dữ liệu: phải kèm migration mới.
-// 16 kiểu enum của CSDL, cộng ba danh mục mã lưu dạng chuỗi không CHECK (vai trò, vai trò người thực hiện, mã thao tác).
+// 18 kiểu enum của CSDL, cộng ba danh mục mã lưu dạng chuỗi không CHECK (vai trò, vai trò người thực hiện, mã thao tác).
 
 /// <summary><c>users.status</c>: hoạt động, bị khóa, ngừng sử dụng.</summary>
 public enum UserStatus
@@ -156,6 +156,21 @@ public enum AttemptStatus
     EXPIRED,
 }
 
+/// <summary><c>enrollments.status</c>: đang học lớp này, đã chuyển sang lớp khác, đã học xong lớp (lên lớp).</summary>
+public enum EnrollmentStatus
+{
+    ACTIVE,
+    TRANSFERRED,
+    COMPLETED,
+}
+
+/// <summary><c>quiz_sessions.status</c>: đợt kiểm tra của lớp đang dùng (giờ mở, giờ đóng quyết định nhận bài hay không), đã đóng (không nhận bài nữa).</summary>
+public enum QuizSessionStatus
+{
+    ACTIVE,
+    CLOSED,
+}
+
 /// <summary><c>school_years.status</c>: đang mở (nhận lớp mới), đã đóng (giữ lớp cũ, không nhận lớp mới).</summary>
 public enum SchoolYearStatus
 {
@@ -291,6 +306,12 @@ public enum AuditAction
     SCHOOL_YEAR_UPDATED,
     SCHOOL_YEAR_CLOSED,
     SCHOOL_YEAR_REOPENED,
+    STUDENT_TRANSFERRED,
+    CLASS_PROMOTED,
+    TEACHING_ASSIGNED,
+    TEACHING_UNASSIGNED,
+    QUIZ_SESSION_UPDATED,
+    QUIZ_SESSION_CLOSED,
 }
 
 /// <summary>Cách gom nhóm của biểu đồ tổng quan theo thời gian: theo ngày hoặc theo tháng (giờ Việt Nam).</summary>

@@ -202,8 +202,9 @@ public sealed class GradeSubjectService(IAppDbContext db, RequestValidator valid
     {
         var key = SearchText.Fold(name);
         var names = await db.Subjects.AsNoTracking().Where(s => s.Id != exceptId).Select(s => s.Name).ToListAsync(ct);
-        if (names.Any(n => SearchText.Fold(n) == key))
-            throw AppException.Conflict("name", Messages.SubjectTaken(name));
+        // Báo tên môn đang có đúng như đã lưu (người dùng có thể gõ khác dấu, khác hoa thường).
+        if (names.FirstOrDefault(n => SearchText.Fold(n) == key) is { } existing)
+            throw AppException.Conflict("name", Messages.SubjectTaken(existing));
     }
 
     private sealed record SubjectDetail(IReadOnlyList<int> Grades, int TopicCount);

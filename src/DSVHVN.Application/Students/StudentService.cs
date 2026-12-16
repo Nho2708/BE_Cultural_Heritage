@@ -10,10 +10,10 @@ using Microsoft.EntityFrameworkCore;
 namespace DSVHVN.Application.Students;
 
 /// <summary>
-/// Quản lý học sinh của lớp (tab Học sinh trong chi tiết lớp) cho giáo viên phụ trách lớp: xem danh sách, thêm từng em
-/// (thêm học sinh là tạo tài khoản), sửa họ tên, vô hiệu và mở lại, xóa mềm, đặt lại mật khẩu. Không cần gói hiệu lực.
-/// Quản trị trường và quản trị hệ thống không dùng được các thao tác này. Mọi thao tác lọc theo lớp của giáo viên;
-/// học sinh của lớp khác trả 404 như không tồn tại.
+/// Quản lý học sinh của lớp (tab Học sinh trong chi tiết lớp): xem danh sách (giáo viên chủ nhiệm và giáo viên bộ môn của lớp), thêm từng em
+/// (thêm học sinh là tạo tài khoản và ghi danh vào lớp), sửa họ tên, vô hiệu và mở lại, xóa mềm, đặt lại mật khẩu (chỉ giáo viên chủ nhiệm).
+/// Không cần gói hiệu lực. Quản trị trường và quản trị hệ thống không dùng được các thao tác này. Thao tác trên một em chỉ nhận em đang học lớp;
+/// học sinh của lớp khác (hoặc đã rời lớp) trả 404 như không tồn tại.
 /// </summary>
 public sealed class StudentService(
     IAppDbContext db,
@@ -30,8 +30,9 @@ public sealed class StudentService(
     {
         await db.FindClassAsync(actor, classId, "xem học sinh", tracking: false, ct);
 
+        // Em đang học lớp và em đã học xong lớp (đã lên lớp, chỉ để xem); em đã chuyển sang lớp khác không còn trong danh sách.
         var students = db.Students.AsNoTracking().Include(s => s.User)
-            .Where(s => s.ClassId == classId && s.DeletedAt == null);
+            .Where(s => s.DeletedAt == null && s.Enrollments.Any(e => e.ClassId == classId && e.Status != EnrollmentStatus.TRANSFERRED));
         switch (query.Status?.Trim().ToLowerInvariant())
         {
             case null or "" or "all": break;
@@ -50,9 +51,12 @@ public sealed class StudentService(
 
         var page = await students.OrderBy(s => s.FullName).ThenBy(s => s.StudentCode)
             .ToPagedAsync(query.Page, query.PageSize, ct);
+        var ids = page.Items.Select(s => s.Id).ToList();
+        var statusOf = await db.Enrollments.AsNoTracking().Where(e => e.ClassId == classId && ids.Contains(e.StudentId))
+            .ToDictionaryAsync(e => e.StudentId, e => e.Status, ct);
         var active = await CountActiveAsync(classId, ct);
-        return new StudentPageDto(page.Items.Select(StudentDto.From).ToList(), page.Page, page.PageSize, page.TotalItems,
-            page.TotalPages, active, ClassRules.MaxActiveStudents);
+        return new StudentPageDto(page.Items.Select(s => StudentDto.From(s, statusOf.GetValueOrDefault(s.Id))).ToList(), page.Page, page.PageSize,
+            page.TotalItems, page.TotalPages, active, ClassRules.MaxActiveStudents);
     }
 
     /// <summary>
@@ -66,7 +70,7 @@ public sealed class StudentService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockClassAsync(classId, ct);
-        var schoolClass = await db.FindClassAsync(actor, classId, "thêm học sinh", tracking: true, ct);
+        var schoolClass = await db.FindClassAsync(actor, classId, "thêm học sinh", tracking: true, ct, homeroomOnly: true);
         await EnsureCapacityAsync(schoolClass, 1, ct);
         var created = await factory.CreateAsync(schoolClass, [name], actor, ct);
         await tx.CommitAsync(ct);
@@ -76,7 +80,7 @@ public sealed class StudentService(
     public async Task<StudentDto> RenameAsync(Actor actor, long classId, long studentId, RenameStudentRequest request, CancellationToken ct)
     {
         await validator.EnsureValidAsync(request, ct);
-        await db.FindClassAsync(actor, classId, "sửa học sinh", tracking: false, ct);
+        await db.FindClassAsync(actor, classId, "sửa học sinh", tracking: false, ct, homeroomOnly: true);
         var student = await FindStudentAsync(classId, studentId, "sửa học sinh", ct);
 
         var name = StudentNames.Clean(request.FullName);
@@ -92,7 +96,7 @@ public sealed class StudentService(
     /// </summary>
     public async Task<StudentDto> DeactivateAsync(Actor actor, long classId, long studentId, CancellationToken ct)
     {
-        await db.FindClassAsync(actor, classId, "vô hiệu học sinh", tracking: false, ct);
+        await db.FindClassAsync(actor, classId, "vô hiệu học sinh", tracking: false, ct, homeroomOnly: true);
         var student = await FindStudentAsync(classId, studentId, "vô hiệu học sinh", ct);
         if (!student.IsActive)
             throw AppException.BusinessRule(Messages.Blocked("vô hiệu học sinh", "Học sinh đã bị vô hiệu."));
@@ -110,7 +114,7 @@ public sealed class StudentService(
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockClassAsync(classId, ct);
-        var schoolClass = await db.FindClassAsync(actor, classId, "mở lại học sinh", tracking: false, ct);
+        var schoolClass = await db.FindClassAsync(actor, classId, "mở lại học sinh", tracking: false, ct, homeroomOnly: true);
         var student = await FindStudentAsync(classId, studentId, "mở lại học sinh", ct);
         if (student.IsActive)
             throw AppException.BusinessRule(Messages.Blocked("mở lại học sinh", "Học sinh đang hoạt động."));
@@ -130,7 +134,7 @@ public sealed class StudentService(
     /// </summary>
     public async Task DeleteAsync(Actor actor, long classId, long studentId, CancellationToken ct)
     {
-        await db.FindClassAsync(actor, classId, "xóa học sinh", tracking: false, ct);
+        await db.FindClassAsync(actor, classId, "xóa học sinh", tracking: false, ct, homeroomOnly: true);
         var student = await FindStudentAsync(classId, studentId, "xóa học sinh", ct);
         await EnsureNoAttemptInProgressAsync(student, "xóa học sinh", ct);
 
@@ -155,9 +159,9 @@ public sealed class StudentService(
         var ids = request.StudentIds!.Distinct().ToList();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var schoolClass = await db.FindClassAsync(actor, classId, "đặt lại mật khẩu", tracking: false, ct);
-        var students = await db.Students.Include(s => s.User)
-            .Where(s => ids.Contains(s.Id) && s.ClassId == classId && s.DeletedAt == null)
+        var schoolClass = await db.FindClassAsync(actor, classId, "đặt lại mật khẩu", tracking: false, ct, homeroomOnly: true);
+        var students = await db.StudentsIn(classId).Include(s => s.User)
+            .Where(s => ids.Contains(s.Id))
             .OrderBy(s => s.FullName).ThenBy(s => s.StudentCode)
             .ToListAsync(ct);
         if (students.Count != ids.Count)
@@ -204,12 +208,10 @@ public sealed class StudentService(
             : $"Lớp {schoolClass.Name} chỉ còn chỗ cho {remaining} học sinh (tối đa {ClassRules.MaxActiveStudents} học sinh đang hoạt động)."));
     }
 
-    internal Task<int> CountActiveAsync(long classId, CancellationToken ct) =>
-        db.Students.CountAsync(s => s.ClassId == classId && s.DeletedAt == null && s.IsActive, ct);
+    internal Task<int> CountActiveAsync(long classId, CancellationToken ct) => db.ActiveStudentsIn(classId).CountAsync(ct);
 
     private async Task<Student> FindStudentAsync(long classId, long studentId, string action, CancellationToken ct) =>
-        await db.Students.Include(s => s.User)
-            .SingleOrDefaultAsync(s => s.Id == studentId && s.ClassId == classId && s.DeletedAt == null, ct)
+        await db.StudentsIn(classId).Include(s => s.User).SingleOrDefaultAsync(s => s.Id == studentId, ct)
         ?? throw AppException.NotFound(Messages.NotFound(action, "học sinh trong lớp của bạn"));
 
     private async Task EnsureNoAttemptInProgressAsync(Student student, string action, CancellationToken ct)

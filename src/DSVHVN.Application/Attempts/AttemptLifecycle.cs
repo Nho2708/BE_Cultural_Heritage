@@ -31,11 +31,11 @@ public sealed class AttemptLifecycle(IAppDbContext db, TimeProvider clock)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockAttemptAsync(attemptId, ct);
-        var attempt = await db.Attempts.Include(a => a.Quiz).SingleOrDefaultAsync(a => a.Id == attemptId, ct);
+        var attempt = await db.Attempts.Include(a => a.Quiz).Include(a => a.QuizSession).SingleOrDefaultAsync(a => a.Id == attemptId, ct);
         if (attempt?.Quiz is null || attempt.Status != AttemptStatus.IN_PROGRESS) return false;
 
         var now = Now;
-        var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz, level);
+        var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz, attempt.QuizSession!, level);
         if (!AttemptRules.IsOverdue(deadline, now)) return false;
 
         var items = await AttemptFinisher.LoadQuizQuestionsAsync(db, attempt.QuizId, ct);
@@ -58,8 +58,8 @@ public sealed class AttemptLifecycle(IAppDbContext db, TimeProvider clock)
                 a.Id,
                 a.StartedAt,
                 a.Quiz!.TimeLimitMinutes,
-                a.Quiz.CloseAt,
-                Grade = a.Student!.Class!.Grade,
+                a.QuizSession!.CloseAt,
+                Grade = a.QuizSession.AssignedLesson!.Class!.Grade,
             })
             .ToListAsync(ct);
 

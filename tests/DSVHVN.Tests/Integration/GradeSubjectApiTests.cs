@@ -77,7 +77,11 @@ public sealed class GradeSubjectApiTests(ApiFactory factory) : IClassFixture<Api
         var dup = await DiscoveryTestKit.Fail(Http.PostAsync<object>(Subjects, new { name = name.ToUpperInvariant().Replace("Á", "A") }, admin),
             HttpStatusCode.Conflict, MessageCodes.Duplicate);
         Assert.True(dup.Errors!.ContainsKey("name"));
-        await DiscoveryTestKit.Fail(Http.PostAsync<object>(Subjects, new { name = "lich su" }, admin), HttpStatusCode.Conflict, MessageCodes.Duplicate);
+        // Thông báo nêu tên môn đang có đúng như đã lưu, không phải chữ người dùng vừa gõ.
+        Assert.Contains($"\"{name}\"", dup.Message);
+        Assert.DoesNotContain(name.ToUpperInvariant(), dup.Message);
+        var lichSu = await DiscoveryTestKit.Fail(Http.PostAsync<object>(Subjects, new { name = "lich su" }, admin), HttpStatusCode.Conflict, MessageCodes.Duplicate);
+        Assert.Contains("\"Lịch sử\"", lichSu.Message);
 
         var (empty, emptyBody) = await Http.PostAsync<object>(Subjects, new { name = " " }, admin);
         Assert.Equal((HttpStatusCode.BadRequest, true), (empty.StatusCode, emptyBody.Errors!.ContainsKey("name")));

@@ -22,12 +22,13 @@ internal static class QuizScope
                                      && q.Lesson.OrganizationId == orgId);
     }
 
-    /// <summary>Bài kiểm tra kèm bài học, lớp và các câu (kèm nội dung câu).</summary>
+    /// <summary>Bài kiểm tra kèm bài học, các câu (kèm nội dung câu) và các đợt kiểm tra của lớp.</summary>
     public static async Task<Quiz> FindQuizAsync(this IAppDbContext db, Actor actor, long quizId, string action, bool tracking, CancellationToken ct)
     {
         var query = db.QuizzesOf(actor)
             .Include(q => q.Lesson).ThenInclude(l => l!.GradeSubject)
             .Include(q => q.Questions).ThenInclude(x => x.Question)
+            .Include(q => q.Sessions)
             .AsQueryable();
         if (!tracking) query = query.AsNoTracking();
         return await query.SingleOrDefaultAsync(q => q.Id == quizId, ct)

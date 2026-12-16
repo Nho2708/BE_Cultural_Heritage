@@ -98,6 +98,9 @@ public static class TestLessons
         };
         db.AssignedLessons.Add(assigned);
         await db.SaveChangesAsync();
+        // Như khi giáo viên giao bài: mỗi bài kiểm tra của bài học có đợt cho lớp mới.
+        foreach (var quizId in await db.Quizzes.Where(q => q.LessonId == lessonId && q.DeletedAt == null).Select(q => q.Id).ToListAsync())
+            await TestQuizSessions.EnsureAsync(db, quizId);
         return assigned;
     }
 
@@ -377,7 +380,8 @@ public sealed class ServiceHarness : IDisposable
 
             var student = new Student
             {
-                ClassId = schoolClass.Id, UserId = account.Id, StudentCode = studentCode, FullName = fullName, IsActive = true,
+                OrganizationId = schoolClass.OrganizationId, UserId = account.Id, StudentCode = studentCode, FullName = fullName, IsActive = true,
+                Enrollments = TestEnrollments.ActiveIn(schoolClass.Id),
             };
             db.Students.Add(student);
             await db.SaveChangesAsync();

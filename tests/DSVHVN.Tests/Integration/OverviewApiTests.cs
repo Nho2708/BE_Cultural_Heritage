@@ -94,7 +94,11 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var extra = await _k.StudentIdAsync(s.ClassId, "Em 3");
         await factory.WithDbAsync(async db =>
         {
-            db.Attempts.Add(new DSVHVN.Domain.Quizzes.Attempt { QuizId = quiz.Id, StudentId = extra, StartedAt = DateTime.UtcNow, Status = AttemptStatus.IN_PROGRESS });
+            db.Attempts.Add(new DSVHVN.Domain.Quizzes.Attempt
+            {
+                QuizId = quiz.Id, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, quiz.Id, extra), StudentId = extra, StartedAt = DateTime.UtcNow,
+                Status = AttemptStatus.IN_PROGRESS,
+            });
             return await db.SaveChangesAsync();
         });
         Assert.Equal(2, (await SchoolAsync(token)).Attempts.Finished);
@@ -369,7 +373,7 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var s = await _k.Quizzes.SetupAsync(2);
         var quiz = await _k.QuizAsync(s, "Em 1", [QuestionType.SINGLE_CHOICE]);
         await _k.Quizzes.Questions.Lesson.Classroom.ImportAsync(s.Token, s.ClassId, Enumerable.Range(2, 5).Select(i => $"Em {i}"));
-        var ids = await factory.WithDbAsync(db => db.Students.Where(x => x.ClassId == s.ClassId).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync());
+        var ids = await factory.WithDbAsync(db => db.Students.InClass(s.ClassId).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync());
 
         // Giờ Việt Nam = UTC + 7: 16:59:59Z còn ở ngày đó, 17:00:00Z đã sang ngày sau.
         var times = new[]

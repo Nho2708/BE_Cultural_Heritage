@@ -33,18 +33,20 @@ public sealed class SchoolOverviewService(IAppDbContext db, PlanGuard planGuard,
                 c.Grade,
                 SchoolYear = c.SchoolYear!.Name,
                 c.SchoolYearId,
-                Active = db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive),
-                Never = db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive && s.User!.LastLoginAt == null),
+                Active = db.Enrollments.Count(e => e.ClassId == c.Id && e.Status == EnrollmentStatus.ACTIVE && e.Student!.DeletedAt == null && e.Student.IsActive),
+                Never = db.Enrollments.Count(e => e.ClassId == c.Id && e.Status == EnrollmentStatus.ACTIVE && e.Student!.DeletedAt == null && e.Student.IsActive
+                                                  && e.Student.User!.LastLoginAt == null),
             })
             .ToListAsync(ct);
 
-        // Lượt đã chốt của học sinh đang hoạt động trong lớp chưa xóa; chỉ lấy ba cột cần để tính trung bình theo lớp, cấp và cả trường.
+        // Lượt đã chốt của học sinh đang hoạt động, tính cho lớp làm bài (lớp của đợt kiểm tra, chưa xóa); chỉ lấy ba cột cần để tính trung bình theo lớp,
+        // cấp và cả trường.
         var attempts = await db.Attempts.AsNoTracking()
             .Where(a => a.Status != AttemptStatus.IN_PROGRESS
                         && a.Student!.DeletedAt == null && a.Student.IsActive
-                        && a.Student.Class!.DeletedAt == null && a.Student.Class.OrganizationId == orgId
-                        && a.Quiz!.DeletedAt == null && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == a.Student.ClassId)))
-            .Select(a => new { a.Student!.ClassId, a.Score, a.TotalPoint })
+                        && a.QuizSession!.AssignedLesson!.Class!.DeletedAt == null && a.QuizSession.AssignedLesson.Class.OrganizationId == orgId
+                        && a.Quiz!.DeletedAt == null && a.Quiz.Lesson!.DeletedAt == null)
+            .Select(a => new { a.QuizSession!.AssignedLesson!.ClassId, a.Score, a.TotalPoint })
             .ToListAsync(ct);
         var percentsByClass = attempts
             .Select(a => (a.ClassId, Percent: OverviewRules.PercentOf(a.Score, a.TotalPoint)))
@@ -79,7 +81,8 @@ public sealed class SchoolOverviewService(IAppDbContext db, PlanGuard planGuard,
             && q.Lesson.OrganizationId == orgId
             && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED));
         var quizPublished = await quizzes.CountAsync(ct);
-        var quizOpen = await quizzes.CountAsync(q => q.Status == QuizStatus.PUBLISHED && (q.CloseAt == null || q.CloseAt > now), ct);
+        var quizOpen = await quizzes.CountAsync(q => q.Status == QuizStatus.PUBLISHED
+            && q.Sessions.Any(x => x.Status == QuizSessionStatus.ACTIVE && (x.CloseAt == null || x.CloseAt > now)), ct);
 
         var plan = await planGuard.GetCurrentAsync(orgId, ct);
         var notice = NoticeOf(plan, planGuard.Today());

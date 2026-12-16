@@ -151,6 +151,20 @@ step 50-dat-lai-go-khoa    200 POST "/api/v1/teacher/classes/$CLASS/students/res
 TEMP3=$(val 50-dat-lai-go-khoa.json entries.0.temporaryPassword)
 json hs-tam3.json "{\"studentCode\":\"$CODE\",\"password\":\"$TEMP3\"}"
 step 51-het-tam-khoa-login 200 POST /api/v1/student/auth/login hs-tam3.json
+# Ghi danh và phân công giảng dạy: chuyển lớp trong cùng năm học, quản trị trường xem lớp theo năm học và phân công giáo viên dạy môn của khối.
+json class2.json "{\"name\":\"9A2\",\"grade\":9,\"schoolYearId\":$NAM_HOC}"
+step 51a-tao-lop-thu-hai   201 POST /api/v1/teacher/classes class2.json "$LINH"
+CLASS2=$(val 51a-tao-lop-thu-hai.json id)
+json transfer.json "{\"targetClassId\":$CLASS2}"
+step 51b-chuyen-lop         200 POST "/api/v1/teacher/classes/$CLASS/students/$STUDENT_ID/transfer" transfer.json "$LINH"
+json transfer-back.json "{\"targetClassId\":$CLASS}"
+step 51d-qt-truong-chuyen-ve 200 POST "/api/v1/org/classes/$CLASS2/students/$STUDENT_ID/transfer" transfer-back.json "$THU"
+step 51e-qt-truong-ds-lop   200 GET  "/api/v1/org/classes?schoolYearId=$NAM_HOC" "" "$THU"
+step 51f-gv-khong-vao-qt    403 GET  "/api/v1/org/classes?schoolYearId=$NAM_HOC" "" "$LINH"
+json assign-teacher.json "{\"classId\":$CLASS2,\"gradeSubjectId\":9,\"teacherId\":$(val 05-tao-giao-vien.json id)}"
+step 51g-phan-cong-day-mon  201 POST /api/v1/org/teaching-assignments assign-teacher.json "$THU"
+step 51h-phan-cong-trung    409 POST /api/v1/org/teaching-assignments assign-teacher.json "$THU"
+step 51i-bo-phan-cong       200 DELETE "/api/v1/org/teaching-assignments/$(val 51g-phan-cong-day-mon.json id)" "" "$THU"
 step 52-xoa-lop            200 DELETE "/api/v1/teacher/classes/$CLASS" "" "$LINH"
 step 53-lop-da-xoa-login   403 POST /api/v1/student/auth/login hs-tam3.json
 step 54-nhat-ky            200 GET  "/api/v1/admin/audit-logs?pageSize=50" "" "$ADMIN"

@@ -17,8 +17,9 @@ namespace DSVHVN.Application.Quizzes;
 /// <summary>
 /// Bài kiểm tra của bài học (màn hình Bài kiểm tra của tôi, Soạn và phát hành bài kiểm tra, Chọn câu từ ngân hàng).
 /// <list type="bullet">
-/// <item>Bài kiểm tra gắn một bài học của chính giáo viên (bài Nháp hoặc Đã xuất bản); lớp làm bài là lớp của bài học, không có mã riêng:
-/// học sinh vào bằng mã bài học. Một bài học có nhiều bài kiểm tra.</item>
+/// <item>Bài kiểm tra gắn một bài học của chính giáo viên (bài Nháp hoặc Đã xuất bản); mỗi lớp đã được giao bài học có một đợt kiểm tra riêng
+/// (giờ mở, giờ đóng, mã bài kiểm tra của lớp); giao bài học cho lớp mới thì tự thêm đợt. Học sinh vào bằng mã bài học hoặc mã bài kiểm tra của lớp mình.
+/// Một bài học có nhiều bài kiểm tra.</item>
 /// <item>Chỉ nhận câu đã duyệt, chưa xóa, có dạng và cấp phù hợp với cấp của lớp; 1-50 câu, điểm mỗi câu bước 0,25; tổng điểm tự tính.</item>
 /// <item>Thời gian làm theo cấp: cấp 1 không giới hạn, cấp 2 tùy chọn, cấp 3 bắt buộc khi phát hành.</item>
 /// <item>Nháp sửa được hết; phát hành khóa câu, điểm, thứ tự, thời gian làm, giờ mở, xáo câu, cờ hiện đáp án (chỉ còn sửa tên, mô tả, giờ đóng);
@@ -60,9 +61,15 @@ public sealed class QuizService(
                 Questions = q.Questions.Count,
                 Submitted = db.Attempts.Count(a => a.QuizId == q.Id && a.Status != AttemptStatus.IN_PROGRESS),
                 Students = db.Students.Count(s => s.DeletedAt == null && s.IsActive
-                                                  && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == s.ClassId && al.Class!.DeletedAt == null))),
+                                                  && s.Enrollments.Any(e => e.Status != EnrollmentStatus.TRANSFERRED
+                                                      && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == e.ClassId && al.Class!.DeletedAt == null)))),
             });
         var page = await rows.ToPagedAsync(query.Page, query.PageSize, ct);
+
+        var quizIds = page.Items.Select(r => r.Quiz.Id).ToList();
+        var sessionsByQuiz = (await db.QuizSessions.AsNoTracking()
+                .Where(x => quizIds.Contains(x.QuizId) && x.AssignedLesson!.Class!.DeletedAt == null).ToListAsync(ct))
+            .ToLookup(x => x.QuizId);
 
         var lessonIds = page.Items.Select(r => r.Quiz.LessonId).Distinct().ToList();
         var classesByLesson = (await db.AssignedLessons.AsNoTracking()
@@ -74,12 +81,16 @@ public sealed class QuizService(
 
         var items = page.Items.Select(r =>
         {
-            var state = QuizRules.OpenStateOf(r.Quiz.Status, r.Quiz.OpenAt, r.Quiz.CloseAt, now);
+            var level = SchoolClass.SchoolLevelOf(r.Grade);
+            var sessions = sessionsByQuiz[r.Quiz.Id].ToList();
+            var state = QuizRules.CombinedStateOf(r.Quiz.Status,
+                sessions.Select(x => QuizRules.SessionStateOf(r.Quiz.Status, x.Status, x.OpenAt, x.CloseAt, level, now)).ToList());
+            var (openAt, closeAt) = QuizSessionSync.CommonTimes(sessions);
             var classes = classesByLesson[r.Quiz.LessonId].ToList();
             var single = classes.Count == 1 ? classes[0] : null;
             return new QuizRowDto(
-                r.Quiz.Id, r.Quiz.Name, r.Quiz.LessonId, r.LessonTitle, single?.ClassId, single?.ClassName, r.Grade, SchoolClass.SchoolLevelOf(r.Grade),
-                r.Quiz.Status, QuizRules.StatusLabel(r.Quiz.Status), state, QuizRules.OpenStateLabel(state), r.Quiz.OpenAt, r.Quiz.CloseAt,
+                r.Quiz.Id, r.Quiz.Name, r.Quiz.LessonId, r.LessonTitle, single?.ClassId, single?.ClassName, r.Grade, level,
+                r.Quiz.Status, QuizRules.StatusLabel(r.Quiz.Status), state, QuizRules.OpenStateLabel(state), openAt, closeAt,
                 r.Quiz.TimeLimitMinutes, r.Quiz.DifficultyLevel, r.Questions, r.Quiz.TotalPoint, r.Submitted, r.Students, r.Quiz.PublishedAt,
                 r.Quiz.CreatedAt, r.Quiz.UpdatedAt, classes);
         }).ToList();
@@ -160,8 +171,6 @@ public sealed class QuizService(
             Description = ValidationRules.TrimToNull(request.Description),
             DifficultyLevel = request.DifficultyLevel,
             TimeLimitMinutes = request.TimeLimitMinutes,
-            OpenAt = request.OpenAt is { } open ? QuizRules.ToUtc(open) : null,
-            CloseAt = request.CloseAt is { } close ? QuizRules.ToUtc(close) : null,
             ShuffleQuestions = request.ShuffleQuestions,
             ShowAnswersAfterSubmit = request.ShowAnswersAfterSubmit,
             TotalPoint = 0m,
@@ -169,6 +178,10 @@ public sealed class QuizService(
         };
         db.Quizzes.Add(quiz);
         await db.SaveChangesAsync(ct);
+
+        // Mỗi lớp đã được giao bài học một đợt, cùng giờ chung vừa nhập.
+        var schedule = (request.OpenAt is { } open ? QuizRules.ToUtc(open) : (DateTime?)null, request.CloseAt is { } close ? QuizRules.ToUtc(close) : (DateTime?)null);
+        if (await QuizSessionSync.EnsureForQuizAsync(db, quiz, Now, ct, schedule) > 0) await db.SaveChangesAsync(ct);
         return await GetAsync(actor, quiz.Id, ct);
     }
 
@@ -183,6 +196,8 @@ public sealed class QuizService(
         var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
         var open = request.OpenAt is { } o ? QuizRules.ToUtc(o) : (DateTime?)null;
         var close = request.CloseAt is { } c ? QuizRules.ToUtc(c) : (DateTime?)null;
+        var (commonOpen, commonClose) = QuizSessionSync.CommonTimes(quiz.Sessions);
+        var active = quiz.Sessions.Where(x => x.Status == QuizSessionStatus.ACTIVE).ToList();
 
         switch (quiz.Status)
         {
@@ -191,26 +206,32 @@ public sealed class QuizService(
 
             case QuizStatus.PUBLISHED:
                 var lockedChanged = request.DifficultyLevel != quiz.DifficultyLevel || request.TimeLimitMinutes != quiz.TimeLimitMinutes
-                                    || open != quiz.OpenAt || request.ShuffleQuestions != quiz.ShuffleQuestions
+                                    || open != commonOpen || request.ShuffleQuestions != quiz.ShuffleQuestions
                                     || request.ShowAnswersAfterSubmit != quiz.ShowAnswersAfterSubmit;
                 if (lockedChanged)
                     throw AppException.BusinessRule(Messages.Blocked("lưu bài kiểm tra",
                         "Bài kiểm tra đã phát hành, chỉ sửa được tên, mô tả và giờ đóng. Muốn đổi độ khó, thời gian làm, giờ mở, xáo câu hoặc cách hiện đáp án, hãy nhân bản bài kiểm tra."));
+                // Giờ đóng chung: các lớp đang khác giờ (giờ chung null) mà gửi lại null thì giữ giờ riêng của từng lớp.
+                if (close == commonClose) break;
                 if (close is not { } newClose)
                     throw AppException.Validation("closeAt", Messages.Required("giờ đóng"));
-                if (newClose != quiz.CloseAt && newClose <= Now)
+                if (newClose <= Now)
                     throw AppException.Validation("closeAt", Messages.Invalid("Giờ đóng", "không được sớm hơn hiện tại"));
-                if (quiz.OpenAt is { } published && newClose <= published)
+                if (active.Any(x => x.OpenAt is { } published && newClose <= published))
                     throw AppException.Validation("closeAt", Messages.Invalid("Giờ đóng", "phải sau giờ mở"));
-                quiz.CloseAt = newClose;
+                foreach (var session in active) session.CloseAt = newClose;
                 break;
 
             default:
                 EnsureTimeLimit(level, request.TimeLimitMinutes, forPublish: false);
                 quiz.DifficultyLevel = request.DifficultyLevel;
                 quiz.TimeLimitMinutes = request.TimeLimitMinutes;
-                quiz.OpenAt = open;
-                quiz.CloseAt = close;
+                await QuizSessionSync.EnsureForQuizAsync(db, quiz, Now, ct);
+                // Giờ chung chỉ ghi khi khác giờ chung đang có, để giờ riêng của từng lớp không bị xóa khi gửi lại giá trị cũ.
+                if (open != commonOpen) foreach (var session in quiz.Sessions) session.OpenAt = open;
+                if (close != commonClose) foreach (var session in quiz.Sessions) session.CloseAt = close;
+                if (quiz.Sessions.FirstOrDefault(x => x.OpenAt is { } a && x.CloseAt is { } b && a >= b) is not null)
+                    throw AppException.Validation("closeAt", Messages.Invalid("Giờ đóng", "phải sau giờ mở"));
                 quiz.ShuffleQuestions = request.ShuffleQuestions;
                 quiz.ShowAnswersAfterSubmit = request.ShowAnswersAfterSubmit;
                 break;
@@ -347,9 +368,9 @@ public sealed class QuizService(
     // ---- Phát hành, đóng, nhân bản ----
 
     /// <summary>
-    /// Phát hành bài Nháp khi đủ điều kiện: 1-50 câu còn dùng được ở cấp hiện tại của lớp; giờ mở và giờ đóng đã đặt, giờ mở trước giờ đóng, giờ đóng sau hiện tại;
-    /// thời gian làm đúng quy tắc của cấp (cấp 3 phải đã đặt, cấp 1 để trống); bài học đã xuất bản; trường có gói hiệu lực. Một giao dịch: tính lại tổng điểm,
-    /// đặt <c>published_at</c>, ghi nhật ký. Không sinh mã, không chọn lớp. Phát hành bài đã phát hành không đổi gì.
+    /// Phát hành bài Nháp khi đủ điều kiện: 1-50 câu còn dùng được ở cấp hiện tại của lớp; giờ mở và giờ đóng của từng lớp đã đặt (cấp 2, 3), giờ mở trước giờ đóng,
+    /// giờ đóng sau hiện tại; thời gian làm đúng quy tắc của cấp (cấp 3 phải đã đặt, cấp 1 để trống); bài học đã xuất bản; trường có gói hiệu lực. Một giao dịch:
+    /// thêm đợt cho lớp còn thiếu, sinh mã bài kiểm tra riêng cho từng lớp, tính lại tổng điểm, đặt <c>published_at</c>, ghi nhật ký. Phát hành bài đã phát hành không đổi gì.
     /// </summary>
     public async Task<PublishQuizResultDto> PublishAsync(Actor actor, long quizId, CancellationToken ct)
     {
@@ -363,11 +384,15 @@ public sealed class QuizService(
             if (quiz.Status == QuizStatus.PUBLISHED) return false;
 
             await EnsureEffectivePlanAsync(orgId, "phát hành bài kiểm tra", ct);
+            // Mỗi lớp đã được giao bài học có một đợt (lớp được giao sau khi soạn bài kiểm tra cũng có), rồi mới xét giờ của từng lớp.
+            await QuizSessionSync.EnsureForQuizAsync(db, quiz, Now, ct);
             var check = detailBuilder.Evaluate(quiz, Now);
             if (!check.IsReady) throw new AppException(422, Messages.NotReady("phát hành bài kiểm tra", check.Missing));
 
             RecalculateTotal(quiz.Questions, quiz);
-            quiz.AccessCode ??= await NewAccessCodeAsync(ct);
+            var withoutCode = quiz.Sessions.Where(x => x.AccessCode is null).ToList();
+            var codes = await QuizSessionSync.NewCodesAsync(db, withoutCode.Count, ct);
+            for (var i = 0; i < withoutCode.Count; i++) withoutCode[i].AccessCode = codes[i];
             quiz.Status = QuizStatus.PUBLISHED;
             quiz.PublishedAt = Now;
             audit.Record(AuditAction.QUIZ_PUBLISHED, AuditTargets.Quizzes, quiz.Id, actor,
@@ -375,7 +400,8 @@ public sealed class QuizService(
                 newValue: new
                 {
                     status = QuizStatus.PUBLISHED, quizName = quiz.Name, lessonId = quiz.LessonId,
-                    questionCount = quiz.Questions.Count, totalPoint = quiz.TotalPoint, openAt = quiz.OpenAt, closeAt = quiz.CloseAt,
+                    questionCount = quiz.Questions.Count, totalPoint = quiz.TotalPoint, sessions = quiz.Sessions.Count,
+                    openAt = QuizSessionSync.CommonTimes(quiz.Sessions).OpenAt, closeAt = QuizSessionSync.CommonTimes(quiz.Sessions).CloseAt,
                     timeLimitMinutes = quiz.TimeLimitMinutes,
                 });
             await db.SaveChangesAsync(ct);
@@ -386,10 +412,12 @@ public sealed class QuizService(
         if (published) await speechWarmUp.WarmQuizAsync(quizId, ct);
 
         var detail = await GetAsync(actor, quizId, ct);
-        var message = published
-            ? Messages.QuizPublished(QuizDetailBuilder.ClassNamesOf(detail.Classes ?? []), detail.Name ?? string.Empty, detail.AccessCode, detail.LessonAccessCode,
-                detail.OpenAt, detail.CloseAt).Text
-            : Messages.Success("Phát hành bài kiểm tra").Text;
+        var message = !published
+            ? Messages.Success("Phát hành bài kiểm tra").Text
+            : detail.Sessions.Count > 1
+                ? Messages.QuizPublishedForClasses(detail.Name ?? string.Empty, detail.Sessions.Select(x => (x.ClassName ?? string.Empty, x.AccessCode)).ToList()).Text
+                : Messages.QuizPublished(QuizDetailBuilder.ClassNamesOf(detail.Classes ?? []), detail.Name ?? string.Empty, detail.AccessCode, detail.LessonAccessCode,
+                    detail.OpenAt, detail.CloseAt).Text;
         return new PublishQuizResultDto(detail, message);
     }
 
@@ -436,6 +464,8 @@ public sealed class QuizService(
         copy.LessonId = source.LessonId;
         db.Quizzes.Add(copy);
         await db.SaveChangesAsync(ct);
+        // Bản sao có đợt cho mọi lớp đã được giao bài học, chưa có giờ (không chép giờ của bài gốc).
+        if (await QuizSessionSync.EnsureForQuizAsync(db, copy, Now, ct, (null, null)) > 0) await db.SaveChangesAsync(ct);
 
         var detail = await GetAsync(actor, copy.Id, ct);
         return new DuplicateQuizResultDto(detail, skipped, Messages.QuizDuplicated(detail.Name ?? string.Empty, skipped).Text);
@@ -466,17 +496,6 @@ public sealed class QuizService(
         var result = await body(quiz);
         await tx.CommitAsync(ct);
         return result;
-    }
-
-    /// <summary>Mã bài kiểm tra chưa dùng (kể cả của bài đã xóa: mã không cấp lại). Ràng buộc không trùng chặn nốt trường hợp hai bài cùng sinh một mã.</summary>
-    private async Task<string> NewAccessCodeAsync(CancellationToken ct)
-    {
-        for (var attempt = 1; attempt <= LessonCodes.MaxGenerateAttempts; attempt++)
-        {
-            var code = QuizCodes.NewCode();
-            if (!await db.Quizzes.AnyAsync(q => q.AccessCode == code, ct)) return code;
-        }
-        throw new InvalidOperationException("Không sinh được mã bài kiểm tra không trùng.");
     }
 
     private static void EnsureDraft(Quiz quiz, string action)

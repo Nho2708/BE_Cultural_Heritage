@@ -43,13 +43,13 @@ public sealed class SqlServerDatabaseTests(SqlServerApiFactory factory) : IClass
         Assert.True(LocalDb.Exists(factory.DatabaseName));
         Assert.Equal("Vietnamese_CI_AI",
             (await SqlAsync<string>($"SELECT CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128)) AS [Value]")).Single());
-        Assert.Equal(52, (await SqlAsync<int>($"SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name <> '__EFMigrationsHistory'")).Single());
-        Assert.Equal(455, (await SqlAsync<int>(   // 20 cột của kế hoạch dạy học (teaching_plans 6, planned_lessons 5, assigned_lessons 9) + lessons đổi class_id, access_code thành organization_id, grade_subject_id, curriculum_topic_id (thêm 1) + student_notifications.assigned_lesson_id + 21 cột của khối, môn học, môn của khối, năm học (3 + 6 + 4 + 8); classes đổi school_year thành school_year_id, curriculum_topics đổi grade, subject thành grade_subject_id (bớt 1) + 12 cột của curriculum_topics và 2 cột của heritage_curriculum_topics (chủ đề chương trình) + 6 cột thư viện bài mẫu của lessons (sample_status, sample_requested_at, sample_reviewed_at, sample_reviewed_by, sample_note, source_lesson_id) + quizzes.access_code + 5 cột của lesson_visits + 10 cột của student_notifications + 233 cột của thiết kế v3 + search_name, search_text (luồng Khám phá di sản) + lesson_sections (12 cột) và ai_generations.heritage_id (luồng bài học theo cấp) + 5 cột của questions, 4 cột của answers (luồng ngân hàng câu hỏi) + 46 cột của năm bảng đa ngôn ngữ (luồng đa ngôn ngữ) + 17 cột của heritage_models (luồng mô hình 3D) + 9 cột của attempt_answer_parts và 2 cột parts_total, parts_correct của attempt_answers (luồng học tập) + 9 cột của ad_unlocks (luồng quảng cáo Google) + 11 cột của heritage_narrations (thuyết minh tạo sẵn) + 4 cột của lesson_completions và attempt_answers.try_count (bài chơi dạng luyện tập) + 7 cột của speech_clips (giọng đọc tự host)
+        Assert.Equal(55, (await SqlAsync<int>($"SELECT COUNT(*) AS [Value] FROM sys.tables WHERE name <> '__EFMigrationsHistory'")).Single());
+        Assert.Equal(472, (await SqlAsync<int>(   // 17 cột của ghi danh, phân công giảng dạy, đợt kiểm tra (enrollments 6, teaching_assignments 5, quiz_sessions 8, attempts.quiz_session_id; quizzes bỏ access_code, open_at, close_at; students đổi class_id thành organization_id) + 20 cột của kế hoạch dạy học (teaching_plans 6, planned_lessons 5, assigned_lessons 9) + lessons đổi class_id, access_code thành organization_id, grade_subject_id, curriculum_topic_id (thêm 1) + student_notifications.assigned_lesson_id + 21 cột của khối, môn học, môn của khối, năm học (3 + 6 + 4 + 8); classes đổi school_year thành school_year_id, curriculum_topics đổi grade, subject thành grade_subject_id (bớt 1) + 12 cột của curriculum_topics và 2 cột của heritage_curriculum_topics (chủ đề chương trình) + 6 cột thư viện bài mẫu của lessons (sample_status, sample_requested_at, sample_reviewed_at, sample_reviewed_by, sample_note, source_lesson_id) + quizzes.access_code + 5 cột của lesson_visits + 10 cột của student_notifications + 233 cột của thiết kế v3 + search_name, search_text (luồng Khám phá di sản) + lesson_sections (12 cột) và ai_generations.heritage_id (luồng bài học theo cấp) + 5 cột của questions, 4 cột của answers (luồng ngân hàng câu hỏi) + 46 cột của năm bảng đa ngôn ngữ (luồng đa ngôn ngữ) + 17 cột của heritage_models (luồng mô hình 3D) + 9 cột của attempt_answer_parts và 2 cột parts_total, parts_correct của attempt_answers (luồng học tập) + 9 cột của ad_unlocks (luồng quảng cáo Google) + 11 cột của heritage_narrations (thuyết minh tạo sẵn) + 4 cột của lesson_completions và attempt_answers.try_count (bài chơi dạng luyện tập) + 7 cột của speech_clips (giọng đọc tự host)
             $"SELECT COUNT(*) AS [Value] FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id WHERE t.name <> '__EFMigrationsHistory'")).Single());
-        Assert.Equal(90, (await SqlAsync<int>($"SELECT COUNT(*) AS [Value] FROM sys.foreign_keys")).Single());   // + 12 khóa ngoại của giao bài theo kế hoạch dạy học, bỏ lessons.class_id + 6 khóa ngoại của khối, môn học, năm học + hai khóa ngoại của heritage_curriculum_topics, lessons.sample_reviewed_by, lessons.source_lesson_id
+        Assert.Equal(98, (await SqlAsync<int>($"SELECT COUNT(*) AS [Value] FROM sys.foreign_keys")).Single());   // + 8 khóa ngoại của ghi danh, phân công giảng dạy, đợt kiểm tra+ 12 khóa ngoại của giao bài theo kế hoạch dạy học, bỏ lessons.class_id + 6 khóa ngoại của khối, môn học, năm học + hai khóa ngoại của heritage_curriculum_topics, lessons.sample_reviewed_by, lessons.source_lesson_id
         Assert.Equal(["fk_event_translations_event_id", "fk_heritage_curriculum_topics_topic_id", "fk_media_translations_media_id", "fk_password_reset_tokens_user_id", "fk_timeline_translations_timeline_id"],
             await SqlAsync<string>($"SELECT name AS [Value] FROM sys.foreign_keys WHERE delete_referential_action_desc = 'CASCADE' ORDER BY name"));
-        Assert.Equal(62, (await SqlAsync<int>($"SELECT COUNT(*) AS [Value] FROM sys.check_constraints")).Single());   // + CK_assigned_lessons_due_after_open + 5 CHECK của khối và năm học, bỏ CK_curriculum_topics_grade, CK_lessons_sample_status, CK_heritage_narrations_part
+        Assert.Equal(66, (await SqlAsync<int>($"SELECT COUNT(*) AS [Value] FROM sys.check_constraints")).Single());   // + 2 CHECK của enrollments, 2 CHECK của quiz_sessions+ CK_assigned_lessons_due_after_open + 5 CHECK của khối và năm học, bỏ CK_curriculum_topics_grade, CK_lessons_sample_status, CK_heritage_narrations_part
 
         var filtered = await SqlAsync<string>(
             $"SELECT i.name + ' ' + i.filter_definition AS [Value] FROM sys.indexes i WHERE i.is_unique = 1 AND i.has_filter = 1 ORDER BY i.name");
@@ -58,16 +58,17 @@ public sealed class SqlServerDatabaseTests(SqlServerApiFactory factory) : IClass
             "UX_assigned_lessons_access_code ([access_code] IS NOT NULL)",
             "UX_attempt_answer_parts_answer ([answer_id] IS NOT NULL)",
             "UX_attempt_answer_parts_blank ([blank_index] IS NOT NULL)",
+            "UX_enrollments_student_active ([status]='ACTIVE')",
             "UX_heritage_models_visible ([status]='PUBLISHED' AND [deleted_at] IS NULL)",
             "UX_payments_one_pending_per_invoice ([status]='PENDING')",
             "UX_payments_provider_txn ([provider_transaction_id] IS NOT NULL)",
             "UX_plans_name ([name] IS NOT NULL)",
-            "UX_quizzes_access_code ([access_code] IS NOT NULL)",
+            "UX_quiz_sessions_access_code ([access_code] IS NOT NULL)",
             "UX_subscriptions_one_pending ([status]='PENDING')",
             "UX_users_email ([email] IS NOT NULL AND [deleted_at] IS NULL)",
             "UX_users_username ([deleted_at] IS NULL)",
         ], filtered);
-        Assert.Equal(28, (await SqlAsync<int>(   // UX_teaching_plans_school_year_grade_subject, UX_planned_lessons_plan_lesson, UX_assigned_lessons_planned_lesson_class + UX_subjects_name, UX_grade_subjects_grade_subject, UX_school_years_organization_name + UX_curriculum_topics_grade_subject_group_title + UX_lesson_visits_student_lesson + 10 + năm khóa không trùng (bản gốc, ngôn ngữ) của các bảng đa ngôn ngữ + mã thiết bị của khách + (mạng quảng cáo, mã giao dịch) của lượt mở khóa + (di sản, ngôn ngữ) của thuyết minh + (học sinh, bài học) của bài đã học xong + (băm, giọng) của speech_clips
+        Assert.Equal(31, (await SqlAsync<int>(   // UX_enrollments_student_class, UX_teaching_assignments_class_grade_subject, UX_quiz_sessions_quiz_assigned_lesson (UX_attempts_quiz_student đổi thành UX_attempts_quiz_session_student) + UX_teaching_plans_school_year_grade_subject, UX_planned_lessons_plan_lesson, UX_assigned_lessons_planned_lesson_class + UX_subjects_name, UX_grade_subjects_grade_subject, UX_school_years_organization_name + UX_curriculum_topics_grade_subject_group_title + UX_lesson_visits_student_lesson + 10 + năm khóa không trùng (bản gốc, ngôn ngữ) của các bảng đa ngôn ngữ + mã thiết bị của khách + (mạng quảng cáo, mã giao dịch) của lượt mở khóa + (di sản, ngôn ngữ) của thuyết minh + (học sinh, bài học) của bài đã học xong + (băm, giọng) của speech_clips
             $"SELECT COUNT(*) AS [Value] FROM sys.indexes i JOIN sys.tables t ON t.object_id = i.object_id WHERE i.is_unique = 1 AND i.has_filter = 0 AND i.is_primary_key = 0 AND t.name <> '__EFMigrationsHistory'")).Single());
 
         // Khóa ngoại được NULL theo danh sách; các khóa ngoại còn lại bắt buộc là NOT NULL.
@@ -80,8 +81,8 @@ public sealed class SqlServerDatabaseTests(SqlServerApiFactory factory) : IClass
         Assert.Equal(NullableForeignKeys, nullableFks);
 
         // Cột enum là nvarchar(20); DEFAULT của cột bit đúng thiết kế.
-        // Có thêm school_years.status.
-        Assert.Equal(37, (await SqlAsync<int>($"""
+        // Có thêm school_years.status, enrollments.status, quiz_sessions.status.
+        Assert.Equal(39, (await SqlAsync<int>($"""
             SELECT COUNT(*) AS [Value] FROM sys.columns c
             WHERE TYPE_NAME(c.user_type_id) = 'nvarchar' AND c.max_length = 40
               AND EXISTS (SELECT 1 FROM sys.check_constraints k
@@ -223,7 +224,7 @@ public sealed class SqlServerDatabaseTests(SqlServerApiFactory factory) : IClass
             await db.SaveChangesAsync();
             db.Students.AddRange(accounts.Select(a => new Student
             {
-                ClassId = schoolClass.Id, UserId = a.Id, StudentCode = a.Username, FullName = a.FullName,
+                OrganizationId = org.Id, Enrollments = TestEnrollments.ActiveIn(schoolClass.Id), UserId = a.Id, StudentCode = a.Username, FullName = a.FullName,
             }));
             await db.SaveChangesAsync();
             return accounts;

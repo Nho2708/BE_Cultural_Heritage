@@ -216,8 +216,16 @@ public sealed class StudentLessonApiTests(ApiFactory factory) : IClassFixture<Ap
         var studentId = await factory.WithDbAsync(db => db.Students.Where(s => s.FullName == "Nguyễn Văn An").OrderByDescending(s => s.Id).Select(s => s.Id).FirstAsync());
         await factory.WithDbAsync(async db =>
         {
-            db.Attempts.Add(new Attempt { QuizId = done, StudentId = studentId, Status = AttemptStatus.SUBMITTED, StartedAt = now.AddMinutes(-30) });
-            db.Attempts.Add(new Attempt { QuizId = working, StudentId = studentId, Status = AttemptStatus.IN_PROGRESS, StartedAt = now.AddMinutes(-5) });
+            db.Attempts.Add(new Attempt
+            {
+                QuizId = done, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, done, studentId), StudentId = studentId, Status = AttemptStatus.SUBMITTED,
+                StartedAt = now.AddMinutes(-30),
+            });
+            db.Attempts.Add(new Attempt
+            {
+                QuizId = working, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, working, studentId), StudentId = studentId,
+                Status = AttemptStatus.IN_PROGRESS, StartedAt = now.AddMinutes(-5),
+            });
             return await db.SaveChangesAsync();
         });
 

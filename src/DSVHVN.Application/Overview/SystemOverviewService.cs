@@ -33,8 +33,8 @@ public sealed class SystemOverviewService(IAppDbContext db, TimeProvider clock)
         var teacherTotal = await teachers.CountAsync(ct);
         var teacherActive = await teachers.CountAsync(u => u.Status == UserStatus.ACTIVE, ct);
 
-        var activeStudents = await db.Students.AsNoTracking().CountAsync(s => s.DeletedAt == null && s.IsActive
-            && s.Class!.DeletedAt == null && s.Class.Organization!.DeletedAt == null, ct);
+        var activeStudents = await db.Students.AsNoTracking().CountAsync(s => s.DeletedAt == null && s.IsActive && s.Organization!.DeletedAt == null
+            && s.Enrollments.Any(e => e.Status == EnrollmentStatus.ACTIVE && e.Class!.DeletedAt == null), ct);
 
         var lessons = db.Lessons.AsNoTracking().Where(l => l.DeletedAt == null && l.Organization!.DeletedAt == null);
         var quizzes = db.Quizzes.AsNoTracking().Where(q => q.DeletedAt == null && q.Lesson!.DeletedAt == null
@@ -118,7 +118,8 @@ public sealed class SystemOverviewService(IAppDbContext db, TimeProvider clock)
             .Where(u => u.RoleId == Roles.TeacherId && u.DeletedAt == null && u.Organization!.DeletedAt == null && u.CreatedAt >= fromUtc && u.CreatedAt < toUtc)
             .Select(u => u.CreatedAt).ToListAsync(ct);
         var students = await db.Students.AsNoTracking()
-            .Where(s => s.DeletedAt == null && s.Class!.DeletedAt == null && s.Class.Organization!.DeletedAt == null && s.CreatedAt >= fromUtc && s.CreatedAt < toUtc)
+            .Where(s => s.DeletedAt == null && s.Organization!.DeletedAt == null && s.CreatedAt >= fromUtc && s.CreatedAt < toUtc
+                        && s.Enrollments.Any(e => e.Status == EnrollmentStatus.ACTIVE && e.Class!.DeletedAt == null))
             .Select(s => s.CreatedAt).ToListAsync(ct);
         var lessons = await db.Lessons.AsNoTracking()
             .Where(l => l.DeletedAt == null && l.Organization!.DeletedAt == null && l.CreatedAt >= fromUtc && l.CreatedAt < toUtc)

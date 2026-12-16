@@ -192,8 +192,10 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
         {
             var lesson = await TestLessons.AddForClassAsync(db,
                 new Lesson { TeacherId = school.Teacher.Id, Title = "Bài 1", Status = ContentStatus.PUBLISHED }, schoolClass.Id);
-            db.Quizzes.Add(new Quiz { LessonId = lesson.Id, CreatedBy = school.Teacher.Id, Name = "Kiểm tra 15 phút", Status = QuizStatus.PUBLISHED });
+            var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = school.Teacher.Id, Name = "Kiểm tra 15 phút", Status = QuizStatus.PUBLISHED };
+            db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();
+            await TestQuizSessions.EnsureAsync(db, quiz.Id);
             return lesson.Id;
         });
 

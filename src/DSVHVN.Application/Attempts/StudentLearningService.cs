@@ -17,11 +17,14 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
     private const int OpenQuizLimit = 20;
     private const int MyLessonLimit = 20;
 
-    /// <summary>Quiz đã phát hành của các bài học đã xuất bản của lớp em và đã tới giờ mở (cả quiz đã đóng): tập để tính tiến độ.</summary>
+    /// <summary>
+    /// Quiz đã phát hành của các bài học đã xuất bản của lớp em mà đợt kiểm tra của lớp em đã tới giờ mở (cả quiz, đợt đã đóng): tập để tính tiến độ.
+    /// </summary>
     private IQueryable<Domain.Quizzes.Quiz> PublishedQuizzes(StudentContext student, DateTime now) =>
         db.Quizzes.Where(q => q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED)
-                              && (q.OpenAt == null || q.OpenAt <= now)
-                              && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)));
+                              && q.Sessions.Any(x => x.AssignedLesson!.ClassId == student.ClassId
+                                                     && (x.OpenAt == null ? student.Level == 1 : x.OpenAt <= now))
+                              && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED);
 
     // ---- Trang học ----
 
@@ -40,7 +43,7 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
             .Select(a => new
             {
                 a.Id, a.QuizId, QuizName = a.Quiz!.Name, a.Quiz.LessonId, LessonTitle = a.Quiz.Lesson!.Title, a.StartedAt,
-                a.Quiz.TimeLimitMinutes, a.Quiz.CloseAt,
+                a.Quiz.TimeLimitMinutes, a.QuizSession!.CloseAt,
             })
             .ToListAsync(ct);
         var inProgress = inProgressRaw.Select(a =>
@@ -53,17 +56,21 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
 
         var lessonsWithAttempts = db.Attempts.Where(a => a.StudentId == student.Id).Select(a => a.Quiz!.LessonId);
         var openedLessons = db.LessonVisits.Where(v => v.StudentId == student.Id).Select(v => v.LessonId);
-        var openQuizzes = await db.Quizzes.AsNoTracking()
-            .Where(q => q.DeletedAt == null && q.Status == QuizStatus.PUBLISHED
-                        && (q.OpenAt == null || q.OpenAt <= now) && (q.CloseAt == null || q.CloseAt > now)
-                        && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId))
-                        && !db.Attempts.Any(a => a.QuizId == q.Id && a.StudentId == student.Id))
-            .OrderBy(q => q.CloseAt == null).ThenBy(q => q.CloseAt).ThenBy(q => q.Id)
+        // Đợt kiểm tra của lớp em đang nhận bài (cấp 2, 3 phải đã đặt giờ) mà em chưa có lượt trong đợt.
+        var needsWindow = QuizRules.RequiresOpenWindow(student.Level);
+        var openQuizzes = await db.QuizSessions.AsNoTracking()
+            .Where(x => x.AssignedLesson!.ClassId == student.ClassId && x.Status == QuizSessionStatus.ACTIVE
+                        && x.Quiz!.DeletedAt == null && x.Quiz.Status == QuizStatus.PUBLISHED
+                        && (x.OpenAt == null || x.OpenAt <= now) && (x.CloseAt == null || x.CloseAt > now)
+                        && (!needsWindow || (x.OpenAt != null && x.CloseAt != null))
+                        && x.Quiz.Lesson!.DeletedAt == null && x.Quiz.Lesson.Status == ContentStatus.PUBLISHED
+                        && !db.Attempts.Any(a => a.QuizSessionId == x.Id && a.StudentId == student.Id))
+            .OrderBy(x => x.CloseAt == null).ThenBy(x => x.CloseAt).ThenBy(x => x.QuizId)
             .Take(OpenQuizLimit)
-            .Select(q => new
+            .Select(x => new
             {
-                q.Id, q.Name, q.LessonId, LessonTitle = q.Lesson!.Title, q.OpenAt, q.CloseAt, q.TimeLimitMinutes, Questions = q.Questions.Count,
-                NeedsCode = !lessonsWithAttempts.Contains(q.LessonId) && !openedLessons.Contains(q.LessonId),
+                Id = x.QuizId, x.Quiz!.Name, x.Quiz.LessonId, LessonTitle = x.Quiz.Lesson!.Title, x.OpenAt, x.CloseAt, x.Quiz.TimeLimitMinutes,
+                Questions = x.Quiz.Questions.Count, NeedsCode = !lessonsWithAttempts.Contains(x.Quiz.LessonId) && !openedLessons.Contains(x.Quiz.LessonId),
             })
             .ToListAsync(ct);
 

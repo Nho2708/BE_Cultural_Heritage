@@ -31,6 +31,8 @@ public interface IAppDbContext
     DbSet<SchoolClass> Classes { get; }
     DbSet<Student> Students { get; }
     DbSet<SchoolYear> SchoolYears { get; }
+    DbSet<Enrollment> Enrollments { get; }
+    DbSet<TeachingAssignment> TeachingAssignments { get; }
 
     DbSet<Grade> Grades { get; }
     DbSet<Subject> Subjects { get; }
@@ -75,6 +77,7 @@ public interface IAppDbContext
 
     DbSet<Quiz> Quizzes { get; }
     DbSet<QuizQuestion> QuizQuestions { get; }
+    DbSet<QuizSession> QuizSessions { get; }
     DbSet<Attempt> Attempts { get; }
     DbSet<AttemptAnswer> AttemptAnswers { get; }
     DbSet<AttemptAnswerPart> AttemptAnswerParts { get; }

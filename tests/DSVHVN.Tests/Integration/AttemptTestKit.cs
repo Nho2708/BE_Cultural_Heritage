@@ -65,7 +65,7 @@ public sealed class AttemptTestKit(ApiFactory factory)
         await Quizzes.SetQuizTimesAsync(published.Id, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(3));
 
         var token = await Quizzes.Questions.Lesson.StudentTokenAsync(s.Token, s.ClassId, studentName);
-        var code = await Factory.WithDbAsync(db => db.Students.Where(x => x.ClassId == s.ClassId && x.FullName == studentName)
+        var code = await Factory.WithDbAsync(db => db.Students.InClass(s.ClassId).Where(x => x.FullName == studentName)
             .OrderByDescending(x => x.Id).Select(x => x.StudentCode!).FirstAsync());
         return new Quiz(s, published, questions, token, code);
     }

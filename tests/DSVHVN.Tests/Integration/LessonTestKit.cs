@@ -144,12 +144,10 @@ public sealed class LessonTestKit(ApiFactory factory)
         await Factory.WithDbAsync(async db =>
         {
             var teacherId = await db.Lessons.Where(l => l.Id == lessonId).Select(l => l.TeacherId).SingleAsync();
-            var quiz = new Quiz
-            {
-                LessonId = lessonId, CreatedBy = teacherId, Name = name, Status = status, OpenAt = openAt, CloseAt = closeAt, TimeLimitMinutes = 15,
-            };
+            var quiz = new Quiz { LessonId = lessonId, CreatedBy = teacherId, Name = name, Status = status, TimeLimitMinutes = 15 };
             db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();
+            await TestQuizSessions.SetTimesAsync(db, quiz.Id, openAt, closeAt);
             return quiz.Id;
         });
 }

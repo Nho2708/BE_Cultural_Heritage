@@ -69,7 +69,7 @@ public sealed class StudentImportService(
 
     private async Task<ImportPreviewDto> PreviewAsync(Actor actor, long classId, IReadOnlyList<ListRow> rows, CancellationToken ct)
     {
-        await db.FindClassAsync(actor, classId, "nhập danh sách học sinh", tracking: false, ct);
+        await db.FindClassAsync(actor, classId, "nhập danh sách học sinh", tracking: false, ct, homeroomOnly: true);
         var remaining = ClassRules.MaxActiveStudents - await students.CountActiveAsync(classId, ct);
         var classified = Classify(rows, await ExistingNameKeysAsync(classId, ct), remaining);
         return new ImportPreviewDto(
@@ -90,7 +90,7 @@ public sealed class StudentImportService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockClassAsync(classId, ct);
-        var schoolClass = await db.FindClassAsync(actor, classId, "nhập danh sách học sinh", tracking: true, ct);
+        var schoolClass = await db.FindClassAsync(actor, classId, "nhập danh sách học sinh", tracking: true, ct, homeroomOnly: true);
         var remaining = ClassRules.MaxActiveStudents - await students.CountActiveAsync(classId, ct);
         var classified = Classify(rows, await ExistingNameKeysAsync(classId, ct), remaining);
 
@@ -109,7 +109,7 @@ public sealed class StudentImportService(
     }
 
     private async Task<HashSet<string>> ExistingNameKeysAsync(long classId, CancellationToken ct) =>
-        (await db.Students.AsNoTracking().Where(s => s.ClassId == classId && s.DeletedAt == null).Select(s => s.FullName).ToListAsync(ct))
+        (await db.StudentsIn(classId).AsNoTracking().Select(s => s.FullName).ToListAsync(ct))
         .Select(StudentNames.Key).ToHashSet();
 
     private sealed record ClassifiedRow(int RowNumber, string Name, List<string> Errors, List<string> Warnings);

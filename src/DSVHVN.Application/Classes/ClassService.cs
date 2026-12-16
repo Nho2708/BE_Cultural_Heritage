@@ -9,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace DSVHVN.Application.Classes;
 
 /// <summary>
-/// Quản lý lớp của giáo viên (màn hình Lớp học): tạo, sửa, xóa mềm. Mọi truy vấn lọc theo trường và giáo viên phụ trách của người gọi.
-/// Lớp thuộc trường của giáo viên tạo, do chính người đó phụ trách và không đổi người phụ trách. Không cần gói hiệu lực.
+/// Quản lý lớp của giáo viên (màn hình Lớp học): tạo, sửa, xóa mềm. Giáo viên thấy lớp mình chủ nhiệm và lớp được phân công dạy;
+/// lớp thuộc trường của giáo viên tạo, người tạo là giáo viên chủ nhiệm; chỉ giáo viên chủ nhiệm sửa, xóa lớp. Không cần gói hiệu lực.
 /// </summary>
 public sealed class ClassService(IAppDbContext db, RequestValidator validator, IAuditLogger audit, TimeProvider clock)
 {
@@ -34,22 +34,35 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
             .OrderByDescending(c => c.SchoolYear!.StartDate).ThenByDescending(c => c.SchoolYear!.Name).ThenBy(c => c.Grade).ThenBy(c => c.Name).ThenBy(c => c.Id)
             .Select(c => new ClassRow(
                 c,
-                db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive),
+                db.Enrollments.Count(e => e.ClassId == c.Id && e.Status == EnrollmentStatus.ACTIVE && e.Student!.DeletedAt == null && e.Student.IsActive),
                 db.Lessons.Count(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == c.Id)) && l.DeletedAt == null),
-                db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive && s.User!.LastLoginAt == null)));
+                db.Enrollments.Count(e => e.ClassId == c.Id && e.Status == EnrollmentStatus.ACTIVE && e.Student!.DeletedAt == null && e.Student.IsActive
+                                          && e.Student.User!.LastLoginAt == null),
+                c.Teacher!.FullName));
         var page = await rows.ToPagedAsync(query.Page, query.PageSize, ct);
+        var subjects = await MySubjectsAsync(actor, page.Items.Select(r => r.Class.Id).ToList(), ct);
         return new ClassPageDto(
-            page.Items.Select(r => ClassDto.From(r.Class, r.Active, r.Lessons, r.Never)).ToList(),
+            page.Items.Select(r => ClassDto.From(r.Class, r.Active, r.Lessons, r.Never)
+                with { IsHomeroom = r.Class.TeacherId == actor.UserId, HomeroomTeacherName = r.Homeroom, MySubjects = subjects[r.Class.Id].ToList() }).ToList(),
             page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
 
-    private sealed record ClassRow(SchoolClass Class, int Active, int Lessons, int Never);
+    private sealed record ClassRow(SchoolClass Class, int Active, int Lessons, int Never, string? Homeroom);
+
+    /// <summary>Các môn giáo viên được phân công dạy ở từng lớp.</summary>
+    private async Task<ILookup<long, ClassSubjectDto>> MySubjectsAsync(Actor actor, IReadOnlyCollection<long> classIds, CancellationToken ct) =>
+        (await db.TeachingAssignments.AsNoTracking()
+            .Where(t => t.TeacherId == actor.UserId && classIds.Contains(t.ClassId))
+            .OrderBy(t => t.GradeSubject!.Subject!.SortOrder).ThenBy(t => t.GradeSubjectId)
+            .Select(t => new { t.ClassId, Dto = new ClassSubjectDto(t.GradeSubjectId, t.GradeSubject!.Subject!.Name) })
+            .ToListAsync(ct))
+        .ToLookup(x => x.ClassId, x => x.Dto);
 
     public async Task<ClassDto> GetAsync(Actor actor, long classId, CancellationToken ct)
     {
         var c = await db.FindClassAsync(actor, classId, "xem lớp", tracking: false, ct);
         c.SchoolYear = await db.SchoolYears.AsNoTracking().SingleAsync(y => y.Id == c.SchoolYearId, ct);
-        return await ToDtoAsync(c, ct);
+        return await ToDtoAsync(actor, c, ct);
     }
 
     /// <summary>Tạo lớp trong một năm học đang mở của trường mình. Năm học của trường khác trả 400, năm học đã đóng trả 422.</summary>
@@ -72,7 +85,8 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         db.Classes.Add(schoolClass);
         await db.SaveChangesAsync(ct);
         schoolClass.SchoolYear = year;
-        return ClassDto.From(schoolClass, 0, 0, 0);
+        var homeroom = await db.Users.AsNoTracking().Where(u => u.Id == actor.UserId).Select(u => u.FullName).SingleOrDefaultAsync(ct);
+        return ClassDto.From(schoolClass, 0, 0, 0) with { HomeroomTeacherName = homeroom };
     }
 
     /// <summary>
@@ -84,7 +98,7 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
     public async Task<ClassDto> UpdateAsync(Actor actor, long classId, ClassRequest request, CancellationToken ct)
     {
         await validator.EnsureValidAsync(request, ct);
-        var schoolClass = await db.FindClassAsync(actor, classId, "sửa lớp", tracking: true, ct);
+        var schoolClass = await db.FindClassAsync(actor, classId, "sửa lớp", tracking: true, ct, homeroomOnly: true);
 
         var name = request.Name!.Trim();
         var year = await SchoolYearOfAsync(schoolClass.OrganizationId, request.SchoolYearId!.Value, ct);
@@ -104,26 +118,26 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         schoolClass.SchoolYear = year;
         schoolClass.Grade = newGrade;
         await db.SaveChangesAsync(ct);
-        return await ToDtoAsync(schoolClass, ct);
+        return await ToDtoAsync(actor, schoolClass, ct);
     }
 
     /// <summary>
-    /// Xóa mềm lớp. Bị chặn khi có bài kiểm tra của các bài học trong lớp đang mở (đã phát hành, chưa tới giờ đóng).
-    /// Cùng giao dịch vô hiệu mọi học sinh đang hoạt động của lớp (không đăng nhập được nữa); kết quả cũ giữ nguyên.
+    /// Xóa mềm lớp (chỉ giáo viên chủ nhiệm). Bị chặn khi lớp còn đợt kiểm tra đang mở (bài kiểm tra đã phát hành, đợt của lớp chưa đóng, chưa tới giờ đóng).
+    /// Cùng giao dịch vô hiệu mọi học sinh đang học lớp (không đăng nhập được nữa); kết quả cũ giữ nguyên.
     /// </summary>
     public async Task DeleteAsync(Actor actor, long classId, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.LockClassAsync(classId, ct);
-        var schoolClass = await db.FindClassAsync(actor, classId, "xóa lớp", tracking: true, ct);
+        var schoolClass = await db.FindClassAsync(actor, classId, "xóa lớp", tracking: true, ct, homeroomOnly: true);
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var hasOpenQuiz = await db.Quizzes.AnyAsync(q => q.Lesson!.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)) && q.DeletedAt == null
-            && q.Status == QuizStatus.PUBLISHED && (q.CloseAt == null || q.CloseAt > now), ct);
+        var hasOpenQuiz = await db.QuizSessions.AnyAsync(s => s.AssignedLesson!.ClassId == classId && s.Status == QuizSessionStatus.ACTIVE
+            && s.Quiz!.DeletedAt == null && s.Quiz.Status == QuizStatus.PUBLISHED && (s.CloseAt == null || s.CloseAt > now), ct);
         if (hasOpenQuiz)
             throw AppException.BusinessRule(Messages.Blocked("xóa lớp", "Lớp còn bài kiểm tra đang mở. Hãy đóng bài kiểm tra trước."));
 
-        var students = await db.Students.Where(s => s.ClassId == classId && s.DeletedAt == null && s.IsActive).ToListAsync(ct);
+        var students = await db.ActiveStudentsIn(classId).ToListAsync(ct);
         foreach (var student in students) student.IsActive = false;
         schoolClass.DeletedAt = now;
 
@@ -143,19 +157,21 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
     private async Task EnsureNameFreeAsync(Actor actor, string name, long schoolYearId, long? exceptClassId, CancellationToken ct)
     {
         var lowered = name.ToLower();
-        var taken = await db.ClassesOf(actor).AnyAsync(c => c.SchoolYearId == schoolYearId && c.Name != null
+        var taken = await db.HomeroomClassesOf(actor).AnyAsync(c => c.SchoolYearId == schoolYearId && c.Name != null
             && c.Name.ToLower() == lowered && (exceptClassId == null || c.Id != exceptClassId), ct);
         if (taken)
             throw AppException.Conflict("name", Messages.ClassNameTaken(name));
     }
 
-    private async Task<ClassDto> ToDtoAsync(SchoolClass c, CancellationToken ct)
+    private async Task<ClassDto> ToDtoAsync(Actor actor, SchoolClass c, CancellationToken ct)
     {
-        var active = await db.Students.CountAsync(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive, ct);
+        var active = await db.ActiveStudentsIn(c.Id).CountAsync(ct);
         var lessons = await db.Lessons.CountAsync(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == c.Id)) && l.DeletedAt == null, ct);
-        var never = await db.Students.CountAsync(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive
-                                                      && s.User!.LastLoginAt == null, ct);
-        return ClassDto.From(c, active, lessons, never);
+        var never = await db.ActiveStudentsIn(c.Id).CountAsync(s => s.User!.LastLoginAt == null, ct);
+        var homeroom = await db.Users.AsNoTracking().Where(u => u.Id == c.TeacherId).Select(u => u.FullName).SingleOrDefaultAsync(ct);
+        var subjects = await MySubjectsAsync(actor, [c.Id], ct);
+        return ClassDto.From(c, active, lessons, never)
+            with { IsHomeroom = c.TeacherId == actor.UserId, HomeroomTeacherName = homeroom, MySubjects = subjects[c.Id].ToList() };
     }
 }
 
@@ -170,7 +186,7 @@ public sealed class SchoolSummaryService(IAppDbContext db)
             .Select(c => new
             {
                 c.Grade,
-                Active = db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive),
+                Active = db.Enrollments.Count(e => e.ClassId == c.Id && e.Status == EnrollmentStatus.ACTIVE && e.Student!.DeletedAt == null && e.Student.IsActive),
             })
             .ToListAsync(ct);
 

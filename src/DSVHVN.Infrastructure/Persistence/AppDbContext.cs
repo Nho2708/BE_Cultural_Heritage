@@ -40,6 +40,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<SchoolClass> Classes => Set<SchoolClass>();
     public DbSet<Student> Students => Set<Student>();
     public DbSet<SchoolYear> SchoolYears => Set<SchoolYear>();
+    public DbSet<Enrollment> Enrollments => Set<Enrollment>();
+    public DbSet<TeachingAssignment> TeachingAssignments => Set<TeachingAssignment>();
 
     // Danh mục khối và môn học
     public DbSet<Grade> Grades => Set<Grade>();
@@ -92,6 +94,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // 6. Quiz
     public DbSet<Quiz> Quizzes => Set<Quiz>();
     public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
+    public DbSet<QuizSession> QuizSessions => Set<QuizSession>();
 
     // 7. Làm bài / Kết quả
     public DbSet<Attempt> Attempts => Set<Attempt>();

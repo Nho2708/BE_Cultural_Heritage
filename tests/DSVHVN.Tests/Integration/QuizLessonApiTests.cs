@@ -29,7 +29,8 @@ public sealed class QuizLessonApiTests(ApiFactory factory) : IClassFixture<ApiFa
     }
 
     private async Task<List<DSVHVN.Domain.Quizzes.Quiz>> QuizzesOfAsync(long lessonId) =>
-        await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(q => q.Questions).Where(q => q.LessonId == lessonId && q.DeletedAt == null)
+        await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(q => q.Questions).Include(q => q.Sessions)
+            .Where(q => q.LessonId == lessonId && q.DeletedAt == null)
             .OrderBy(q => q.Id).ToListAsync());
 
     // ---- Nhân bản bài học kèm bài kiểm tra ----
@@ -90,7 +91,8 @@ public sealed class QuizLessonApiTests(ApiFactory factory) : IClassFixture<ApiFa
         // Các bài gốc không đổi.
         var originals = await QuizzesOfAsync(s.LessonId);
         Assert.Equal([QuizStatus.PUBLISHED, QuizStatus.CLOSED, QuizStatus.DRAFT], originals.Select(q => q.Status!.Value));
-        Assert.NotNull(originals[0].OpenAt);
+        Assert.All(originals[0].Sessions, x => Assert.NotNull(x.OpenAt));
+        Assert.NotEmpty(originals[0].Sessions);
         Assert.Equal(4, originals[0].Questions.Count);
         Assert.Equal(draft.Questions.Count, originals[2].Questions.Count);
     }

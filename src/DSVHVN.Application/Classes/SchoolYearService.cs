@@ -64,7 +64,8 @@ public sealed class SchoolYearService(IAppDbContext db, RequestValidator validat
             .Select(y => new
             {
                 Year = y,
-                Classes = db.Classes.Count(c => c.SchoolYearId == y.Id && c.DeletedAt == null && (teacherId == null || c.TeacherId == teacherId)),
+                Classes = db.Classes.Count(c => c.SchoolYearId == y.Id && c.DeletedAt == null
+                    && (teacherId == null || c.TeacherId == teacherId || c.TeachingAssignments.Any(t => t.TeacherId == teacherId))),
             })
             .ToListAsync(ct);
         return new SchoolYearListDto(rows.Select(r => ToDto(r.Year, r.Classes)).ToList());

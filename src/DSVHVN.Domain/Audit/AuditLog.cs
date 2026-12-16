@@ -62,4 +62,6 @@ public static class AuditTargets
     public const string Subjects = "subjects";
     public const string GradeSubjects = "grade_subjects";
     public const string SchoolYears = "school_years";
+    public const string TeachingAssignments = "teaching_assignments";
+    public const string QuizSessions = "quiz_sessions";
 }

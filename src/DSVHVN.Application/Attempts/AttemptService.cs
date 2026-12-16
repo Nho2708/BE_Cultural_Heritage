@@ -12,9 +12,10 @@ namespace DSVHVN.Application.Attempts;
 /// <summary>
 /// Làm bài kiểm tra của học sinh (web học tập và chế độ Học sinh của app dùng chung một lượt, gắn với tài khoản).
 /// <list type="bullet">
-/// <item>Vào quiz từ trang bài học đã mở bằng mã, hoặc vào thẳng bằng mã bài kiểm tra; không nhập mã lần hai. Chỉ tạo lượt khi: em còn hoạt động, bài học của quiz
-/// đang Đã xuất bản và thuộc lớp của em, quiz đang mở (đã tới giờ mở, chưa tới giờ đóng) và em chưa có lượt. Gói của trường hết hạn không chặn.</item>
-/// <item>Mỗi em một lượt mỗi quiz: ràng buộc không trùng chặn cả hai yêu cầu bắt đầu gửi đồng thời; đã có lượt đang làm thì vào tiếp đúng lượt đó
+/// <item>Vào quiz từ trang bài học đã mở bằng mã, hoặc vào thẳng bằng mã bài kiểm tra của lớp; không nhập mã lần hai. Em làm bài trong đợt kiểm tra của lớp
+/// hiện tại của em (giờ mở, giờ đóng của lớp). Chỉ tạo lượt khi: em còn hoạt động, bài học của quiz đang Đã xuất bản và đã giao cho lớp em, đợt của lớp đang mở
+/// (đã tới giờ mở, chưa tới giờ đóng, chưa bị đóng) và em chưa có lượt trong đợt. Gói của trường hết hạn không chặn.</item>
+/// <item>Mỗi em một lượt mỗi đợt: ràng buộc không trùng chặn cả hai yêu cầu bắt đầu gửi đồng thời; đã có lượt đang làm thì vào tiếp đúng lượt đó
 /// (giờ vẫn tính từ lúc bắt đầu), đã nộp thì chỉ xem kết quả.</item>
 /// <item>Mỗi thao tác trả lời lưu ngay (ghi đè cả câu), kèm chấm tạm; câu trả lời phải hợp lệ với đúng câu đó. Chỉ chủ lượt gửi được.</item>
 /// <item>Cấp 1 là bài chơi dạng luyện tập: em bấm kiểm tra từng câu, lần kiểm đầu tiên được lưu làm câu trả lời để chấm (không ghi đè nữa), các lần sau
@@ -43,7 +44,7 @@ public sealed class AttemptService(
     {
         var student = await StudentContext.LoadAsync(db, actor, ct);
         var quiz = await FindQuizAsync(student, quizId, ct) ?? throw NotFoundQuiz();
-        var attempt = await db.Attempts.AsNoTracking().Where(a => a.QuizId == quizId && a.StudentId == student.Id)
+        var attempt = await db.Attempts.AsNoTracking().Where(a => a.QuizSessionId == quiz.SessionId && a.StudentId == student.Id)
             .Select(a => new { a.Id, a.Status }).SingleOrDefaultAsync(ct);
         if (quiz.LessonStatus != ContentStatus.PUBLISHED && attempt is null) throw NotFoundQuiz();
 
@@ -52,7 +53,7 @@ public sealed class AttemptService(
             status = AttemptStatus.EXPIRED;
 
         var now = Now;
-        var state = StudentLessonService.StateOf(quiz.Status, quiz.OpenAt, quiz.CloseAt, status, now);
+        var state = StudentLessonService.StateOf(quiz.Status, quiz.SessionStatus, quiz.OpenAt, quiz.CloseAt, student.Level, status, now);
         var action = state switch
         {
             StudentQuizState.IN_PROGRESS => StudentQuizAction.CONTINUE,
@@ -68,7 +69,10 @@ public sealed class AttemptService(
             quiz.Id, quiz.Name, quiz.Description, quiz.LessonId, quiz.LessonTitle, student.Level, student.LevelName,
             QuestionPreviewBuilder.LayoutOf(student.Level), quiz.QuestionCount, student.Level == 1 ? null : quiz.TotalPoint, limit, clock,
             quiz.OpenAt, quiz.CloseAt, state, StudentLessonService.LabelOf(state), action, ActionLabel(action), attempt?.Id, status,
-            action == StudentQuizAction.START ? (student.Level == 1 ? Messages.QuizPracticeNotice : Messages.QuizOnlyOnceNotice) : null);
+            action == StudentQuizAction.START ? (student.Level == 1 ? Messages.QuizPracticeNotice : Messages.QuizOnlyOnceNotice) : null)
+        {
+            QuizSessionId = quiz.SessionId, AccessCode = quiz.AccessCode,
+        };
     }
 
     /// <summary>
@@ -79,16 +83,17 @@ public sealed class AttemptService(
     {
         var student = await StudentContext.LoadAsync(db, actor, ct);
 
-        var existing = await db.Attempts.AsNoTracking().Where(a => a.QuizId == quizId && a.StudentId == student.Id).Select(a => a.Id).SingleOrDefaultAsync(ct);
-        if (existing != 0) return (AllowAttemptSpeech(actor, await ViewAsync(student, existing, ct)), false);
-
         var quiz = await FindQuizAsync(student, quizId, ct);
-        if (quiz is null || quiz.LessonStatus != ContentStatus.PUBLISHED) throw NotFoundQuiz();
+        if (quiz is null) throw NotFoundQuiz();
+        var existing = await db.Attempts.AsNoTracking().Where(a => a.QuizSessionId == quiz.SessionId && a.StudentId == student.Id).Select(a => a.Id).SingleOrDefaultAsync(ct);
+        if (existing != 0) return (AllowAttemptSpeech(actor, await ViewAsync(student, existing, ct)), false);
+        if (quiz.LessonStatus != ContentStatus.PUBLISHED) throw NotFoundQuiz();
 
         var now = Now;
-        switch (QuizRules.OpenStateOf(quiz.Status, quiz.OpenAt, quiz.CloseAt, now))
+        switch (QuizRules.SessionStateOf(quiz.Status, quiz.SessionStatus, quiz.OpenAt, quiz.CloseAt, student.Level, now))
         {
-            case QuizOpenState.NOT_OPEN: throw new AppException(422, Messages.QuizNotOpen(quiz.OpenAt));
+            case QuizOpenState.NOT_OPEN:
+                throw new AppException(422, Messages.QuizNotOpen(QuizRules.NeedsSchedule(student.Level, quiz.OpenAt, quiz.CloseAt) ? null : quiz.OpenAt));
             case QuizOpenState.ENDED: throw new AppException(422, Messages.QuizEnded);
             case QuizOpenState.NONE: throw NotFoundQuiz();
         }
@@ -98,6 +103,7 @@ public sealed class AttemptService(
         var attempt = new Attempt
         {
             QuizId = quizId,
+            QuizSessionId = quiz.SessionId,
             StudentId = student.Id,
             StartedAt = now,
             Status = AttemptStatus.IN_PROGRESS,
@@ -113,7 +119,7 @@ public sealed class AttemptService(
         {
             // Hai yêu cầu bắt đầu gửi đồng thời: ràng buộc không trùng chỉ cho một lượt, yêu cầu còn lại vào tiếp lượt đó.
             db.Attempts.Remove(attempt);
-            var winner = await db.Attempts.AsNoTracking().Where(a => a.QuizId == quizId && a.StudentId == student.Id).Select(a => a.Id).SingleOrDefaultAsync(ct);
+            var winner = await db.Attempts.AsNoTracking().Where(a => a.QuizSessionId == quiz.SessionId && a.StudentId == student.Id).Select(a => a.Id).SingleOrDefaultAsync(ct);
             if (winner == 0) throw;
             return (AllowAttemptSpeech(actor, await ViewAsync(student, winner, ct)), false);
         }
@@ -168,9 +174,9 @@ public sealed class AttemptService(
         await EnsureOwnedAsync(student, attemptId, ct);
         await db.LockAttemptAsync(attemptId, ct);
 
-        var attempt = await db.Attempts.Include(a => a.Quiz).SingleAsync(a => a.Id == attemptId, ct);
+        var attempt = await db.Attempts.Include(a => a.Quiz).Include(a => a.QuizSession).SingleAsync(a => a.Id == attemptId, ct);
         var now = Now;
-        var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz!, student.Level);
+        var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz!, attempt.QuizSession!, student.Level);
         if (attempt.Status != AttemptStatus.IN_PROGRESS) throw new AppException(409, Messages.AttemptFinished(attempt.Status == AttemptStatus.EXPIRED));
         if (AttemptRules.IsOverdue(deadline, now))
         {
@@ -224,9 +230,9 @@ public sealed class AttemptService(
         await EnsureOwnedAsync(student, attemptId, ct);
         await db.LockAttemptAsync(attemptId, ct);
 
-        var attempt = await db.Attempts.Include(a => a.Quiz).SingleAsync(a => a.Id == attemptId, ct);
+        var attempt = await db.Attempts.Include(a => a.Quiz).Include(a => a.QuizSession).SingleAsync(a => a.Id == attemptId, ct);
         var now = Now;
-        var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz!, student.Level);
+        var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz!, attempt.QuizSession!, student.Level);
         if (attempt.Status != AttemptStatus.IN_PROGRESS) throw new AppException(409, Messages.AttemptFinished(attempt.Status == AttemptStatus.EXPIRED));
         if (AttemptRules.IsOverdue(deadline, now))
         {
@@ -294,11 +300,11 @@ public sealed class AttemptService(
         await EnsureOwnedAsync(student, attemptId, ct);
         await db.LockAttemptAsync(attemptId, ct);
 
-        var attempt = await db.Attempts.Include(a => a.Quiz).SingleAsync(a => a.Id == attemptId, ct);
+        var attempt = await db.Attempts.Include(a => a.Quiz).Include(a => a.QuizSession).SingleAsync(a => a.Id == attemptId, ct);
         if (attempt.Status == AttemptStatus.IN_PROGRESS)
         {
             var now = Now;
-            var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz!, student.Level);
+            var deadline = AttemptFinisher.DeadlineOf(attempt, attempt.Quiz!, attempt.QuizSession!, student.Level);
             var status = AttemptRules.IsOverdue(deadline, now) ? AttemptStatus.EXPIRED : AttemptStatus.SUBMITTED;
             await FinishAsync(attempt, student.Level, status, AttemptFinisher.SubmitTime(now, deadline), ct);
         }
@@ -310,15 +316,20 @@ public sealed class AttemptService(
 
     private sealed record QuizInfo(
         long Id, string? Name, string? Description, long LessonId, string? LessonTitle, ContentStatus? LessonStatus, QuizStatus? Status,
-        DateTime? OpenAt, DateTime? CloseAt, int? TimeLimitMinutes, decimal? TotalPoint, int QuestionCount);
+        long SessionId, QuizSessionStatus SessionStatus, DateTime? OpenAt, DateTime? CloseAt, string? AccessCode, int? TimeLimitMinutes, decimal? TotalPoint,
+        int QuestionCount);
 
-    /// <summary>Quiz đã phát hành (hoặc đã đóng) của một bài học chưa xóa của lớp em.</summary>
+    /// <summary>
+    /// Quiz đã phát hành (hoặc đã đóng) của một bài học chưa xóa, qua đợt kiểm tra của lớp hiện tại của em (giờ mở, giờ đóng của lớp).
+    /// Lớp em không có đợt của bài (bài học không giao cho lớp em) thì như không tồn tại.
+    /// </summary>
     private async Task<QuizInfo?> FindQuizAsync(StudentContext student, long quizId, CancellationToken ct) =>
-        await db.Quizzes.AsNoTracking()
-            .Where(q => q.Id == quizId && q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED)
-                        && q.Lesson!.DeletedAt == null && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)))
-            .Select(q => new QuizInfo(q.Id, q.Name, q.Description, q.LessonId, q.Lesson!.Title, q.Lesson.Status, q.Status, q.OpenAt, q.CloseAt,
-                q.TimeLimitMinutes, q.TotalPoint, q.Questions.Count))
+        await db.QuizSessions.AsNoTracking()
+            .Where(s => s.QuizId == quizId && s.AssignedLesson!.ClassId == student.ClassId
+                        && s.Quiz!.DeletedAt == null && (s.Quiz.Status == QuizStatus.PUBLISHED || s.Quiz.Status == QuizStatus.CLOSED)
+                        && s.Quiz.Lesson!.DeletedAt == null)
+            .Select(s => new QuizInfo(s.QuizId, s.Quiz!.Name, s.Quiz.Description, s.Quiz.LessonId, s.Quiz.Lesson!.Title, s.Quiz.Lesson.Status, s.Quiz.Status,
+                s.Id, s.Status, s.OpenAt, s.CloseAt, s.AccessCode, s.Quiz.TimeLimitMinutes, s.Quiz.TotalPoint, s.Quiz.Questions.Count))
             .SingleOrDefaultAsync(ct);
 
     private async Task EnsureOwnedAsync(StudentContext student, long attemptId, CancellationToken ct)
@@ -344,7 +355,7 @@ public sealed class AttemptService(
             throw new AppException(409, Messages.AttemptFinished(autoSubmitted: true));
         if (owned != AttemptStatus.IN_PROGRESS) throw new AppException(409, Messages.AttemptFinished(owned == AttemptStatus.EXPIRED));
 
-        var attempt = await db.Attempts.AsNoTracking().Include(a => a.Quiz).ThenInclude(q => q!.Lesson)
+        var attempt = await db.Attempts.AsNoTracking().Include(a => a.Quiz).ThenInclude(q => q!.Lesson).Include(a => a.QuizSession)
             .SingleAsync(a => a.Id == attemptId, ct);
         var quiz = attempt.Quiz!;
         var items = await AttemptFinisher.LoadQuizQuestionsAsync(db, quiz.Id, ct);
@@ -352,7 +363,7 @@ public sealed class AttemptService(
 
         var level = student.Level;
         var now = Now;
-        var deadline = AttemptFinisher.DeadlineOf(attempt, quiz, level);
+        var deadline = AttemptFinisher.DeadlineOf(attempt, quiz, attempt.QuizSession!, level);
         var limit = AttemptRules.EffectiveTimeLimit(level, quiz.TimeLimitMinutes);
 
         var ordered = QuestionLayout.OrderQuestions(items, quiz.ShuffleQuestions, attempt.Id);

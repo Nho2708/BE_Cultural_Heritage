@@ -81,6 +81,7 @@ public static class DependencyInjection
         services.AddScoped<HeritagePreviewService>();
         services.AddSingleton<IStudentCredentialGenerator, RandomStudentCredentialGenerator>();
         services.AddScoped<ClassService>();
+        services.AddScoped<SchoolClassAdminService>();
         services.AddScoped<SchoolYearService>();
         services.AddScoped<SchoolSummaryService>();
         services.AddScoped<SchoolOverviewService>();
@@ -88,6 +89,7 @@ public static class DependencyInjection
         services.AddScoped<StudentAccountFactory>();
         services.AddScoped<LoginSheetBuilder>();
         services.AddScoped<StudentService>();
+        services.AddScoped<EnrollmentService>();
         services.AddScoped<StudentImportService>();
         services.AddScoped<StudentAuthService>();
         services.AddSingleton<ILessonCodeGenerator, RandomLessonCodeGenerator>();
@@ -111,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<StudentNotificationService>();
         services.AddScoped<QuizDetailBuilder>();
         services.AddScoped<QuizService>();
+        services.AddScoped<QuizSessionService>();
         services.AddScoped<QuizAutoCloser>();
         services.AddScoped<AttemptLifecycle>();
         services.AddScoped<AttemptResultService>();

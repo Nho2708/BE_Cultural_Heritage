@@ -255,6 +255,10 @@ step 56-khoa-bo-cau        422 DELETE "/api/v1/teacher/quizzes/$QUIZ_C2/question
 step 57-khoa-xoa-quiz      422 DELETE "/api/v1/teacher/quizzes/$QUIZ_C2" "" "$LINH"
 step 59-doc-bai-da-phat-hanh 200 GET "/api/v1/teacher/quizzes/$QUIZ_C2" "" "$LINH"
 OPEN2=$(val 59-doc-bai-da-phat-hanh.json openAt)
+# Mỗi lớp được giao bài có một đợt kiểm tra riêng: mã bài kiểm tra, giờ mở và giờ đóng của lớp.
+step 59a-dot-kiem-tra-cua-lop 200 GET "/api/v1/teacher/quizzes/$QUIZ_C2/sessions" "" "$LINH"
+check 59a-mot-dot-co-ma "len(d['items'])==1 and d['items'][0]['classId']==$C2 and d['items'][0]['accessCode'].startswith('KT') and d['items'][0]['status']=='ACTIVE' and d['items'][0]['openState']=='OPEN'" 59a-dot-kiem-tra-cua-lop.json
+step 59b-gv-khac-xem-dot     404 GET "/api/v1/teacher/quizzes/$QUIZ_C2/sessions" "" "$HAI"
 json settings2-locked.json "{\"name\":\"Kiểm tra 15 phút về Hoàng thành\",\"difficultyLevel\":\"MEDIUM\",\"timeLimitMinutes\":30,\"openAt\":\"$OPEN2\",\"closeAt\":\"$(at 180)\",\"showAnswersAfterSubmit\":true}"
 step 58-khoa-doi-gio-lam   422 PUT "/api/v1/teacher/quizzes/$QUIZ_C2" settings2-locked.json "$LINH"
 json settings2-edit.json "{\"name\":\"Kiểm tra 15 phút (đã sửa tên)\",\"description\":\"Mô tả mới.\",\"difficultyLevel\":\"MEDIUM\",\"timeLimitMinutes\":15,\"openAt\":\"$OPEN2\",\"closeAt\":\"$(at 240)\",\"showAnswersAfterSubmit\":true}"
@@ -273,7 +277,7 @@ json hs-pw.json "{\"newPassword\":\"$NEWPW\",\"confirmNewPassword\":\"$NEWPW\"}"
 step 65-hs-doi-mk          200 PUT /api/v1/student/me/password hs-pw.json "$HS1"
 HS=$(val 65-hs-doi-mk.json accessToken)
 step 66-hs-mo-bai-bang-ma  200 GET "/api/v1/student/lessons/${CODES[1]}" "" "$HS"
-check 66-thay-quiz-dang-mo "len(d['quizzes'])==1 and d['quizzes'][0]['state']=='OPEN' and d['quizzes'][0]['questionCount']==4 and d['quizzes'][0]['timeLimitMinutes']==15" 66-hs-mo-bai-bang-ma.json
+check 66-thay-quiz-dang-mo "len(d['quizzes'])==1 and d['quizzes'][0]['state']=='OPEN' and d['quizzes'][0]['questionCount']==4 and d['quizzes'][0]['timeLimitMinutes']==15 and d['quizzes'][0]['quizSessionId']==$(val 59a-dot-kiem-tra-cua-lop.json items.0.id)" 66-hs-mo-bai-bang-ma.json
 step 67-hs-khong-vao-gv    403 GET /api/v1/teacher/quizzes "" "$HS"
 
 # ---- Đóng, nhân bản ----

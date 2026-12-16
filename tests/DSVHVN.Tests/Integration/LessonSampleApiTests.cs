@@ -634,12 +634,13 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         var withQuizzes = await DiscoveryTestKit.Expect(
             Http.PostAsync<DuplicateLessonResultDto>($"{Lib}/{s.LessonId}/use", new { gradeSubjectId = sameLevel.Grade, includeQuizzes = true }, teacher.Token), HttpStatusCode.Created);
         Assert.Equal((1, 1), (withQuizzes.CopiedQuizzes, withQuizzes.SkippedQuestions));
-        var copied = await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(x => x.Questions).SingleAsync(x => x.LessonId == withQuizzes.Lesson.Id));
-        Assert.Equal((QuizStatus.DRAFT, teacher.School.Teacher.Id, null, null), (copied.Status, copied.CreatedBy, copied.OpenAt, copied.CloseAt));
+        var copied = await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(x => x.Questions).Include(x => x.Sessions)
+            .SingleAsync(x => x.LessonId == withQuizzes.Lesson.Id));
+        Assert.Equal((QuizStatus.DRAFT, teacher.School.Teacher.Id), (copied.Status, copied.CreatedBy));
+        Assert.All(copied.Sessions, x => Assert.Equal((null, null, null), (x.OpenAt, x.CloseAt, x.AccessCode)));
         Assert.Equal(3 + 1, copied.Questions.Count);   // 3 câu của người soạn + câu của giáo viên khác, không có câu đã ẩn
         Assert.Contains(foreign.Id, copied.Questions.Select(x => x.QuestionId));
         Assert.DoesNotContain(hidden.Id, copied.Questions.Select(x => x.QuestionId));
-        Assert.Null(copied.AccessCode);
 
         // Lớp cấp 1: bỏ thêm câu không dùng được ở cấp 1.
         var level1 = await L.Classroom.CreateClassAsync(teacher.Token, "Lớp cấp một", 3);

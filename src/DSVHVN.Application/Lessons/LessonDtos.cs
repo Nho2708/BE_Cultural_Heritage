@@ -310,7 +310,14 @@ public sealed record StudentQuizDto(
     int? TimeLimitMinutes,
     int QuestionCount,
     StudentQuizState State,
-    string StateLabel);
+    string StateLabel)
+{
+    /// <summary>Đợt kiểm tra của lớp em; giờ mở, giờ đóng ở trên là của đợt này. Null khi xem trước (giáo viên) mà bài chưa giao đúng một lớp.</summary>
+    public long? QuizSessionId { get; init; }
+
+    /// <summary>Mã bài kiểm tra của lớp em.</summary>
+    public string? AccessCode { get; init; }
+}
 
 public sealed record StudentLayoutDto(string Layout, bool SequentialFlow, IReadOnlyList<FlowStep> Steps);
 

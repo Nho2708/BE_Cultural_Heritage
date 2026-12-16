@@ -1,3 +1,4 @@
+using DSVHVN.Application.Classes;
 using DSVHVN.Application.Common;
 using DSVHVN.Domain.Classes;
 using DSVHVN.Domain.Enums;
@@ -58,7 +59,7 @@ public sealed class StudentLessonService(
         var resolved = await ResolveByCodeAsync(actor, rawCode, includeSections: true, ct, allowQuizCode: true);
         await RememberVisitAsync(resolved.StudentId, resolved.Lesson.Id, ct);
         var view = await BuildAsync(resolved.Lesson, resolved.Grade, resolved.ClassName, resolved.TeacherName, resolved.StudentId, ct, resolved.FocusQuizId,
-            accessCode: resolved.Assignment.AccessCode);
+            accessCode: resolved.Assignment.AccessCode, assignedLessonId: resolved.Assignment.AssignedLessonId);
         return view with { AssignedLessonId = resolved.Assignment.AssignedLessonId, DueAt = resolved.Assignment.DueAt };
     }
 
@@ -89,7 +90,8 @@ public sealed class StudentLessonService(
 
     /// <summary>
     /// Kiểm mã bài học của em: phải là học sinh, chưa bị chặn nhập mã; mã đúng khi là mã bài học của lớp em, bài chưa xóa và Đã xuất bản. Sai thì cùng một thông báo 404
-    /// và tính vào giới hạn nhập sai. <paramref name="allowQuizCode"/> nhận thêm mã bài kiểm tra đã phát hành hoặc đã đóng của bài đã giao cho lớp em.
+    /// và tính vào giới hạn nhập sai. <paramref name="allowQuizCode"/> nhận thêm mã bài kiểm tra của đợt kiểm tra của lớp em (bài kiểm tra đã phát hành hoặc đã đóng);
+    /// mã bài kiểm tra của lớp khác là mã sai.
     /// Mã đúng mà bài chưa mở hoặc đang khóa thì 422 (xem <see cref="StudentLessonAccess.EnsureCanOpenAsync"/>).
     /// </summary>
     internal async Task<ResolvedLesson> ResolveByCodeAsync(Actor actor, string? rawCode, bool includeSections, CancellationToken ct, bool allowQuizCode = false)
@@ -102,9 +104,8 @@ public sealed class StudentLessonService(
         if (throttle.GetBlock(actor.UserId, actor.IpAddress) is { } blocked)
             throw new AppException(429, Messages.LessonCodeBlocked(blocked));
 
-        var student = await db.Students.AsNoTracking()
-            .Where(s => s.UserId == actor.UserId && s.DeletedAt == null && s.IsActive && s.Class!.DeletedAt == null)
-            .Select(s => new { s.Id, s.ClassId, s.Class!.Grade, ClassName = s.Class.Name, TeacherName = s.Class.Teacher!.FullName })
+        var student = await db.CurrentEnrollmentOf(actor.UserId)
+            .Select(e => new { Id = e.StudentId, e.ClassId, e.Class!.Grade, ClassName = e.Class.Name, TeacherName = e.Class.Teacher!.FullName })
             .SingleOrDefaultAsync(ct)
             ?? throw AppException.Unauthorized(Messages.Forbidden);
 
@@ -120,14 +121,16 @@ public sealed class StudentLessonService(
         }
         else if (allowQuizCode && QuizCodes.IsWellFormed(code))
         {
-            var quiz = await db.Quizzes.AsNoTracking()
-                .Where(q => q.AccessCode == code && q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED))
-                .Select(q => new { q.Id, q.LessonId })
+            // Mã bài kiểm tra là mã của đợt kiểm tra của MỘT lớp: chỉ nhận đợt của lớp em, bài học vẫn đang giao cho lớp em.
+            var quiz = await db.QuizSessions.AsNoTracking()
+                .Where(x => x.AccessCode == code && x.AssignedLesson!.ClassId == student.ClassId
+                            && x.Quiz!.DeletedAt == null && (x.Quiz.Status == QuizStatus.PUBLISHED || x.Quiz.Status == QuizStatus.CLOSED))
+                .Select(x => new { x.QuizId, x.Quiz!.LessonId })
                 .SingleOrDefaultAsync(ct);
             if (quiz is not null && await assigned.AnyAsync(a => a.PlannedLesson!.LessonId == quiz.LessonId, ct))
             {
                 lessonId = quiz.LessonId;
-                focusQuizId = quiz.Id;
+                focusQuizId = quiz.QuizId;
             }
         }
 
@@ -163,9 +166,10 @@ public sealed class StudentLessonService(
         var teacherName = await db.Users.AsNoTracking().Where(u => u.Id == actor.UserId).Select(u => u.FullName).SingleOrDefaultAsync(ct);
         // Bài đã giao đúng một lớp thì xem như học sinh lớp đó (tên lớp, mã của lớp); giao nhiều lớp hoặc chưa giao thì chỉ theo khối của bài.
         var single = await db.AssignedLessons.AsNoTracking().Where(a => a.PlannedLesson!.LessonId == lesson.Id && a.Class!.DeletedAt == null)
-            .Select(a => new { a.Class!.Name, a.AccessCode }).Take(2).ToListAsync(ct);
+            .Select(a => new { a.Id, a.Class!.Name, a.AccessCode }).Take(2).ToListAsync(ct);
         var only = single.Count == 1 ? single[0] : null;
-        var view = await BuildAsync(lesson, lesson.GradeSubject!.GradeId, only?.Name, teacherName, studentId: null, ct, accessCode: only?.AccessCode);
+        var view = await BuildAsync(lesson, lesson.GradeSubject!.GradeId, only?.Name, teacherName, studentId: null, ct, accessCode: only?.AccessCode,
+            assignedLessonId: only?.Id);
         return new LessonPreviewDto(view, lesson.Status, QuizzesViewOnly: true);
     }
 
@@ -175,7 +179,7 @@ public sealed class StudentLessonService(
     /// </summary>
     internal async Task<StudentLessonDto> BuildAsync(
         Lesson lesson, byte grade, string? className, string? teacherName, long? studentId, CancellationToken ct, long? focusQuizId = null,
-        bool includeQuizzes = true, string? accessCode = null)
+        bool includeQuizzes = true, string? accessCode = null, long? assignedLessonId = null)
     {
         var level = SchoolClass.SchoolLevelOf(grade);
         var frame = LessonFrames.For(level);
@@ -201,39 +205,60 @@ public sealed class StudentLessonService(
             lesson.Id, accessCode ?? string.Empty, lesson.Title, className, teacherName, level, SchoolLevels.NameOf(level),
             new StudentLayoutDto(frame.Layout, frame.SequentialFlow, frame.Flow),
             lesson.Summary, LessonJson.ParseKeyPoints(lesson.KeyPoints), sections, heritages,
-            includeQuizzes ? await LoadQuizzesAsync(lesson.Id, studentId, ct) : [], focusQuizId);
+            includeQuizzes ? await LoadQuizzesAsync(lesson.Id, level, assignedLessonId, studentId, ct) : [], focusQuizId);
     }
 
-    /// <summary>Bài kiểm tra đã phát hành hoặc đã đóng của bài; DRAFT không hiện. Trạng thái tính riêng cho em từ lượt làm bài của em.</summary>
-    private async Task<List<StudentQuizDto>> LoadQuizzesAsync(long lessonId, long? studentId, CancellationToken ct)
+    /// <summary>
+    /// Bài kiểm tra đã phát hành hoặc đã đóng của bài; DRAFT không hiện. Giờ mở, giờ đóng, mã là của đợt kiểm tra của lớp (<paramref name="assignedLessonId"/>,
+    /// bài đã giao cho lớp em); không có đợt (xem trước khi bài chưa giao đúng một lớp) thì không có giờ. Trạng thái tính riêng cho em từ lượt làm bài của em trong đợt.
+    /// </summary>
+    private async Task<List<StudentQuizDto>> LoadQuizzesAsync(long lessonId, int level, long? assignedLessonId, long? studentId, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var quizzes = await db.Quizzes.AsNoTracking()
             .Where(q => q.LessonId == lessonId && q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED))
-            .OrderBy(q => q.OpenAt ?? q.PublishedAt).ThenBy(q => q.Id)
             .Select(q => new
             {
-                q.Id, q.Name, q.Description, q.OpenAt, q.CloseAt, q.TimeLimitMinutes, q.Status,
+                q.Id, q.Name, q.Description, q.TimeLimitMinutes, q.Status, q.PublishedAt,
                 Questions = q.Questions.Count,
-                Attempt = studentId == null ? null : db.Attempts.Where(a => a.QuizId == q.Id && a.StudentId == studentId).Select(a => (AttemptStatus?)a.Status).FirstOrDefault(),
+                Session = assignedLessonId == null ? null : q.Sessions.Where(x => x.AssignedLessonId == assignedLessonId).FirstOrDefault(),
             })
             .ToListAsync(ct);
+        var sessionIds = quizzes.Where(q => q.Session is not null).Select(q => q.Session!.Id).ToList();
+        var attempts = studentId is null
+            ? new Dictionary<long, AttemptStatus?>()
+            : await db.Attempts.AsNoTracking().Where(a => a.StudentId == studentId && sessionIds.Contains(a.QuizSessionId))
+                .ToDictionaryAsync(a => a.QuizSessionId, a => a.Status, ct);
 
-        return quizzes.Select(q =>
-        {
-            var state = StateOf(q.Status, q.OpenAt, q.CloseAt, q.Attempt, now);
-            return new StudentQuizDto(q.Id, q.Name, q.Description, q.OpenAt, q.CloseAt, q.TimeLimitMinutes, q.Questions, state, LabelOf(state));
-        }).ToList();
+        return quizzes
+            .OrderBy(q => q.Session?.OpenAt ?? q.PublishedAt).ThenBy(q => q.Id)
+            .Select(q =>
+            {
+                var session = q.Session;
+                var attempt = session is null ? null : attempts.GetValueOrDefault(session.Id);
+                var state = StateOf(q.Status, session?.Status ?? QuizSessionStatus.ACTIVE, session?.OpenAt, session?.CloseAt, session is null ? 1 : level, attempt, now);
+                return new StudentQuizDto(q.Id, q.Name, q.Description, session?.OpenAt, session?.CloseAt, q.TimeLimitMinutes, q.Questions, state, LabelOf(state))
+                {
+                    QuizSessionId = session?.Id, AccessCode = session?.AccessCode,
+                };
+            }).ToList();
     }
 
-    /// <summary>Em đang làm hoặc đã làm thì theo lượt của em; chưa làm thì chưa mở, đang mở hoặc đã đóng theo giờ và trạng thái của bài kiểm tra.</summary>
-    public static StudentQuizState StateOf(QuizStatus? status, DateTime? openAt, DateTime? closeAt, AttemptStatus? attempt, DateTime now)
+    /// <summary>
+    /// Em đang làm hoặc đã làm thì theo lượt của em; chưa làm thì chưa mở, đang mở hoặc đã đóng theo đợt kiểm tra của lớp em
+    /// (xem <see cref="QuizRules.SessionStateOf"/>: đợt cấp 2, 3 chưa đặt giờ là chưa mở).
+    /// </summary>
+    public static StudentQuizState StateOf(QuizStatus? status, QuizSessionStatus sessionStatus, DateTime? openAt, DateTime? closeAt, int level,
+        AttemptStatus? attempt, DateTime now)
     {
         if (attempt == AttemptStatus.IN_PROGRESS) return StudentQuizState.IN_PROGRESS;
         if (attempt is AttemptStatus.SUBMITTED or AttemptStatus.EXPIRED) return StudentQuizState.SUBMITTED;
-        if (status == QuizStatus.CLOSED || (closeAt is { } close && now >= close)) return StudentQuizState.CLOSED;
-        if (openAt is { } open && now < open) return StudentQuizState.NOT_OPEN;
-        return StudentQuizState.OPEN;
+        return QuizRules.SessionStateOf(status, sessionStatus, openAt, closeAt, level, now) switch
+        {
+            QuizOpenState.ENDED => StudentQuizState.CLOSED,
+            QuizOpenState.NOT_OPEN => StudentQuizState.NOT_OPEN,
+            _ => StudentQuizState.OPEN,
+        };
     }
 
     public static string LabelOf(StudentQuizState state) => state switch

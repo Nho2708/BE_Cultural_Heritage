@@ -24,15 +24,22 @@ public sealed class ClassStatisticsService(IAppDbContext db, TimeProvider clock)
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    /// <summary>Quiz đã phát hành (đang mở hoặc đã đóng) và đã tới giờ mở, thuộc các bài học đã xuất bản của lớp: tập để tính tiến độ.</summary>
+    /// <summary>
+    /// Quiz đã phát hành (đang mở hoặc đã đóng) của các bài học đã xuất bản của lớp mà đợt kiểm tra của lớp đã tới giờ mở (cấp 1 không đặt giờ thì tính ngay):
+    /// tập để tính tiến độ.
+    /// Giờ mở, giờ đóng là của đợt của lớp.
+    /// </summary>
     private async Task<List<QuizRow>> PublishedQuizzesAsync(long classId, CancellationToken ct)
     {
         var now = Now;
-        return await db.Quizzes.AsNoTracking()
-            .Where(q => q.DeletedAt == null && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED) && (q.OpenAt == null || q.OpenAt <= now)
-                        && q.Lesson!.DeletedAt == null && q.Lesson.Status == ContentStatus.PUBLISHED && q.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)))
-            .OrderBy(q => q.LessonId).ThenBy(q => q.OpenAt).ThenBy(q => q.Id)
-            .Select(q => new QuizRow(q.Id, q.Name, q.LessonId, q.Lesson!.Title, q.Status, q.OpenAt, q.CloseAt))
+        return await db.QuizSessions.AsNoTracking()
+            // Cấp 1 không cần đặt giờ; cấp 2, 3 đợt chưa đặt giờ thì chưa tính.
+            .Where(x => x.AssignedLesson!.ClassId == classId && (x.OpenAt == null ? x.AssignedLesson.Class!.Grade <= 5 : x.OpenAt <= now)
+                        && x.Quiz!.DeletedAt == null && (x.Quiz.Status == QuizStatus.PUBLISHED || x.Quiz.Status == QuizStatus.CLOSED)
+                        && x.Quiz.Lesson!.DeletedAt == null && x.Quiz.Lesson.Status == ContentStatus.PUBLISHED)
+            .OrderBy(x => x.Quiz!.LessonId).ThenBy(x => x.OpenAt).ThenBy(x => x.QuizId)
+            .Select(x => new QuizRow(x.QuizId, x.Quiz!.Name, x.Quiz.LessonId, x.Quiz.Lesson!.Title,
+                x.Status == QuizSessionStatus.CLOSED ? QuizStatus.CLOSED : x.Quiz.Status, x.OpenAt, x.CloseAt))
             .ToListAsync(ct);
     }
 
@@ -155,14 +162,15 @@ public sealed class ClassStatisticsService(IAppDbContext db, TimeProvider clock)
         var schoolClass = await db.FindClassAsync(actor, classId, action, false, ct);
         var level = SchoolClass.SchoolLevelOf(schoolClass.Grade);
         var student = await db.Students.AsNoTracking()
-            .Where(s => s.Id == studentId && s.ClassId == classId && s.DeletedAt == null)
+            .Where(s => s.Id == studentId && s.DeletedAt == null
+                        && s.Enrollments.Any(e => e.ClassId == classId && e.Status != EnrollmentStatus.TRANSFERRED))
             .Select(s => new { s.Id, s.StudentCode, s.FullName, s.IsActive, LastLoginAt = s.User!.LastLoginAt })
             .SingleOrDefaultAsync(ct)
             ?? throw AppException.NotFound(Messages.NotFound(action, "học sinh của lớp này"));
 
         var attempts = await db.Attempts.AsNoTracking()
             .Where(a => a.StudentId == studentId && a.Status != AttemptStatus.IN_PROGRESS && a.Quiz!.DeletedAt == null
-                        && a.Quiz.Lesson!.DeletedAt == null && a.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)))
+                        && a.Quiz.Lesson!.DeletedAt == null && a.QuizSession!.AssignedLesson!.ClassId == classId)
             .OrderBy(a => a.SubmittedAt).ThenBy(a => a.Id)
             .Select(a => new
             {
@@ -193,7 +201,7 @@ public sealed class ClassStatisticsService(IAppDbContext db, TimeProvider clock)
         // Mức thành thạo theo di sản, tỉnh, loại di sản: qua mọi lượt đã nộp của em.
         var perHeritage = await db.AttemptAnswers.AsNoTracking()
             .Where(a => a.Attempt!.StudentId == studentId && a.Attempt.Status != AttemptStatus.IN_PROGRESS && a.Attempt.Quiz!.DeletedAt == null
-                        && a.Attempt.Quiz.Lesson!.DeletedAt == null && a.Attempt.Quiz.Lesson.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)))
+                        && a.Attempt.Quiz.Lesson!.DeletedAt == null && a.Attempt.QuizSession!.AssignedLesson!.ClassId == classId)
             .GroupBy(a => a.Question!.HeritageId)
             .Select(g => new { HeritageId = g.Key, Answered = g.Count(), Correct = g.Count(x => x.IsCorrect) })
             .ToListAsync(ct);

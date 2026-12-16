@@ -95,7 +95,7 @@ public sealed class StatsTestKit(ApiFactory factory)
         var published = (await Quizzes.PublishAsync(s.Token, quiz.Id)).Quiz;
         await Quizzes.SetQuizTimesAsync(published.Id, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(3));
         var token = await StudentTokenAsync(s, studentName);
-        var code = await Factory.WithDbAsync(db => db.Students.Where(x => x.ClassId == s.ClassId && x.FullName == studentName)
+        var code = await Factory.WithDbAsync(db => db.Students.InClass(s.ClassId).Where(x => x.FullName == studentName)
             .OrderByDescending(x => x.Id).Select(x => x.StudentCode!).FirstAsync());
         return new AttemptTestKit.Quiz(s, published, questions, token, code);
     }
@@ -104,7 +104,7 @@ public sealed class StatsTestKit(ApiFactory factory)
         Quizzes.Questions.Lesson.StudentTokenAsync(s.Token, s.ClassId, name);
 
     public Task<long> StudentIdAsync(long classId, string name) =>
-        Factory.WithDbAsync(db => db.Students.Where(x => x.ClassId == classId && x.FullName == name).OrderByDescending(x => x.Id).Select(x => x.Id).FirstAsync());
+        Factory.WithDbAsync(db => db.Students.InClass(classId).Where(x => x.FullName == name).OrderByDescending(x => x.Id).Select(x => x.Id).FirstAsync());
 
     // ---- Làm bài ----
 
@@ -125,9 +125,10 @@ public sealed class StatsTestKit(ApiFactory factory)
             var items = await db.QuizQuestions.Where(x => x.QuizId == quizId).OrderBy(x => x.SortOrder).ThenBy(x => x.QuestionId).ToListAsync();
             var total = await db.Quizzes.Where(q => q.Id == quizId).Select(q => q.TotalPoint).SingleAsync() ?? items.Sum(x => x.Point ?? 0m);
             var submitted = submittedAt ?? DateTime.UtcNow.AddMinutes(-5);
+            var sessionId = await TestQuizSessions.ForStudentAsync(db, quizId, studentId);
             var attempt = new Attempt
             {
-                QuizId = quizId, StudentId = studentId, StartedAt = submitted.AddMinutes(-10), SubmittedAt = submitted, DurationSeconds = 600, Status = status,
+                QuizId = quizId, QuizSessionId = sessionId, StudentId = studentId, StartedAt = submitted.AddMinutes(-10), SubmittedAt = submitted, DurationSeconds = 600, Status = status,
                 TotalPoint = total, TotalQuestions = items.Count,
             };
             for (var i = 0; i < items.Count; i++)

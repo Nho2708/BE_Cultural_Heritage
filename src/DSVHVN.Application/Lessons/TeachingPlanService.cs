@@ -1,5 +1,6 @@
 using DSVHVN.Application.Classes;
 using DSVHVN.Application.Common;
+using DSVHVN.Application.Quizzes;
 using DSVHVN.Domain.Classes;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Lessons;
@@ -65,7 +66,6 @@ internal static class AssignmentReader
 {
     public static async Task<List<AssignedLessonDto>> LoadAsync(IAppDbContext db, Actor viewer, IQueryable<AssignedLesson> scope, CancellationToken ct)
     {
-        var taught = db.ClassesTaughtBy(viewer).Select(c => c.Id);
         var rows = await scope.AsNoTracking()
             .Where(a => a.Class!.DeletedAt == null)
             .OrderBy(a => a.Class!.Name).ThenBy(a => a.Id)
@@ -74,9 +74,13 @@ internal static class AssignmentReader
                 a.Id, a.PlannedLessonId, a.PlannedLesson!.TeachingPlanId, a.PlannedLesson.LessonId, a.ClassId, ClassName = a.Class!.Name, a.Class.Grade,
                 a.Class.SchoolYearId, SchoolYearName = a.Class.SchoolYear!.Name, a.AccessCode, a.OpenAt, a.DueAt, a.AssignedBy,
                 AssignedByName = a.Assigner!.FullName, a.AssignedAt, a.NotifiedAt,
-                Students = db.Students.Count(s => s.ClassId == a.ClassId && s.DeletedAt == null && s.IsActive),
-                Opened = db.LessonVisits.Count(v => v.LessonId == a.PlannedLesson.LessonId && v.Student!.ClassId == a.ClassId && v.Student.DeletedAt == null),
-                CanManage = taught.Contains(a.ClassId),
+                Students = db.Students.Count(s => s.DeletedAt == null && s.IsActive
+                                                  && s.Enrollments.Any(e => e.ClassId == a.ClassId && e.Status == EnrollmentStatus.ACTIVE)),
+                Opened = db.LessonVisits.Count(v => v.LessonId == a.PlannedLesson.LessonId && v.Student!.DeletedAt == null
+                                                    && v.Student.Enrollments.Any(e => e.ClassId == a.ClassId && e.Status != EnrollmentStatus.TRANSFERRED)),
+                // Giáo viên chủ nhiệm của lớp hoặc được phân công đúng môn của bài cho lớp.
+                CanManage = a.Class.TeacherId == viewer.UserId
+                            || a.Class.TeachingAssignments.Any(t => t.TeacherId == viewer.UserId && t.GradeSubjectId == a.PlannedLesson.Lesson!.GradeSubjectId),
             })
             .ToListAsync(ct);
         return rows.Select(r => new AssignedLessonDto(
@@ -92,7 +96,8 @@ internal static class AssignmentReader
 /// Giao bài cho lớp và kế hoạch dạy học (màn hình Giao cho lớp, Kế hoạch dạy học).
 /// <list type="bullet">
 /// <item>Giáo viên giao bài học ĐÃ XUẤT BẢN của mình cho một hoặc nhiều lớp: lớp phải cùng trường, cùng khối với môn của khối của bài, thuộc năm học đang mở và
-/// do giáo viên dạy (<see cref="ClassScope.ClassesTaughtBy"/>). Bài vào kế hoạch của (năm học của lớp, môn của khối của bài), thêm cuối nếu chưa có; kế hoạch chưa có thì
+/// giáo viên là chủ nhiệm của lớp hoặc được phân công dạy đúng môn của bài cho lớp (<see cref="ClassScope.ClassesTaughtFor"/>). Giao xong, mỗi bài kiểm tra
+/// của bài học có thêm một đợt kiểm tra cho lớp mới. Bài vào kế hoạch của (năm học của lớp, môn của khối của bài), thêm cuối nếu chưa có; kế hoạch chưa có thì
 /// tạo. Mỗi lớp một mã bài học riêng. Lớp đã được giao thì bỏ qua.</item>
 /// <item>Rút bài khỏi một lớp chỉ được khi chưa em nào của lớp mở bài, ghi bài đã học xong hay làm bài kiểm tra của bài (tiến độ của các em không bị mất);
 /// đã có thì 422, thầy cô lưu trữ bài học nếu không muốn lớp học tiếp. Mã của lớp đã rút không cấp lại.</item>
@@ -125,13 +130,14 @@ public sealed class TeachingPlanService(IAppDbContext db, RequestValidator valid
             .Where(c => ids.Contains(c.Id) && c.OrganizationId == orgId && c.DeletedAt == null).ToListAsync(ct);
         if (classes.Count != ids.Count)
             throw AppException.Validation("classIds", Messages.Invalid("Lớp được giao", "có lớp không tồn tại hoặc không thuộc trường của bạn"));
-        var taught = (await db.ClassesTaughtBy(actor).Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+        var taught = (await db.ClassesTaughtFor(actor, lesson.GradeSubjectId).Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
         foreach (var c in classes.OrderBy(c => c.Name))
         {
             if (c.Grade != grade)
                 throw AppException.Validation("classIds", Messages.LessonAssignClassInvalid(c.Name ?? string.Empty, $"thuộc khối {c.Grade}, khác khối {grade} của bài"));
             if (!taught.Contains(c.Id))
-                throw AppException.Validation("classIds", Messages.LessonAssignClassInvalid(c.Name ?? string.Empty, "không phải lớp bạn đang dạy"));
+                throw AppException.Validation("classIds", Messages.LessonAssignClassInvalid(c.Name ?? string.Empty,
+                    $"không phải lớp bạn chủ nhiệm hoặc được phân công dạy môn {lesson.GradeSubject.Subject?.Name}"));
             if (c.SchoolYear!.Status != SchoolYearStatus.ACTIVE)
                 throw AppException.Validation("classIds", Messages.LessonAssignClassInvalid(c.Name ?? string.Empty, $"thuộc năm học {c.SchoolYear.Name} đã đóng"));
         }
@@ -161,6 +167,8 @@ public sealed class TeachingPlanService(IAppDbContext db, RequestValidator valid
             }
         }
         await codes.IssueAndSaveAsync(created, ct);
+        // Mỗi bài kiểm tra của bài học có đợt cho lớp vừa được giao.
+        if (created.Count > 0 && await QuizSessionSync.EnsureForLessonAsync(db, lessonId, now, ct) > 0) await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
         var all = await AssignmentReader.LoadAsync(db, actor, db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == lessonId), ct);
@@ -220,26 +228,34 @@ public sealed class TeachingPlanService(IAppDbContext db, RequestValidator valid
         var row = await FindManagedAsync(actor, assignmentId, action, ct);
         var lessonId = await db.PlannedLessons.Where(p => p.Id == row.PlannedLessonId).Select(p => p.LessonId).SingleAsync(ct);
         var classId = row.ClassId;
-        var touched = await db.LessonVisits.AnyAsync(v => v.LessonId == lessonId && v.Student!.ClassId == classId, ct)
-                      || await db.LessonCompletions.AnyAsync(c => c.LessonId == lessonId && c.Student!.ClassId == classId, ct)
-                      || await db.Attempts.AnyAsync(a => a.Quiz!.LessonId == lessonId && a.Student!.ClassId == classId, ct);
+        var touched = await db.LessonVisits.AnyAsync(v => v.LessonId == lessonId && v.Student!.Enrollments.Any(e => e.ClassId == classId), ct)
+                      || await db.LessonCompletions.AnyAsync(c => c.LessonId == lessonId && c.Student!.Enrollments.Any(e => e.ClassId == classId), ct)
+                      || await db.Attempts.AnyAsync(a => a.QuizSession!.AssignedLessonId == assignmentId, ct);
         if (touched)
             throw AppException.BusinessRule(Messages.Blocked(action,
                 "Đã có học sinh của lớp mở bài hoặc làm bài kiểm tra của bài này; kết quả của các em được giữ nguyên. Nếu không muốn lớp học tiếp, hãy lưu trữ bài học."));
 
         var notifications = await db.StudentNotifications.Where(n => n.AssignedLessonId == assignmentId).ToListAsync(ct);
         db.StudentNotifications.RemoveRange(notifications);
+        // Đợt kiểm tra của lớp (chưa em nào làm) bỏ theo.
+        db.QuizSessions.RemoveRange(await db.QuizSessions.Where(x => x.AssignedLessonId == assignmentId).ToListAsync(ct));
         db.AssignedLessons.Remove(row);
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Bài đã giao cho lớp giáo viên đang dạy, thuộc bài học chưa xóa của trường mình; không thì 404.</summary>
+    /// <summary>
+    /// Bài đã giao cho lớp mà giáo viên chủ nhiệm hoặc được phân công dạy đúng môn của bài, thuộc bài học chưa xóa của trường mình; không thì 404.
+    /// </summary>
     internal async Task<AssignedLesson> FindManagedAsync(Actor actor, long assignmentId, string action, CancellationToken ct)
     {
         var orgId = actor.RequireOrganizationId();
-        var taught = db.ClassesTaughtBy(actor).Select(c => c.Id);
+        var taught = db.ClassesTaughtBy(actor);
         return await db.AssignedLessons
-                   .Where(a => a.Id == assignmentId && taught.Contains(a.ClassId)
+                   .Where(a => a.Id == assignmentId
+                               && taught.Any(c => c.Id == a.ClassId
+                                                  && (c.TeacherId == actor.UserId
+                                                      || c.TeachingAssignments.Any(t => t.TeacherId == actor.UserId
+                                                                                        && t.GradeSubjectId == a.PlannedLesson!.Lesson!.GradeSubjectId)))
                                && a.PlannedLesson!.Lesson!.OrganizationId == orgId && a.PlannedLesson.Lesson.DeletedAt == null)
                    .SingleOrDefaultAsync(ct)
                ?? throw AppException.NotFound(Messages.NotFound(action, "bài đã giao cho lớp của bạn"));
@@ -389,10 +405,11 @@ public sealed class TeachingPlanService(IAppDbContext db, RequestValidator valid
             : await AssignmentReader.LoadAsync(db, actor, db.AssignedLessons.Where(a => plannedIds.Contains(a.PlannedLessonId)), ct);
         var byPlanned = assignments.ToLookup(a => a.PlannedLessonId);
 
-        var myClasses = await db.ClassesTaughtBy(actor).AsNoTracking()
+        var myClasses = await db.ClassesTaughtFor(actor, gradeSubjectId).AsNoTracking()
             .Where(c => c.SchoolYearId == schoolYearId && c.Grade == gradeSubject.GradeId)
             .OrderBy(c => c.Name).ThenBy(c => c.Id)
-            .Select(c => new PlanClassDto(c.Id, c.Name, db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive)))
+            .Select(c => new PlanClassDto(c.Id, c.Name, db.Students.Count(s => s.DeletedAt == null && s.IsActive
+                                                                              && s.Enrollments.Any(e => e.ClassId == c.Id && e.Status == EnrollmentStatus.ACTIVE))))
             .ToListAsync(ct);
         var canEdit = myClasses.Count > 0 || lessons.Any(l => l.TeacherId == actor.UserId);
 

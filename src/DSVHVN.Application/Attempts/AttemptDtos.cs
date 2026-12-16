@@ -52,7 +52,14 @@ public sealed record StudentQuizIntroDto(
     string ActionLabel,
     long? AttemptId,
     AttemptStatus? AttemptStatus,
-    string? Notice);
+    string? Notice)
+{
+    /// <summary>Đợt kiểm tra của lớp em (giờ mở, giờ đóng ở trên là của đợt này).</summary>
+    public long? QuizSessionId { get; init; }
+
+    /// <summary>Mã bài kiểm tra của lớp em.</summary>
+    public string? AccessCode { get; init; }
+}
 
 /// <summary>
 /// Một câu trong lượt làm bài, đúng như em thấy: không có đáp án đúng; các cột của ghép cặp, các mục của sắp xếp, thẻ hình và kho từ đã xáo theo

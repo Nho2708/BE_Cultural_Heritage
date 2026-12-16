@@ -92,9 +92,8 @@ public sealed class QuizLifecycleApiTests(ApiFactory factory) : IClassFixture<Ap
         AssertFail(res, body, HttpStatusCode.UnprocessableEntity, "NOT_READY");
         Assert.Contains("giờ đóng phải sau thời điểm hiện tại", body.Message);
 
-        await _k.SetQuizTimesAsync(quiz.Id, DateTime.UtcNow.AddHours(3), DateTime.UtcNow.AddHours(2));
-        (res, body) = await Http.PostAsync<object>($"{Q}/{quiz.Id}/publish", null, s.Token);
-        Assert.Contains("giờ mở phải trước giờ đóng", body.Message);
+        // Giờ mở sau giờ đóng: chính CSDL đã chặn ở đợt kiểm tra của lớp.
+        await Assert.ThrowsAnyAsync<Exception>(() => _k.SetQuizTimesAsync(quiz.Id, DateTime.UtcNow.AddHours(3), DateTime.UtcNow.AddHours(2)));
 
         // Cấp 3 phải đặt thời gian làm.
         await _k.SetQuizTimesAsync(quiz.Id, QuizTestKit.OpenSoon, QuizTestKit.CloseLater);

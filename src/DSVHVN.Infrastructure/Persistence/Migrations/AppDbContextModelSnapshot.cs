@@ -362,6 +362,63 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Classes.Enrollment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ClassId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTime>("EnrolledAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("enrolled_at");
+
+                    b.Property<DateTime?>("LeftAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("left_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("status");
+
+                    b.Property<long>("StudentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("student_id");
+
+                    b.HasKey("Id")
+                        .HasName("PK_enrollments");
+
+                    b.HasIndex("StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_enrollments_student_active")
+                        .HasFilter("[status] = 'ACTIVE'");
+
+                    b.HasIndex("ClassId", "Status")
+                        .HasDatabaseName("IX_enrollments_class_status");
+
+                    b.HasIndex("StudentId", "ClassId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_enrollments_student_class");
+
+                    b.ToTable("enrollments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_enrollments_left_after_enrolled", "[left_at] IS NULL OR [left_at] >= [enrolled_at]");
+
+                            t.HasCheckConstraint("CK_enrollments_status", "[status] IN ('ACTIVE', 'TRANSFERRED', 'COMPLETED')");
+                        });
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Classes.SchoolClass", b =>
                 {
                     b.Property<long>("Id")
@@ -494,10 +551,6 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
-                    b.Property<long>("ClassId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("class_id");
-
                     b.Property<DateTime?>("CreatedAt")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)")
@@ -518,6 +571,10 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnName("is_active")
                         .HasDefaultValueSql("1");
 
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("organization_id");
+
                     b.Property<string>("StudentCode")
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
@@ -535,7 +592,7 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("PK_students");
 
-                    b.HasIndex("ClassId");
+                    b.HasIndex("OrganizationId");
 
                     b.HasIndex("StudentCode")
                         .IsUnique()
@@ -546,6 +603,47 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_students_user_id");
 
                     b.ToTable("students", (string)null);
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Classes.TeachingAssignment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<long>("ClassId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("class_id");
+
+                    b.Property<int>("GradeSubjectId")
+                        .HasColumnType("int")
+                        .HasColumnName("grade_subject_id");
+
+                    b.Property<long>("TeacherId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("teacher_id");
+
+                    b.HasKey("Id")
+                        .HasName("PK_teaching_assignments");
+
+                    b.HasIndex("GradeSubjectId");
+
+                    b.HasIndex("TeacherId")
+                        .HasDatabaseName("IX_teaching_assignments_teacher_id");
+
+                    b.HasIndex("ClassId", "GradeSubjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_teaching_assignments_class_grade_subject");
+
+                    b.ToTable("teaching_assignments", (string)null);
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Curriculum.CurriculumTopic", b =>
@@ -3068,6 +3166,10 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("quiz_id");
 
+                    b.Property<long>("QuizSessionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quiz_session_id");
+
                     b.Property<decimal?>("Score")
                         .HasPrecision(6, 2)
                         .HasColumnType("decimal(6,2)")
@@ -3108,8 +3210,11 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasIndex("StudentId");
 
                     b.HasIndex("QuizId", "StudentId")
+                        .HasDatabaseName("IX_attempts_quiz_student");
+
+                    b.HasIndex("QuizSessionId", "StudentId")
                         .IsUnique()
-                        .HasDatabaseName("UX_attempts_quiz_student");
+                        .HasDatabaseName("UX_attempts_quiz_session_student");
 
                     b.ToTable("attempts", null, t =>
                         {
@@ -3261,16 +3366,6 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
-                    b.Property<string>("AccessCode")
-                        .HasMaxLength(10)
-                        .HasColumnType("nvarchar(10)")
-                        .HasColumnName("access_code");
-
-                    b.Property<DateTime?>("CloseAt")
-                        .HasPrecision(3)
-                        .HasColumnType("datetime2(3)")
-                        .HasColumnName("close_at");
-
                     b.Property<DateTime?>("CreatedAt")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)")
@@ -3303,11 +3398,6 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("name");
-
-                    b.Property<DateTime?>("OpenAt")
-                        .HasPrecision(3)
-                        .HasColumnType("datetime2(3)")
-                        .HasColumnName("open_at");
 
                     b.Property<DateTime?>("PublishedAt")
                         .HasPrecision(3)
@@ -3347,11 +3437,6 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("PK_quizzes");
 
-                    b.HasIndex("AccessCode")
-                        .IsUnique()
-                        .HasDatabaseName("UX_quizzes_access_code")
-                        .HasFilter("[access_code] IS NOT NULL");
-
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("LessonId");
@@ -3389,6 +3474,73 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasIndex("QuestionId");
 
                     b.ToTable("quiz_questions", (string)null);
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Quizzes.QuizSession", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AccessCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("access_code");
+
+                    b.Property<long>("AssignedLessonId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("assigned_lesson_id");
+
+                    b.Property<DateTime?>("CloseAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("close_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("OpenAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("open_at");
+
+                    b.Property<long>("QuizId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quiz_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("PK_quiz_sessions");
+
+                    b.HasIndex("AccessCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_quiz_sessions_access_code")
+                        .HasFilter("[access_code] IS NOT NULL");
+
+                    b.HasIndex("AssignedLessonId")
+                        .HasDatabaseName("IX_quiz_sessions_assigned_lesson_id");
+
+                    b.HasIndex("QuizId", "AssignedLessonId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_quiz_sessions_quiz_assigned_lesson");
+
+                    b.ToTable("quiz_sessions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_quiz_sessions_close_after_open", "[open_at] IS NULL OR [close_at] IS NULL OR [close_at] > [open_at]");
+
+                            t.HasCheckConstraint("CK_quiz_sessions_status", "[status] IN ('ACTIVE', 'CLOSED')");
+                        });
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Speech.SpeechClip", b =>
@@ -3522,6 +3674,27 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Plan");
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Classes.Enrollment", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Classes.SchoolClass", "Class")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_enrollments_class_id");
+
+                    b.HasOne("DSVHVN.Domain.Classes.Student", "Student")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_enrollments_student_id");
+
+                    b.Navigation("Class");
+
+                    b.Navigation("Student");
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Classes.SchoolClass", b =>
                 {
                     b.HasOne("DSVHVN.Domain.Curriculum.Grade", null)
@@ -3573,12 +3746,12 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("DSVHVN.Domain.Classes.Student", b =>
                 {
-                    b.HasOne("DSVHVN.Domain.Classes.SchoolClass", "Class")
+                    b.HasOne("DSVHVN.Domain.Organizations.Organization", "Organization")
                         .WithMany()
-                        .HasForeignKey("ClassId")
+                        .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_students_class_id");
+                        .HasConstraintName("fk_students_organization_id");
 
                     b.HasOne("DSVHVN.Domain.Identity.User", "User")
                         .WithMany()
@@ -3587,9 +3760,39 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_students_user_id");
 
-                    b.Navigation("Class");
+                    b.Navigation("Organization");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Classes.TeachingAssignment", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Classes.SchoolClass", "Class")
+                        .WithMany("TeachingAssignments")
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_assignments_class_id");
+
+                    b.HasOne("DSVHVN.Domain.Curriculum.GradeSubject", "GradeSubject")
+                        .WithMany()
+                        .HasForeignKey("GradeSubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_assignments_grade_subject_id");
+
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Teacher")
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_teaching_assignments_teacher_id");
+
+                    b.Navigation("Class");
+
+                    b.Navigation("GradeSubject");
+
+                    b.Navigation("Teacher");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Curriculum.CurriculumTopic", b =>
@@ -4251,6 +4454,13 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_attempts_quiz_id");
 
+                    b.HasOne("DSVHVN.Domain.Quizzes.QuizSession", "QuizSession")
+                        .WithMany()
+                        .HasForeignKey("QuizSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_attempts_quiz_session_id");
+
                     b.HasOne("DSVHVN.Domain.Classes.Student", "Student")
                         .WithMany()
                         .HasForeignKey("StudentId")
@@ -4259,6 +4469,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_attempts_student_id");
 
                     b.Navigation("Quiz");
+
+                    b.Navigation("QuizSession");
 
                     b.Navigation("Student");
                 });
@@ -4362,6 +4574,39 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Quiz");
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Quizzes.QuizSession", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Lessons.AssignedLesson", "AssignedLesson")
+                        .WithMany()
+                        .HasForeignKey("AssignedLessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_sessions_assigned_lesson_id");
+
+                    b.HasOne("DSVHVN.Domain.Quizzes.Quiz", "Quiz")
+                        .WithMany("Sessions")
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_sessions_quiz_id");
+
+                    b.Navigation("AssignedLesson");
+
+                    b.Navigation("Quiz");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Classes.SchoolClass", b =>
+                {
+                    b.Navigation("Enrollments");
+
+                    b.Navigation("TeachingAssignments");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Classes.Student", b =>
+                {
+                    b.Navigation("Enrollments");
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Curriculum.CurriculumTopic", b =>
                 {
                     b.Navigation("Heritages");
@@ -4433,6 +4678,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("DSVHVN.Domain.Quizzes.Quiz", b =>
                 {
                     b.Navigation("Questions");
+
+                    b.Navigation("Sessions");
                 });
 #pragma warning restore 612, 618
         }

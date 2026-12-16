@@ -17,8 +17,8 @@ Giáo viên tạo lớp, thêm học sinh (thêm học sinh **là** tạo tài k
 
 | Vai trò | Được làm |
 |---|---|
-| Giáo viên (`TEACHER`) | Chỉ lớp **do mình phụ trách** trong trường mình và học sinh của các lớp đó. Lớp, học sinh của giáo viên khác (cùng trường hay khác trường) trả **404** như không tồn tại |
-| Quản trị trường (`ORG_ADMIN`) | **Không** xem, sửa lớp hay học sinh, không đặt lại mật khẩu học sinh (403). Chỉ xem số liệu tổng hợp của trường ở `GET /api/v1/org/school-summary` (số lớp, số học sinh đang hoạt động, theo từng cấp học) |
+| Giáo viên (`TEACHER`) | Thấy lớp mình **chủ nhiệm** hoặc **được phân công dạy một môn** (`isHomeroom`, `mySubjects` trong danh sách lớp). Chỉ giáo viên chủ nhiệm sửa, xóa lớp, thêm học sinh, đặt lại mật khẩu, vô hiệu học sinh, chuyển lớp và lên lớp (giữa hai lớp mình chủ nhiệm). Lớp của giáo viên khác mà mình không dạy trả **404** như không tồn tại |
+| Quản trị trường (`ORG_ADMIN`) | Không thêm học sinh, không đặt lại mật khẩu học sinh (403). Xem lớp của trường theo năm học kèm giáo viên chủ nhiệm và phân công giảng dạy, phân công giáo viên dạy từng môn của khối, chuyển lớp và lên lớp cho học sinh của trường (mục 2.4); xem số liệu tổng hợp ở `GET /api/v1/org/school-summary` |
 | Quản trị hệ thống (`ADMIN`) | Không xem lớp, học sinh (403) |
 | Học sinh (`STUDENT`) | Chỉ thông tin và mật khẩu của chính mình, lớp của mình; không thấy học sinh khác. Không vào được khu giáo viên, quản trị trường, quản trị hệ thống |
 
@@ -68,6 +68,28 @@ Quy tắc nhập danh sách:
   "Vượt sĩ số tối đa 60 học sinh đang hoạt động của lớp."; **trùng họ tên** (không phân biệt hoa thường và dấu) với học sinh đã có hay dòng trên → chỉ **cảnh báo**, vẫn thêm, phân biệt bằng mã học sinh.
 - Họ tên được chuẩn hóa: cắt khoảng trắng hai đầu, gộp khoảng trắng liên tiếp, Unicode dựng sẵn.
 - Thông điệp kết quả: "Đã thêm {n} học sinh vào lớp {tên lớp}. {m} dòng bị bỏ qua: dòng 3 (Họ tên đang trống); …".
+
+### 2.4 Ghi danh, chuyển lớp, lên lớp và phân công giảng dạy
+
+Học sinh thuộc lớp qua **ghi danh** (`enrollments`): mỗi em tối đa một ghi danh `ACTIVE` (lớp hiện tại); chuyển lớp thì ghi danh cũ thành `TRANSFERRED`, lên lớp thì thành `COMPLETED`,
+cùng lúc mở ghi danh `ACTIVE` ở lớp mới. Tài khoản, mã học sinh, mật khẩu và kết quả học tập giữ nguyên. Lớp cũ vẫn thấy em đã lên lớp (`enrollmentStatus` = `COMPLETED`) trong danh sách,
+thống kê và kết quả của lớp đó; em đã chuyển đi không còn trong lớp cũ.
+
+| Method | Đường dẫn | Ai | Nội dung | Thành công | Lỗi chính |
+|---|---|---|---|---|---|
+| POST | `/teacher/classes/{classId}/students/{studentId}/transfer` | giáo viên chủ nhiệm cả hai lớp | `{ targetClassId }` | 200 `{ student, fromClassId, fromClassName, toClassId, toClassName, message }` | 400 (lớp đích trống, trùng lớp hiện tại, khác năm học, khác trường); 404; 422 (lớp đích đủ 60 em, năm học đã đóng, em đang làm bài dở) |
+| POST | `/teacher/classes/{classId}/promote` | giáo viên chủ nhiệm cả hai lớp | `{ targetClassId, studentIds? }` (bỏ trống là cả lớp) | 200 `{ fromClassId, fromClassName, toClassId, toClassName, promoted, remaining, message }` | 400 (lớp đích không thuộc năm học sau, khối thấp hơn hoặc cao hơn một khối, em không thuộc lớp); 404; 422 (lớp không còn em nào, lớp đích không đủ chỗ) |
+| GET | `/org/classes` | quản trị trường | `schoolYearId?` (bỏ trống là mọi năm học) | 200 `{ items[{ id, name, grade, schoolLevel, schoolLevelName, schoolYearId, schoolYearName, schoolYearStatus, homeroomTeacherId, homeroomTeacherName, activeStudentCount, maxStudents, subjects[{ gradeSubjectId, subjectName, gradeSubjectIsActive, assignmentId, teacherId, teacherName, assignedAt }] }] }` | 403 |
+| GET | `/org/classes/{classId}/students` | quản trị trường | — | 200 `{ classId, className, items[{ id, studentCode, fullName, isActive, enrollmentStatus }] }` | 404 |
+| POST | `/org/classes/{classId}/students/{studentId}/transfer` | quản trị trường | `{ targetClassId }` | như giáo viên | như giáo viên |
+| POST | `/org/classes/{classId}/promote` | quản trị trường | `{ targetClassId, studentIds? }` | như giáo viên | như giáo viên |
+| POST | `/org/teaching-assignments` | quản trị trường | `{ classId, gradeSubjectId, teacherId }` | 201 `{ id, classId, className, gradeSubjectId, subjectName, teacherId, teacherName, assignedAt }` | 400 (môn không phải môn đang dùng của khối, giáo viên không thuộc trường hoặc bị khóa); 404; 409 `DUPLICATE` (môn của lớp đã có giáo viên, thông báo nêu tên); 422 (năm học đã đóng) |
+| PUT | `/org/teaching-assignments/{id}` | quản trị trường | `{ teacherId }` | 200 phân công sau khi đổi | 400; 404; 422 |
+| DELETE | `/org/teaching-assignments/{id}` | quản trị trường | — | 200 | 404; 422 |
+
+- Chuyển lớp chỉ trong **cùng trường và cùng năm học**; lên lớp sang lớp của **năm học sau**, cùng khối (học lại) hoặc khối kế tiếp.
+- Giáo viên được phân công dạy một môn thấy lớp, giao bài học của **môn đó** cho lớp, xem kết quả và thống kê của lớp; giáo viên chủ nhiệm giao được bài của mọi môn của khối.
+- Thêm học sinh (từng em, nhập danh sách) tạo luôn ghi danh `ACTIVE` vào lớp; trường của học sinh lưu ở `students.organization_id`.
 
 ### 2.3 Học sinh — đăng nhập và khu học
 
@@ -126,6 +148,10 @@ Mọi endpoint khu học về sau (mở bài, làm bài…) dùng chính sách `
 | `STUDENT_DEACTIVATED` | Xóa lớp vô hiệu các em | `classes` | `{ classId, className, count, reason: "classDeleted" }` |
 | `STUDENT_REACTIVATED` | Mở lại một em | `students` | `{ isActive: true, studentCode }` |
 | `LOGIN_LOCKED_OUT` | Học sinh bị tạm khóa do sai 5 lần | `users` | `{ lockedMinutes: 15 }` |
+| `STUDENT_TRANSFERRED` | Chuyển một em sang lớp khác | `students` | `{ classId, className, studentCode }` của lớp mới (`old_value` là lớp cũ) |
+| `CLASS_PROMOTED` | Lên lớp (cả lớp hoặc một số em) | `classes` (lớp cũ) | `{ classId, className, schoolYear, count }` của lớp mới (`old_value` là lớp cũ) |
+| `TEACHING_ASSIGNED` | Phân công hoặc đổi giáo viên dạy một môn của lớp | `teaching_assignments` | `{ classId, className, gradeSubjectId, subject, teacherId, teacherName }` |
+| `TEACHING_UNASSIGNED` | Bỏ phân công | `teaching_assignments` | — (`old_value` là phân công cũ) |
 
 Bảng nhật ký vẫn chỉ thêm (DbContext chặn sửa, xóa). Màn Nhật ký thao tác của quản trị hệ thống dùng nhãn tiếng Việt sẵn có.
 
@@ -136,7 +162,7 @@ Bảng nhật ký vẫn chỉ thêm (DbContext chặn sửa, xóa). Màn Nhật 
 - Nhật ký ghi cùng lần `SaveChanges` với dữ liệu nên lỗi giữa chừng hoàn tác tất cả (có test ép lỗi ghi nhật ký sau khi đã lưu học sinh: không còn học sinh hay tài khoản nào).
 - Đặt lại mật khẩu nhiều em trong một giao dịch; bộ đếm tạm khóa gỡ sau khi lưu.
 - Không vô hiệu hay xóa học sinh đang có lượt làm bài `IN_PROGRESS` (kiểm trên `attempts`).
-- Không có chức năng chuyển học sinh sang lớp khác: năm học mới thì tạo lớp mới và thêm học sinh (tài khoản mới), lịch sử cũ ở lớp cũ.
+- Chuyển lớp, lên lớp khóa dòng lớp đích, kiểm sĩ số 60 rồi đổi ghi danh trong một giao dịch; ràng buộc `UX_enrollments_student_active` bảo đảm mỗi em chỉ một lớp hiện tại.
 
 ## 7. Thông điệp (mã theo nghĩa)
 

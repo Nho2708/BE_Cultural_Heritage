@@ -406,8 +406,8 @@ public sealed class LessonService(
             throw AppException.BusinessRule(Messages.Blocked("lưu trữ bài học", "Chỉ lưu trữ được bài học đã xuất bản. Bài nháp thì xóa nếu không dùng nữa."));
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var hasOpenQuiz = await db.Quizzes.AnyAsync(q => q.LessonId == lessonId && q.DeletedAt == null
-            && q.Status == QuizStatus.PUBLISHED && (q.CloseAt == null || q.CloseAt > now), ct);
+        var hasOpenQuiz = await db.QuizSessions.AnyAsync(x => x.Quiz!.LessonId == lessonId && x.Quiz.DeletedAt == null
+            && x.Quiz.Status == QuizStatus.PUBLISHED && x.Status == QuizSessionStatus.ACTIVE && (x.CloseAt == null || x.CloseAt > now), ct);
         if (hasOpenQuiz)
             throw AppException.BusinessRule(Messages.Blocked("lưu trữ bài học", "Bài học còn bài kiểm tra đang mở. Hãy đóng bài kiểm tra trước."));
 

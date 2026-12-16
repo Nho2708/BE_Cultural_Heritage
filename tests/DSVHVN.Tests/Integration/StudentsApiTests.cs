@@ -55,12 +55,14 @@ public sealed class StudentsApiTests(ApiFactory factory) : IClassFixture<ApiFact
         // CSDL: tài khoản vai trò học sinh, tên đăng nhập là mã, không email, buộc đổi mật khẩu; chỉ lưu băm.
         var (user, row) = await factory.WithDbAsync(async db =>
         {
-            var s = await db.Students.Include(x => x.User).SingleAsync(x => x.Id == student.Id);
+            var s = await db.Students.Include(x => x.User).Include(x => x.Enrollments).SingleAsync(x => x.Id == student.Id);
             return (s.User!, s);
         });
         Assert.Equal((Roles.StudentId, student.StudentCode, null, true, UserStatus.ACTIVE, school.OrgId),
             (user.RoleId, user.Username, user.Email, user.MustChangePassword, user.Status, user.OrganizationId));
-        Assert.Equal(schoolClass.Id, row.ClassId);
+        // Học sinh thuộc trường, vào lớp qua một ghi danh đang học.
+        Assert.Equal(school.OrgId, row.OrganizationId);
+        Assert.Equal((schoolClass.Id, EnrollmentStatus.ACTIVE), (row.Enrollments.Single().ClassId, row.Enrollments.Single().Status));
         Assert.DoesNotContain(entry.TemporaryPassword, user.PasswordHash!);
 
         // Nhật ký một dòng, đối tượng là lớp, có số học sinh, không có mật khẩu.
@@ -124,7 +126,7 @@ public sealed class StudentsApiTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Equal(2, preview.WarningCount);
 
         // Xem trước chưa lưu gì.
-        Assert.Equal(1, await factory.WithDbAsync(db => db.Students.CountAsync(s => s.ClassId == schoolClass.Id)));
+        Assert.Equal(1, await factory.WithDbAsync(db => db.Students.InClass(schoolClass.Id).CountAsync()));
 
         var rows = preview.Rows.Select(r => new { rowNumber = r.RowNumber, fullName = r.FullName }).ToList();
         var (imp, impBody) = await Http.PostAsync<ImportResultDto>(Url(schoolClass.Id, "/import"), new { rows }, school.TeacherToken);
@@ -142,7 +144,7 @@ public sealed class StudentsApiTests(ApiFactory factory) : IClassFixture<ApiFact
             .Where(l => l.Action == AuditAction.STUDENT_ACCOUNTS_CREATED && l.TargetId == schoolClass.Id).ToListAsync());
         Assert.Equal(2, logs.Count);   // một cho em thêm riêng, một cho lần nhập
         Assert.Contains(logs, l => l.NewValue!.Contains("\"count\":4"));
-        Assert.Equal(5, await factory.WithDbAsync(db => db.Students.CountAsync(s => s.ClassId == schoolClass.Id)));
+        Assert.Equal(5, await factory.WithDbAsync(db => db.Students.InClass(schoolClass.Id).CountAsync()));
     }
 
     [Fact]
@@ -221,7 +223,7 @@ public sealed class StudentsApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var (none, noneBody) = await Http.PostAsync<object>(Url(schoolClass.Id, "/import"), new { rows = new[] { new { rowNumber = 1, fullName = " " } } }, school.TeacherToken);
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "BLOCKED"), (none.StatusCode, noneBody.ErrorCode));
         Assert.Equal("Không thể nhập danh sách học sinh. Không có dòng hợp lệ nào để lưu.", noneBody.Message);
-        Assert.Equal(0, await factory.WithDbAsync(db => db.Students.CountAsync(s => s.ClassId == schoolClass.Id)));
+        Assert.Equal(0, await factory.WithDbAsync(db => db.Students.InClass(schoolClass.Id).CountAsync()));
     }
 
     [Fact]
@@ -311,7 +313,11 @@ public sealed class StudentsApiTests(ApiFactory factory) : IClassFixture<ApiFact
             var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = school.Teacher.Id, Name = "Kiểm tra", Status = QuizStatus.PUBLISHED };
             db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();
-            db.Attempts.Add(new Attempt { QuizId = quiz.Id, StudentId = student.Id, Status = AttemptStatus.IN_PROGRESS });
+            db.Attempts.Add(new Attempt
+            {
+                QuizId = quiz.Id, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, quiz.Id, student.Id), StudentId = student.Id,
+                Status = AttemptStatus.IN_PROGRESS,
+            });
             return await db.SaveChangesAsync();
         });
 

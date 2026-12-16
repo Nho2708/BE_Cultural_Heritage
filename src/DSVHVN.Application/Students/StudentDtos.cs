@@ -1,4 +1,5 @@
 using DSVHVN.Domain.Classes;
+using DSVHVN.Domain.Enums;
 
 namespace DSVHVN.Application.Students;
 
@@ -17,7 +18,10 @@ public sealed class StudentSheetOptions
     public string? MobileAppDownloadUrl { get; set; }
 }
 
-/// <summary>Dòng học sinh ở tab Học sinh của chi tiết lớp. <see cref="PasswordChanged"/> là đã đổi mật khẩu lần đầu chưa.</summary>
+/// <summary>
+/// Dòng học sinh ở tab Học sinh của chi tiết lớp. <see cref="PasswordChanged"/> là đã đổi mật khẩu lần đầu chưa. <see cref="EnrollmentStatus"/>: ACTIVE là em
+/// đang học lớp này; COMPLETED là em đã học xong lớp (đã lên lớp), chỉ còn để xem lại, không sửa được ở lớp này.
+/// </summary>
 public sealed record StudentDto(
     long Id,
     string? StudentCode,
@@ -25,11 +29,27 @@ public sealed record StudentDto(
     bool IsActive,
     DateTime? LastLoginAt,
     bool PasswordChanged,
-    DateTime? CreatedAt)
+    DateTime? CreatedAt,
+    EnrollmentStatus EnrollmentStatus = EnrollmentStatus.ACTIVE)
 {
-    public static StudentDto From(Student s) => new(s.Id, s.StudentCode, s.FullName, s.IsActive, s.User?.LastLoginAt,
-        s.User is { MustChangePassword: false }, s.CreatedAt);
+    public static StudentDto From(Student s, EnrollmentStatus enrollment = EnrollmentStatus.ACTIVE) => new(s.Id, s.StudentCode, s.FullName, s.IsActive,
+        s.User?.LastLoginAt, s.User is { MustChangePassword: false }, s.CreatedAt, enrollment);
 }
+
+/// <summary>Chuyển một học sinh sang lớp khác cùng trường, cùng năm học.</summary>
+public sealed record TransferStudentRequest(long? TargetClassId);
+
+/// <summary>
+/// Lên lớp: chuyển học sinh đang học lớp sang một lớp của năm học sau. <see cref="StudentIds"/> trống là mọi em đang học lớp; có giá trị thì chỉ các em đó
+/// (em ở lại lớp cũ giữ nguyên ghi danh).
+/// </summary>
+public sealed record PromoteClassRequest(long? TargetClassId, IReadOnlyList<long>? StudentIds = null);
+
+/// <summary>Kết quả chuyển lớp: học sinh và lớp mới.</summary>
+public sealed record StudentTransferResultDto(StudentDto Student, long FromClassId, string? FromClassName, long ToClassId, string? ToClassName, string Message);
+
+/// <summary>Kết quả lên lớp: số em đã chuyển sang lớp mới và số em còn lại ở lớp cũ.</summary>
+public sealed record ClassPromotionResultDto(long FromClassId, string? FromClassName, long ToClassId, string? ToClassName, int Promoted, int Remaining, string Message);
 
 /// <summary><see cref="Status"/>: <c>active</c> (mặc định tất cả còn trong lớp), <c>inactive</c>, hoặc <c>all</c>.</summary>
 public sealed record StudentListQuery(string? Keyword, string? Status, int? Page, int? PageSize);

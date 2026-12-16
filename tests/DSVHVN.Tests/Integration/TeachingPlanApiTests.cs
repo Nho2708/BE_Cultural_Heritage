@@ -98,7 +98,7 @@ public sealed class TeachingPlanApiTests(ApiFactory factory) : IClassFixture<Api
         }
 
         Assert.Contains("lớp 9A1 thuộc khối 9, khác khối 8 của bài", await RefusedAsync(new { classIds = new[] { ninth.Id } }));
-        Assert.Contains("lớp 8A5 không phải lớp bạn đang dạy", await RefusedAsync(new { classIds = new[] { colleagues.Id } }));
+        Assert.Contains("lớp 8A5 không phải lớp bạn chủ nhiệm hoặc được phân công dạy môn", await RefusedAsync(new { classIds = new[] { colleagues.Id } }));
         Assert.Contains("không tồn tại hoặc không thuộc trường của bạn", await RefusedAsync(new { classIds = new[] { elsewhere.Id } }));
         await RefusedAsync(new { classIds = Array.Empty<long>() });
         await RefusedAsync(new { classIds = new[] { mine.Id }, openAt = DateTime.UtcNow.AddDays(2), dueAt = DateTime.UtcNow.AddDays(1) });

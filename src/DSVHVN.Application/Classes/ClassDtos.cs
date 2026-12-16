@@ -32,6 +32,15 @@ public sealed record ClassDto(
     long SchoolYearId,
     SchoolYearStatus? SchoolYearStatus)
 {
+    /// <summary>Người gọi là giáo viên chủ nhiệm của lớp (sửa, xóa lớp, quản lý danh sách học sinh); false khi chỉ được phân công dạy môn.</summary>
+    public bool IsHomeroom { get; init; } = true;
+
+    /// <summary>Họ tên giáo viên chủ nhiệm.</summary>
+    public string? HomeroomTeacherName { get; init; }
+
+    /// <summary>Các môn người gọi được phân công dạy ở lớp (chủ nhiệm mà không được phân công môn nào thì rỗng: vẫn giao được mọi môn của khối).</summary>
+    public IReadOnlyList<ClassSubjectDto> MySubjects { get; init; } = [];
+
     /// <summary>Lớp phải nạp kèm năm học (<see cref="SchoolClass.SchoolYear"/>) để có tên và trạng thái năm học.</summary>
     public static ClassDto From(SchoolClass c, int activeStudents, int lessons, int neverLoggedIn)
     {
@@ -40,6 +49,9 @@ public sealed record ClassDto(
             ClassRules.MaxActiveStudents, lessons, neverLoggedIn, c.CreatedAt, c.SchoolYearId, c.SchoolYear?.Status);
     }
 }
+
+/// <summary>Một môn của khối (mã môn của khối và tên môn).</summary>
+public sealed record ClassSubjectDto(int GradeSubjectId, string SubjectName);
 
 public sealed record ClassPageDto(IReadOnlyList<ClassDto> Items, int Page, int PageSize, int TotalItems, int TotalPages);
 

@@ -447,6 +447,13 @@ def main():
             students[grade].append({"studentCode": e["studentCode"], "fullName": full_name})
     print("Đã tạo 3 lớp và 24 học sinh (đã đổi sang mật khẩu demo)")
 
+    # ---- Phân công giảng dạy: giáo viên chủ nhiệm dạy môn nạp sẵn của khối ở lớp mình (mã môn của khối bằng số khối) ----
+    for grade, name, teacher in CLASSES:
+        me, _ = call("GET", "/me", token=tokens[teacher], expect=200)
+        call("POST", "/org/teaching-assignments", {"classId": classes[grade], "gradeSubjectId": grade, "teacherId": me["id"]},
+             token=oa["accessToken"], expect=201)
+    print("Đã phân công giáo viên dạy môn của khối cho 3 lớp")
+
     # ---- Bài học, câu hỏi, bài kiểm tra ----
     lessons = []
     for spec in question_sets():

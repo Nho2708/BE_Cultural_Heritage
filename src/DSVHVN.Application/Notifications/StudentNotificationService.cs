@@ -3,6 +3,7 @@ using DSVHVN.Application.Classes;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Lessons;
 using DSVHVN.Application.Quizzes;
+using DSVHVN.Domain.Classes;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Notifications;
 using DSVHVN.Domain.Rules;
@@ -66,25 +67,32 @@ public sealed class StudentNotificationService(IAppDbContext db, RequestValidato
         const string action = "gửi thông báo";
         await validator.EnsureValidAsync(request, ct);
         var quiz = await db.QuizzesOf(actor).AsNoTracking().Where(q => q.Id == quizId)
-            .Select(q => new { q.Id, q.Name, q.Status, q.OpenAt, q.CloseAt, q.LessonId })
+            .Select(q => new { q.Id, q.Name, q.Status, q.LessonId })
             .SingleOrDefaultAsync(ct)
             ?? throw AppException.NotFound(Messages.NotFound(action, "bài kiểm tra của bạn"));
+        // Mỗi lớp nhận thông báo theo đợt kiểm tra của lớp (giờ mở, giờ đóng của lớp).
         var taught = db.ClassesTaughtBy(actor).Select(c => c.Id);
-        var targets = (await db.AssignedLessons.AsNoTracking()
-                .Where(a => a.PlannedLesson!.LessonId == quiz.LessonId && taught.Contains(a.ClassId))
-                .Where(a => request.ClassId == null || a.ClassId == request.ClassId)
-                .Select(a => new { a.ClassId, a.Id }).ToListAsync(ct))
-            .Select(a => (a.ClassId, (long?)a.Id)).ToList();
-        if (targets.Count == 0)
+        var sessions = await db.QuizSessions.AsNoTracking()
+            .Where(x => x.QuizId == quizId && x.AssignedLesson!.Class!.DeletedAt == null && taught.Contains(x.AssignedLesson.ClassId))
+            .Where(x => request.ClassId == null || x.AssignedLesson!.ClassId == request.ClassId)
+            .Select(x => new { x.AssignedLesson!.ClassId, x.AssignedLessonId, x.AssignedLesson.Class!.Grade, x.Status, x.OpenAt, x.CloseAt })
+            .ToListAsync(ct);
+        if (sessions.Count == 0)
             throw request.ClassId is null
                 ? AppException.BusinessRule(Messages.Blocked(action, "Bài học của bài kiểm tra chưa giao cho lớp nào. Hãy giao bài cho lớp trước."))
                 : AppException.Validation("classId", Messages.Invalid("Lớp nhận thông báo", "lớp chưa được giao bài học này hoặc không phải lớp bạn đang dạy"));
-        var state = QuizRules.OpenStateOf(quiz.Status, quiz.OpenAt, quiz.CloseAt, Now);
-        if (state is QuizOpenState.NONE or QuizOpenState.ENDED)
-            throw AppException.BusinessRule(Messages.Blocked(action, "Chỉ gửi được khi bài kiểm tra đang phát hành và chưa hết hạn nhận bài."));
+        var now = Now;
+        var open = sessions.Where(x => QuizRules.SessionStateOf(quiz.Status, x.Status, x.OpenAt, x.CloseAt, SchoolClass.SchoolLevelOf(x.Grade), now)
+                is QuizOpenState.OPEN or QuizOpenState.NOT_OPEN
+            && !QuizRules.NeedsSchedule(SchoolClass.SchoolLevelOf(x.Grade), x.OpenAt, x.CloseAt)).ToList();
+        if (open.Count == 0)
+            throw AppException.BusinessRule(Messages.Blocked(action,
+                "Chỉ gửi được khi bài kiểm tra đang phát hành, lớp đã có giờ làm bài và chưa hết hạn nhận bài."));
+        var targets = open.Select(x => (x.ClassId, (long?)x.AssignedLessonId)).ToList();
 
         var title = $"Bài kiểm tra mới: {quiz.Name}";
-        var fallback = quiz.CloseAt is { } close
+        var closes = open.Select(x => x.CloseAt).Distinct().ToList();
+        var fallback = closes is [{ } close]
             ? $"Thầy cô giao bài kiểm tra \"{quiz.Name}\", hạn nộp {QuizRules.FormatVietnamTime(close)}."
             : $"Thầy cô giao bài kiểm tra \"{quiz.Name}\". Em vào làm bài nhé.";
         return await SendAsync(actor, StudentNotificationKind.QUIZ, targets, quiz.LessonId, quiz.Id, title, StudentNotificationRules.BodyOr(request.Message, fallback), action, ct);
@@ -97,8 +105,9 @@ public sealed class StudentNotificationService(IAppDbContext db, RequestValidato
     {
         var classIds = targets.Select(t => t.ClassId).ToList();
         var assignmentOf = targets.ToDictionary(t => t.ClassId, t => t.AssignedLessonId);
-        var students = await db.Students.AsNoTracking().Where(s => classIds.Contains(s.ClassId) && s.DeletedAt == null && s.IsActive)
-            .Select(s => new { s.Id, s.ClassId }).ToListAsync(ct);
+        var students = await db.Enrollments.AsNoTracking()
+            .Where(e => classIds.Contains(e.ClassId) && e.Status == EnrollmentStatus.ACTIVE && e.Student!.DeletedAt == null && e.Student.IsActive)
+            .Select(e => new { Id = e.StudentId, e.ClassId }).ToListAsync(ct);
         if (students.Count == 0) throw AppException.BusinessRule(Messages.Blocked(action, "Lớp chưa có học sinh."));
 
         var now = Now;

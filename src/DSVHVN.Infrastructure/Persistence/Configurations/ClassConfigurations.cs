@@ -76,7 +76,46 @@ internal sealed class StudentConfiguration : IEntityTypeConfiguration<Student>
         b.HasIndex(x => x.UserId).IsPlainUnique("UX_students_user_id");
         b.HasIndex(x => x.StudentCode).IsPlainUnique("UX_students_student_code");
 
-        b.HasOne(x => x.Class).WithMany().HasForeignKey(x => x.ClassId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Organization).WithMany().HasForeignKey(x => x.OrganizationId).IsRequired().OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class EnrollmentConfiguration : IEntityTypeConfiguration<Enrollment>
+{
+    public void Configure(EntityTypeBuilder<Enrollment> b)
+    {
+        b.ToTable("enrollments", t =>
+        {
+            t.HasEnumCheck<Enrollment, EnrollmentStatus>("enrollments", "status");
+            t.HasCheckConstraint("CK_enrollments_left_after_enrolled", "[left_at] IS NULL OR [left_at] >= [enrolled_at]");
+        });
+        b.Property(x => x.EnrolledAt).IsRequired();
+        b.Property(x => x.Status).AsEnumText().IsRequired();
+
+        // Mỗi học sinh một ghi danh cho mỗi lớp; tối đa một ghi danh đang học (lớp hiện tại).
+        b.HasIndex(x => new { x.StudentId, x.ClassId }).IsPlainUnique("UX_enrollments_student_class");
+        b.HasIndex(x => x.StudentId).IsUnique().HasFilter("[status] = 'ACTIVE'").HasDatabaseName("UX_enrollments_student_active");
+        b.HasIndex(x => new { x.ClassId, x.Status }).HasDatabaseName("IX_enrollments_class_status");
+
+        b.HasOne(x => x.Student).WithMany(s => s.Enrollments).HasForeignKey(x => x.StudentId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Class).WithMany(c => c.Enrollments).HasForeignKey(x => x.ClassId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class TeachingAssignmentConfiguration : IEntityTypeConfiguration<TeachingAssignment>
+{
+    public void Configure(EntityTypeBuilder<TeachingAssignment> b)
+    {
+        b.ToTable("teaching_assignments");
+        b.Property(x => x.AssignedAt).IsRequired();
+
+        // Mỗi môn của lớp một giáo viên.
+        b.HasIndex(x => new { x.ClassId, x.GradeSubjectId }).IsPlainUnique("UX_teaching_assignments_class_grade_subject");
+        b.HasIndex(x => x.TeacherId).HasDatabaseName("IX_teaching_assignments_teacher_id");
+
+        b.HasOne(x => x.Teacher).WithMany().HasForeignKey(x => x.TeacherId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Class).WithMany(c => c.TeachingAssignments).HasForeignKey(x => x.ClassId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.GradeSubject).WithMany().HasForeignKey(x => x.GradeSubjectId).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
 }

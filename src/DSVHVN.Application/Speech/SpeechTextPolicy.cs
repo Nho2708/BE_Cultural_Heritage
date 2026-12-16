@@ -1,3 +1,4 @@
+using DSVHVN.Application.Classes;
 using System.Collections.Concurrent;
 using DSVHVN.Application.Attempts;
 using DSVHVN.Application.Common;
@@ -221,9 +222,8 @@ public sealed class SpeechTextPolicy(IAppDbContext db, IMemoryCache cache, IOpti
     {
         if (actor.Role != RoleCode.STUDENT) return AllowedSpeechTexts.Empty;
 
-        var student = await db.Students.AsNoTracking()
-            .Where(s => s.UserId == actor.UserId && s.DeletedAt == null && s.IsActive && s.Class!.DeletedAt == null)
-            .Select(s => new { s.Id, s.ClassId, s.Class!.Grade, ClassName = s.Class.Name, TeacherName = s.Class.Teacher!.FullName })
+        var student = await db.CurrentEnrollmentOf(actor.UserId)
+            .Select(e => new { Id = e.StudentId, e.ClassId, e.Class!.Grade, ClassName = e.Class.Name, TeacherName = e.Class.Teacher!.FullName })
             .SingleOrDefaultAsync(ct);
         if (student is null) return AllowedSpeechTexts.Empty;
 

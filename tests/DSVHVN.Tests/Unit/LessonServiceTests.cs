@@ -385,7 +385,21 @@ public sealed class LessonServiceTests : IDisposable
         var now = new DateTime(2026, 10, 6, 3, 0, 0, DateTimeKind.Utc);
         DateTime? At(int? hours) => hours is null ? null : now.AddHours(hours.Value);
 
-        Assert.Equal(expected, StudentLessonService.StateOf(status, At(openHours), At(closeHours), attempt, now));
+        Assert.Equal(expected, StudentLessonService.StateOf(status, QuizSessionStatus.ACTIVE, At(openHours), At(closeHours), 1, attempt, now));
+    }
+
+    [Fact]
+    public void The_quiz_state_follows_the_session_of_the_class_and_waits_for_times_at_levels_two_and_three()
+    {
+        var now = new DateTime(2026, 10, 6, 3, 0, 0, DateTimeKind.Utc);
+        // Cấp 2, 3: lớp chưa được đặt giờ thì chưa mở; cấp 1 không cần giờ.
+        Assert.Equal(StudentQuizState.NOT_OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, null, null, 2, null, now));
+        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, null, null, 1, null, now));
+        // Đợt của lớp đã đóng thì đã đóng dù bài kiểm tra còn phát hành.
+        Assert.Equal(StudentQuizState.CLOSED,
+            StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.CLOSED, now.AddHours(-1), now.AddHours(1), 2, null, now));
+        Assert.Equal(StudentQuizState.SUBMITTED,
+            StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.CLOSED, now.AddHours(-1), now.AddHours(1), 2, AttemptStatus.SUBMITTED, now));
     }
 
     [Fact]
@@ -393,10 +407,10 @@ public sealed class LessonServiceTests : IDisposable
     {
         var open = new DateTime(2026, 10, 6, 3, 0, 0, DateTimeKind.Utc);
         var close = open.AddHours(1);
-        Assert.Equal(StudentQuizState.NOT_OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, open.AddTicks(-1)));
-        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, open));
-        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, close.AddTicks(-1)));
-        Assert.Equal(StudentQuizState.CLOSED, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, close));
+        Assert.Equal(StudentQuizState.NOT_OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, open.AddTicks(-1)));
+        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, open));
+        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, close.AddTicks(-1)));
+        Assert.Equal(StudentQuizState.CLOSED, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, close));
         Assert.Equal(["Chưa mở", "Đang mở", "Em đang làm", "Em đã làm", "Đã đóng"],
             Enum.GetValues<StudentQuizState>().Select(StudentLessonService.LabelOf));
     }

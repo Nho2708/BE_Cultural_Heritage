@@ -369,3 +369,29 @@ nằm trong **kế hoạch dạy học** có thứ tự của từng năm học;
   lên thì 3 kế hoạch, mỗi bài giao cho lớp cũ giữ nguyên mã; xuống thì lớp và mã của bài trở lại như cũ.
 
 Số liệu sau migration: 52 bảng, 455 cột, 90 khóa ngoại (thêm 12, bớt 1), 62 CHECK, 11 UNIQUE có lọc, 28 UNIQUE thường. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 21. Phần CSDL của luồng "Ghi danh, phân công giảng dạy và đợt kiểm tra theo lớp"
+
+Migration `GhiDanhPhanCongVaDotKiemTra` (16/12/2026), tiếp góp ý của hội đồng: học sinh thuộc lớp qua **ghi danh** (giữ lịch sử khi chuyển lớp, lên lớp),
+lớp có **giáo viên dạy từng môn** bên cạnh giáo viên chủ nhiệm, và mỗi bài kiểm tra có **một đợt cho mỗi lớp được giao bài** với giờ mở, giờ đóng, mã riêng.
+Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')`.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `enrollments` | `id` (bigint, identity), `student_id`, `class_id` (bigint NOT NULL), `status` (nvarchar(20) NOT NULL: `ACTIVE`, `TRANSFERRED`, `COMPLETED`), `enrolled_at` (`datetime2(3)` NOT NULL), `left_at` (`datetime2(3)` NULL) | UNIQUE thường `UX_enrollments_student_class`; UNIQUE có lọc `UX_enrollments_student_active` WHERE `status = 'ACTIVE'` (mỗi em tối đa một lớp hiện tại); chỉ mục `IX_enrollments_class_status`; CHECK `CK_enrollments_status`, `CK_enrollments_left_after_enrolled`; khóa ngoại tới `students`, `classes` (NO ACTION) |
+| `teaching_assignments` | `id` (bigint, identity), `teacher_id` (bigint NOT NULL), `class_id` (bigint NOT NULL), `grade_subject_id` (int NOT NULL), `assigned_at` (`datetime2(3)` NOT NULL) | UNIQUE thường `UX_teaching_assignments_class_grade_subject` (mỗi môn của lớp một giáo viên); chỉ mục `IX_teaching_assignments_teacher_id`; khóa ngoại tới `users`, `classes`, `grade_subjects` (NO ACTION) |
+| `quiz_sessions` | `id` (bigint, identity), `quiz_id`, `assigned_lesson_id` (bigint NOT NULL), `open_at`, `close_at` (`datetime2(3)` NULL), `access_code` (nvarchar(10) NULL), `status` (nvarchar(20) NOT NULL: `ACTIVE`, `CLOSED`), `created_at` (`datetime2(3)` NOT NULL) | UNIQUE thường `UX_quiz_sessions_quiz_assigned_lesson`; UNIQUE có lọc `UX_quiz_sessions_access_code` WHERE `access_code IS NOT NULL`; chỉ mục `IX_quiz_sessions_assigned_lesson_id`; CHECK `CK_quiz_sessions_status`, `CK_quiz_sessions_close_after_open`; khóa ngoại tới `quizzes`, `assigned_lessons` (NO ACTION) |
+
+- `students`: **bỏ** `class_id` (cùng `IX_students_class_id`, `fk_students_class_id`); thêm `organization_id` (bigint NOT NULL, `IX_students_organization_id`, `fk_students_organization_id`).
+- `quizzes`: **bỏ** `open_at`, `close_at`, `access_code` (cùng `UX_quizzes_access_code`): giờ và mã nằm ở đợt kiểm tra của từng lớp.
+- `attempts`: thêm `quiz_session_id` (bigint NOT NULL, `fk_attempts_quiz_session_id`); `UX_attempts_quiz_student` đổi thành chỉ mục thường `IX_attempts_quiz_student`
+  và UNIQUE mới `UX_attempts_quiz_session_student` (mỗi em một lượt trong đợt của lớp; em chuyển lớp làm được bài ở đợt của lớp mới).
+- Chuyển dữ liệu: trường của học sinh là trường của lớp cũ; mỗi em một ghi danh `ACTIVE` vào lớp cũ (ngày ghi danh là ngày tạo tài khoản); mỗi lớp một phân công cho giáo viên
+  chủ nhiệm dạy môn nạp sẵn của khối (mã bằng số khối); mỗi bài kiểm tra một đợt cho mỗi lần giao bài học của nó, chép giờ mở, giờ đóng của bài, `CLOSED` nếu bài đã đóng;
+  mã bài kiểm tra cũ thuộc đợt của lần giao sớm nhất (các đợt khác chưa có mã, giáo viên phát hành lại hoặc hệ thống sinh khi cần); lượt làm bài gắn vào đợt của lớp hiện tại của em,
+  không có thì vào đợt sớm nhất. Còn lượt nào chưa gắn được đợt thì migration dừng lại báo lỗi.
+- Down thêm lại `students.class_id` (lớp đang học, không có thì lớp ghi danh gần nhất, không có nữa thì một lớp của trường), `quizzes.open_at`, `close_at`, `access_code`
+  lấy từ đợt sớm nhất; xóa các lượt làm bài thừa của cùng em trong cùng bài (giữ lượt có mã nhỏ nhất, xóa cả câu trả lời của lượt bị xóa) để dựng lại `UX_attempts_quiz_student`; rồi xóa ba bảng mới.
+- Kiểm thử migration trên SQL Server: `Integration/EnrollmentMigrationTests` (dữ liệu cũ đi lên, chuyển lớp rồi đi xuống, áp lại).
+
+Số liệu sau migration: 55 bảng, 472 cột, 98 khóa ngoại, 66 CHECK, 11 UNIQUE có lọc, 31 UNIQUE thường. Sơ đồ trong `docs/so-do` chưa vẽ lại.

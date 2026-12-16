@@ -92,9 +92,10 @@ public sealed class SpeechTextPolicyTests : IDisposable
                 Answers = [new Answer { Content = "Đúng", IsCorrect = true, SortOrder = 1 }, new Answer { Content = "Sai", SortOrder = 2 }],
             };
             db.Questions.Add(question);
-            var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = teacher.Id, Name = "Bài chơi Gióng", Status = QuizStatus.PUBLISHED, AccessCode = "KT111111" };
+            var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = teacher.Id, Name = "Bài chơi Gióng", Status = QuizStatus.PUBLISHED };
             db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();
+            await TestQuizSessions.EnsureAsync(db, quiz.Id);
             db.QuizQuestions.Add(new QuizQuestion { QuizId = quiz.Id, QuestionId = question.Id, SortOrder = 1, Point = 1 });
             await db.SaveChangesAsync();
             return 0;

@@ -133,6 +133,16 @@ public sealed class EnrollmentAndSessionApiTests(ApiFactory factory) : IClassFix
         var (notHomeroom, _) = await Http.PostAsync<object>($"{TeacherClasses}/{a1.Id}/students/{id}/transfer", new { targetClassId = a2.Id }, tokenB);
         Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.NotFound), (same.StatusCode, missing.StatusCode, notHomeroom.StatusCode));
 
+        // Lớp đến phải cùng khối: 8A1 sang 11A2 cùng năm học bị từ chối ở ô lớp chuyển đến.
+        var eleven = await C.CreateClassAsync(school.TeacherToken, "11A2", 11);
+        var (otherGrade, otherGradeBody) = await Http.PostAsync<object>($"{TeacherClasses}/{a1.Id}/students/{id}/transfer",
+            new { targetClassId = eleven.Id }, school.TeacherToken);
+        Assert.Equal(HttpStatusCode.BadRequest, otherGrade.StatusCode);
+        Assert.Contains("cùng khối 8", otherGradeBody.Errors!["targetClassId"]);
+        var (orgOtherGrade, _) = await Http.PostAsync<object>($"{OrgClasses}/{a1.Id}/students/{id}/transfer",
+            new { targetClassId = eleven.Id }, school.OrgAdminToken);
+        Assert.Equal(HttpStatusCode.BadRequest, orgOtherGrade.StatusCode);
+
         var moved = await DiscoveryTestKit.Expect(Http.PostAsync<StudentTransferResultDto>(
             $"{TeacherClasses}/{a1.Id}/students/{id}/transfer", new { targetClassId = a2.Id }, school.TeacherToken));
         Assert.Equal((a1.Id, a2.Id, id), (moved.FromClassId, moved.ToClassId, moved.Student.Id));

@@ -36,5 +36,10 @@ internal sealed class HeritageModelConfiguration : IEntityTypeConfiguration<Heri
             .HasFilter("[status] = 'PUBLISHED' AND [deleted_at] IS NULL");
 
         b.HasOne(x => x.Heritage).WithMany().HasForeignKey(x => x.HeritageId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        // Hồ sơ dựng 3D đã xuất bản ra mô hình (thêm theo góp ý của hội đồng); mô hình tải từ nguồn ngoài để trống.
+        // Một mô hình là kết quả của tối đa một hồ sơ.
+        b.HasIndex(x => x.ReconstructionId).IsUnique().HasDatabaseName("UX_heritage_models_reconstruction")
+            .HasFilter("[reconstruction_id] IS NOT NULL");
+        b.HasOne(x => x.Reconstruction).WithMany().HasForeignKey(x => x.ReconstructionId).OnDelete(DeleteBehavior.Restrict);
     }
 }

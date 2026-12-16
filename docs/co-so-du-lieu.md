@@ -413,3 +413,24 @@ Không chuyển dữ liệu: `questions.image_url`, `answers.image_url`, `lesson
 - Kiểm thử migration trên SQL Server: `Integration/LearningResourceMigrationTests` (ràng buộc, hoàn tác, áp lại).
 
 Số liệu sau migration: 58 bảng, 494 cột, 106 khóa ngoại, 74 CHECK, 11 UNIQUE có lọc, 33 UNIQUE thường, 23 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 23. Phần CSDL của luồng "Thẩm định sự kiện và hồ sơ dựng mô hình 3D"
+
+Migration `ThamDinhSuKienVaHoSoDung3D` (17/12/2026), theo góp ý của hội đồng: sự kiện của dòng thời gian được người thẩm định xác nhận trước khi dùng, và việc dựng 3D
+đi theo một hồ sơ truy được nguồn. Không chuyển dữ liệu. Down xóa sáu bảng và cột `heritage_models.reconstruction_id`.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `event_verifications` | `id`, `event_id`, `reviewer_name` (nvarchar(255) NOT NULL: chuyên gia, quản trị hệ thống ghi hộ), `recorded_by` (bigint NOT NULL), `result` (nvarchar(20) NOT NULL: `CONFIRMED`, `REJECTED`, `NEEDS_MORE_SOURCES`), `note` (nvarchar(2000) NULL), `verified_at`, `created_at` (NOT NULL) | CHECK `CK_event_verifications_result`; chỉ mục `IX_event_verifications_event_verified_at`; khóa ngoại tới `events` (**CASCADE**: xóa sự kiện xóa lịch sử thẩm định), `users` (NO ACTION) |
+| `event_verification_references` | `verification_id`, `reference_id` (khóa chính ghép) | khóa ngoại tới `event_verifications`, `heritage_references` (cả hai **CASCADE**: xóa nguồn chỉ gỡ dòng nối) |
+| `reconstructions` | `id`, `heritage_id`, `title`, `target_period` (nvarchar(255) NOT NULL), `method` (`FROM_PHOTOS`, `FROM_DRAWINGS`, `FROM_TEMPLATE`), `status` (`COLLECTING`, `MODELING`, `REVIEWING`, `PUBLISHED`, `CANCELLED`), `heritage_model_id` (NULL), `template_key` (nvarchar(50) NULL), `template_params` (nvarchar(max) NULL, đối tượng JSON), `note`, `status_note` (nvarchar(2000) NULL), `created_by`, `created_at`, `updated_at`, `published_at`, `deleted_at` | CHECK cách dựng, trạng thái; `CK_reconstructions_template` (khuôn mẫu chỉ ở `FROM_TEMPLATE`); `CK_reconstructions_published_at`; chỉ mục `IX_reconstructions_heritage_status`, `IX_reconstructions_heritage_model_id`; khóa ngoại tới `heritages`, `heritage_models`, `users` (NO ACTION) |
+| `reconstruction_events` | `reconstruction_id`, `event_id` (khóa chính ghép) | khóa ngoại tới `reconstructions` (CASCADE), `events` (NO ACTION: sự kiện là căn cứ của hồ sơ chưa xóa thì không xóa được, dịch vụ báo 422) |
+| `reconstruction_materials` | `id`, `reconstruction_id`, `material_type` (`MAP`, `DRAWING`, `PHOTO`, `TEXT`), `title`, `file_url`, `source_url` (nvarchar(500) NULL), `source_name`, `license_name`, `note`, `created_at` | CHECK loại; `CK_reconstruction_materials_source` (có tệp hoặc đường dẫn nguồn) |
+| `reconstruction_steps` | `id`, `reconstruction_id`, `sort_order`, `name`, `status` (`TODO`, `DOING`, `DONE`), `result_image_url`, `note`, `completed_at` | CHECK trạng thái; `CK_reconstruction_steps_completed_at` (đã xong ⇔ có thời điểm xong); UNIQUE thường `UX_reconstruction_steps_reconstruction_sort_order` |
+
+Cột mới `heritage_models.reconstruction_id` (bigint NULL, khóa ngoại NO ACTION; UNIQUE có lọc `UX_heritage_models_reconstruction`: một mô hình là kết quả của tối đa một hồ sơ): hồ sơ đã xuất bản ra mô hình.
+Quy tắc ở dịch vụ: nguồn đối chiếu và sự kiện phải của chính di sản; lần thẩm định mới nhất (ngày thẩm định muộn nhất, cùng ngày thì ghi sau) là trạng thái của sự kiện;
+các bước chuyển giai đoạn xem `docs/mo-hinh-3d.md` mục 8. Tệp PDF tư liệu nằm ở thư mục kho mới `tu-lieu/` (Cloudinary lưu raw).
+Kiểm thử migration trên SQL Server: `Integration/ReconstructionMigrationTests`.
+
+Số liệu sau migration: 64 bảng, 541 cột, 118 khóa ngoại, 83 CHECK, 12 UNIQUE có lọc, 34 UNIQUE thường, 24 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.

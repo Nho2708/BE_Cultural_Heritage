@@ -37,11 +37,12 @@ public sealed class QuizService(
 {
     // ---- Danh sách, chi tiết, hộp chọn câu ----
 
-    /// <summary>Danh sách bài kiểm tra của giáo viên ở mọi bài học: lọc theo bài học, lớp, trạng thái, từ khóa trong tên; mới sửa trước.</summary>
+    /// <summary>Danh sách bài kiểm tra của giáo viên ở mọi bài học: lọc theo bài học, môn của khối, lớp, trạng thái, từ khóa trong tên; mới sửa trước.</summary>
     public async Task<QuizPageDto> ListAsync(Actor actor, QuizListQuery query, CancellationToken ct)
     {
         var quizzes = db.QuizzesOf(actor).AsNoTracking();
         if (query.LessonId is { } lessonId) quizzes = quizzes.Where(q => q.LessonId == lessonId);
+        if (query.GradeSubjectId is { } gradeSubjectId) quizzes = quizzes.Where(q => q.Lesson!.GradeSubjectId == gradeSubjectId);
         if (query.ClassId is { } classId) quizzes = quizzes.Where(q => q.Lesson!.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)));
         if (query.Status is { } status) quizzes = quizzes.Where(q => q.Status == status);
         if (!string.IsNullOrWhiteSpace(query.Keyword))

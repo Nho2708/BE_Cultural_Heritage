@@ -22,15 +22,15 @@ public sealed class TeacherQuizzesController(QuizService quizzes, StudentNotific
 {
     /// <summary>
     /// Danh sách bài kiểm tra của giáo viên: tên, bài học, lớp, trạng thái (Nháp, Đang phát hành, Đã đóng), giờ mở và đóng, số câu, tổng điểm, số đã nộp trên sĩ số.
-    /// Lọc theo bài học, lớp, trạng thái, từ khóa trong tên; mới sửa trước.
+    /// Lọc theo bài học, môn của khối (<c>gradeSubjectId</c>), lớp, trạng thái, từ khóa trong tên; mới sửa trước.
     /// </summary>
     [HttpGet]
     [ProducesResponseType<ApiResponse<QuizPageDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ApiResponse<QuizPageDto>>> List(
         [FromQuery] long? lessonId, [FromQuery] long? classId, [FromQuery] QuizStatus? status, [FromQuery] string? keyword,
-        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
-        => OkEnvelope(await quizzes.ListAsync(CurrentActor, new QuizListQuery(lessonId, classId, status, keyword, page, pageSize), ct));
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] int? gradeSubjectId, CancellationToken ct)
+        => OkEnvelope(await quizzes.ListAsync(CurrentActor, new QuizListQuery(lessonId, classId, status, keyword, page, pageSize, gradeSubjectId), ct));
 
     /// <summary>
     /// Tạo bài kiểm tra nháp cho một bài học của giáo viên (bài Nháp hoặc Đã xuất bản, không phải bài Lưu trữ). Cần gói còn hiệu lực. Lớp là lớp của bài học.

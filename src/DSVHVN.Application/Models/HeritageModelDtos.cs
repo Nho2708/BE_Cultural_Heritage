@@ -55,7 +55,8 @@ public sealed record HeritageModelDto(
     bool IsVisibleToPublic,
     int? SortOrder,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    long? ReconstructionId = null);
 
 /// <summary>
 /// Dữ liệu cho trình xem 3D dùng chung của web học tập và app: tệp <c>.glb</c> (<c>ContentType</c> model/gltf-binary), dung lượng để cảnh báo trước khi tải trên mạng di động,

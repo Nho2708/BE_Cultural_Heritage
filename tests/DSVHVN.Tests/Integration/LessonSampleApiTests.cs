@@ -475,6 +475,14 @@ public sealed class LessonSampleApiTests(ApiFactory factory) : IClassFixture<Api
         Assert.Equal($"{c.LessonId}", Ids(await LibraryAsync(viewerToken, $"heritageId={c.Heritage.Id}")));
         Assert.Empty((await LibraryAsync(viewerToken, $"keyword={tag}&level=2&grade=3")).Items);
 
+        // Lọc theo môn của khối (thư viện của giáo viên và của quản trị trường).
+        var subjectOfC = await factory.WithDbAsync(db => db.Lessons.Where(x => x.Id == c.LessonId).Select(x => x.GradeSubjectId).SingleAsync());
+        Assert.Equal($"{c.LessonId}", Ids(await LibraryAsync(viewerToken, $"keyword={tag}&gradeSubjectId={subjectOfC}")));
+        Assert.Empty((await LibraryAsync(viewerToken, $"keyword={tag}&gradeSubjectId=999999")).Items);
+        var orgView = await DiscoveryTestKit.Expect(Http.GetAsync<PagedResult<LessonLibraryItemDto>>(
+            $"{Org}?keyword={tag}&gradeSubjectId={subjectOfC}", viewer.School.OrgAdminToken));
+        Assert.Equal($"{c.LessonId}", Ids(orgView));
+
         // Dùng nhiều: a được dùng hai lần, b một lần, c chưa.
         var viewerClass2 = await L.Classroom.CreateClassAsync(viewer.Token, "Lớp thêm", 9);
         foreach (var (lesson, times) in new[] { (a, 2), (b, 1) })

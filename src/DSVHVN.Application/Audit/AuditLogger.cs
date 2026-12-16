@@ -110,6 +110,11 @@ public static class AuditLabels
         AuditAction.SCHOOL_YEAR_UPDATED => "Sửa năm học",
         AuditAction.SCHOOL_YEAR_CLOSED => "Đóng năm học",
         AuditAction.SCHOOL_YEAR_REOPENED => "Mở lại năm học",
+        AuditAction.EVENT_VERIFIED => "Ghi kết quả thẩm định sự kiện",
+        AuditAction.RECONSTRUCTION_CREATED => "Tạo hồ sơ dựng mô hình 3D",
+        AuditAction.RECONSTRUCTION_UPDATED => "Sửa hồ sơ dựng mô hình 3D",
+        AuditAction.RECONSTRUCTION_STATUS_CHANGED => "Chuyển giai đoạn hồ sơ dựng mô hình 3D",
+        AuditAction.RECONSTRUCTION_DELETED => "Xóa hồ sơ dựng mô hình 3D",
         _ => action.ToString(),
     };
 

@@ -19,7 +19,7 @@ namespace DSVHVN.Api.Controllers;
 public sealed class OrgLessonLibraryController(LessonSampleService samples) : ApiControllerBase
 {
     /// <summary>
-    /// Thư viện bài mẫu: lọc theo cấp (<c>level</c>), khối (<c>grade</c>), di sản, chủ đề chương trình (<c>topicId</c>), từ khóa trong tiêu đề; <c>sort</c> = NEWEST (mặc định)
+    /// Thư viện bài mẫu: lọc theo cấp (<c>level</c>), khối (<c>grade</c>), di sản, chủ đề chương trình (<c>topicId</c>), môn của khối (<c>gradeSubjectId</c>), từ khóa trong tiêu đề; <c>sort</c> = NEWEST (mặc định)
     /// hoặc POPULAR. Mỗi dòng có trích tóm tắt, số phần, số bài kiểm tra, người soạn, trường và số lượt dùng.
     /// </summary>
     [HttpGet]
@@ -27,8 +27,8 @@ public sealed class OrgLessonLibraryController(LessonSampleService samples) : Ap
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ApiResponse<PagedResult<LessonLibraryItemDto>>>> List(
         [FromQuery] int? level, [FromQuery] int? grade, [FromQuery] long? heritageId, [FromQuery] string? keyword, [FromQuery] LessonLibrarySort? sort,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] int? topicId, CancellationToken ct)
-        => OkEnvelope(await samples.ListLibraryAsync(CurrentActor, new LessonLibraryQuery(level, grade, heritageId, keyword, sort, page, pageSize, topicId), ct));
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] int? topicId, [FromQuery] int? gradeSubjectId, CancellationToken ct)
+        => OkEnvelope(await samples.ListLibraryAsync(CurrentActor, new LessonLibraryQuery(level, grade, heritageId, keyword, sort, page, pageSize, topicId, gradeSubjectId), ct));
 
     /// <summary>Xem trước một bài mẫu: thẻ bài, bài như học sinh thấy (không mã bài học, không tên lớp) và các bài kiểm tra kèm theo. 404 khi bài không ở thư viện.</summary>
     [HttpGet("{lessonId:long}")]

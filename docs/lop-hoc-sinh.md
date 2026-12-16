@@ -87,7 +87,7 @@ thống kê và kết quả của lớp đó; em đã chuyển đi không còn t
 | PUT | `/org/teaching-assignments/{id}` | quản trị trường | `{ teacherId }` | 200 phân công sau khi đổi | 400; 404; 422 |
 | DELETE | `/org/teaching-assignments/{id}` | quản trị trường | — | 200 | 404; 422 |
 
-- Chuyển lớp chỉ trong **cùng trường và cùng năm học**; lên lớp sang lớp của **năm học sau**, cùng khối (học lại) hoặc khối kế tiếp.
+- Chuyển lớp chỉ trong **cùng trường, cùng năm học và cùng khối** (lớp đến khác khối: 400 ở `targetClassId`); lên lớp sang lớp của **năm học sau**, cùng khối (học lại) hoặc khối kế tiếp.
 - Giáo viên được phân công dạy một môn thấy lớp, giao bài học của **môn đó** cho lớp, xem kết quả và thống kê của lớp; giáo viên chủ nhiệm giao được bài của mọi môn của khối.
 - Thêm học sinh (từng em, nhập danh sách) tạo luôn ghi danh `ACTIVE` vào lớp; trường của học sinh lưu ở `students.organization_id`.
 

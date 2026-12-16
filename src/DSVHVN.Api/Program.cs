@@ -105,8 +105,8 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.Run();
 
 /// <summary>
-/// Phục vụ tệp tải lên (ảnh, mô hình 3D, thuyết minh MP3, âm thanh và video học liệu) từ kho tệp trên đĩa qua đường dẫn <c>/files/...</c> khi dùng nhà cung cấp Local.
-/// Có kiểm soát: chỉ các đuôi jpg, png, webp, glb, mp3, m4a, ogg, mp4, webm (phát được từng đoạn nhờ yêu cầu Range); không liệt kê thư mục; tệp lạ không được phục vụ; tên tệp là mã ngẫu nhiên không đổi nội dung nên cho trình duyệt giữ lâu.
+/// Phục vụ tệp tải lên (ảnh, mô hình 3D, thuyết minh MP3, âm thanh và video học liệu, PDF tư liệu của hồ sơ dựng 3D) từ kho tệp trên đĩa qua đường dẫn <c>/files/...</c> khi dùng nhà cung cấp Local.
+/// Có kiểm soát: chỉ các đuôi jpg, png, webp, glb, mp3, m4a, ogg, mp4, webm, pdf (phát được từng đoạn nhờ yêu cầu Range); không liệt kê thư mục; tệp lạ không được phục vụ; tên tệp là mã ngẫu nhiên không đổi nội dung nên cho trình duyệt giữ lâu.
 /// </summary>
 internal static class StoredFilesExtensions
 {
@@ -125,6 +125,7 @@ internal static class StoredFilesExtensions
             [".ogg"] = "audio/ogg",
             [".mp4"] = "video/mp4",
             [".webm"] = "video/webm",
+            [".pdf"] = "application/pdf",
         });
         app.UseStaticFiles(new StaticFileOptions
         {

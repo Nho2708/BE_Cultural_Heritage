@@ -12,7 +12,7 @@ public enum LessonLibrarySort
     POPULAR,
 }
 
-/// <summary>Bộ lọc của thư viện (giáo viên): cấp 1-3, khối 1-12, di sản, từ khóa trong tiêu đề, cách xếp, trang, chủ đề chương trình.</summary>
+/// <summary>Bộ lọc của thư viện (giáo viên): cấp 1-3, khối 1-12, di sản, từ khóa trong tiêu đề, cách xếp, trang, chủ đề chương trình, môn của khối.</summary>
 public sealed record LessonLibraryQuery(
     int? Level,
     int? Grade,
@@ -21,7 +21,8 @@ public sealed record LessonLibraryQuery(
     LessonLibrarySort? Sort,
     int? Page,
     int? PageSize,
-    int? TopicId = null);
+    int? TopicId = null,
+    int? GradeSubjectId = null);
 
 /// <summary>Di sản hiện trên thẻ bài của thư viện.</summary>
 public sealed record LibraryHeritageDto(long Id, string? Slug, string? Name, string? ThumbnailUrl);

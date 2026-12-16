@@ -66,6 +66,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<HeritageSummary> HeritageSummaries => Set<HeritageSummary>();
     public DbSet<HeritageNarration> HeritageNarrations => Set<HeritageNarration>();
     public DbSet<HeritageModel> HeritageModels => Set<HeritageModel>();
+    public DbSet<EventVerification> EventVerifications => Set<EventVerification>();
+    public DbSet<EventVerificationReference> EventVerificationReferences => Set<EventVerificationReference>();
+    public DbSet<Reconstruction> Reconstructions => Set<Reconstruction>();
+    public DbSet<ReconstructionEvent> ReconstructionEvents => Set<ReconstructionEvent>();
+    public DbSet<ReconstructionMaterial> ReconstructionMaterials => Set<ReconstructionMaterial>();
+    public DbSet<ReconstructionStep> ReconstructionSteps => Set<ReconstructionStep>();
 
     // Giọng đọc tự host (CSDL v4)
     public DbSet<SpeechClip> SpeechClips => Set<SpeechClip>();

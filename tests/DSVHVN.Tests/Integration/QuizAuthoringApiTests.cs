@@ -484,6 +484,16 @@ public sealed class QuizAuthoringApiTests(ApiFactory factory) : IClassFixture<Ap
         var byName = await DiscoveryTestKit.Expect(Http.GetAsync<QuizPageDto>($"{Q}?keyword=sông", s.Token));
         Assert.Equal(draft.Id, Assert.Single(byName.Items).Id);
 
+        // Lọc theo môn của khối của bài học; môn không có bài nào thì danh sách trống; vẫn kết hợp được với bộ lọc cũ.
+        var subjects = await factory.WithDbAsync(db => db.Quizzes.Where(x => x.Id == draft.Id || x.Id == published.Id || x.Id == elsewhere.Id)
+            .Select(x => new { x.Id, x.Lesson!.GradeSubjectId }).ToListAsync());
+        var gradeSubjectId = subjects.Single(x => x.Id == draft.Id).GradeSubjectId;
+        var bySubject = await DiscoveryTestKit.Expect(Http.GetAsync<QuizPageDto>($"{Q}?gradeSubjectId={gradeSubjectId}", s.Token));
+        Assert.Equal(subjects.Where(x => x.GradeSubjectId == gradeSubjectId).Select(x => x.Id).Order(), bySubject.Items.Select(x => x.Id).Order());
+        Assert.Empty((await DiscoveryTestKit.Expect(Http.GetAsync<QuizPageDto>($"{Q}?gradeSubjectId=999999", s.Token))).Items);
+        Assert.Equal(draft.Id, Assert.Single((await DiscoveryTestKit.Expect(
+            Http.GetAsync<QuizPageDto>($"{Q}?gradeSubjectId={gradeSubjectId}&status=DRAFT&lessonId={s.LessonId}", s.Token))).Items).Id);
+
         var (res, body) = await Http.GetAsync<object>($"{Q}?pageSize=101", s.Token);
         AssertFail(res, body, HttpStatusCode.BadRequest, "INVALID");
     }

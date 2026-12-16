@@ -68,6 +68,8 @@ public static class DependencyInjection
         services.AddScoped<HeritageLocalizer>();
         services.AddScoped<HeritageAiRunner>();
         services.AddScoped<HeritageModelService>();
+        services.AddScoped<DSVHVN.Application.Reconstructions.EventVerificationService>();
+        services.AddScoped<DSVHVN.Application.Reconstructions.ReconstructionService>();
         services.AddScoped<PublicModelService>();
         services.AddScoped<HeritageTranslationService>();
         services.AddScoped<PublicSummaryService>();

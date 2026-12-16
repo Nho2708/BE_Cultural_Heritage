@@ -160,14 +160,23 @@ public sealed class HeritageModelService(
 
     // ---- Hiện, ẩn, gỡ ----
 
-    /// <summary>Hiện mô hình (từ nháp hoặc đã ẩn). Chặn khi di sản đã có mô hình khác đang hiển thị.</summary>
-    public async Task<HeritageModelDto> ShowAsync(Actor actor, long modelId, CancellationToken ct)
+    /// <summary>
+    /// Hiện mô hình (từ nháp hoặc đã ẩn). Chặn khi di sản đã có mô hình khác đang hiển thị, và khi mô hình là kết quả của một hồ sơ dựng 3D chưa xuất bản
+    /// (mô hình đó chỉ hiện qua bước xuất bản của hồ sơ, sau khi đã duyệt).
+    /// </summary>
+    public Task<HeritageModelDto> ShowAsync(Actor actor, long modelId, CancellationToken ct) => ShowAsync(actor, modelId, viaReconstruction: false, ct);
+
+    internal async Task<HeritageModelDto> ShowAsync(Actor actor, long modelId, bool viaReconstruction, CancellationToken ct)
     {
         EnsureAdmin(actor);
         const string action = "hiện mô hình 3D";
         var model = await FindAsync(modelId, action, ct);
         if (model.Status == ContentStatus.PUBLISHED)
             throw AppException.BusinessRule(Messages.Blocked(action, "Mô hình đang được hiển thị."));
+        if (!viaReconstruction && await db.Reconstructions.AnyAsync(r => r.HeritageModelId == modelId && r.DeletedAt == null
+                && r.Status != ReconstructionStatus.PUBLISHED && r.Status != ReconstructionStatus.CANCELLED, ct))
+            throw AppException.BusinessRule(Messages.Blocked(action,
+                "Mô hình là kết quả của một hồ sơ dựng 3D chưa xuất bản. Hãy gửi duyệt và xuất bản hồ sơ đó."));
         await EnsureNoOtherVisibleAsync(model.HeritageId, model.Id, ct);
 
         model.Status = ContentStatus.PUBLISHED;
@@ -296,7 +305,8 @@ public sealed class HeritageModelService(
 
     internal static HeritageModelDto ToDto(HeritageModel m, ContentStatus? heritageStatus) => new(
         m.Id, m.HeritageId, m.Title, m.FileUrl, m.FileFormat, m.FileSizeBytes, m.PosterUrl, m.LicenseName, m.LicenseUrl, m.Author, m.SourceUrl, m.Credit,
-        m.Status, StatusLabel(m.Status), m.Status == ContentStatus.PUBLISHED && heritageStatus == ContentStatus.PUBLISHED, m.SortOrder, m.CreatedAt, m.UpdatedAt);
+        m.Status, StatusLabel(m.Status), m.Status == ContentStatus.PUBLISHED && heritageStatus == ContentStatus.PUBLISHED, m.SortOrder, m.CreatedAt, m.UpdatedAt,
+        m.ReconstructionId);
 
     public static string StatusLabel(ContentStatus status) => status switch
     {

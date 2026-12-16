@@ -312,6 +312,11 @@ public enum AuditAction
     TEACHING_UNASSIGNED,
     QUIZ_SESSION_UPDATED,
     QUIZ_SESSION_CLOSED,
+    EVENT_VERIFIED,
+    RECONSTRUCTION_CREATED,
+    RECONSTRUCTION_UPDATED,
+    RECONSTRUCTION_STATUS_CHANGED,
+    RECONSTRUCTION_DELETED,
 }
 
 /// <summary>Cách gom nhóm của biểu đồ tổng quan theo thời gian: theo ngày hoặc theo tháng (giờ Việt Nam).</summary>
@@ -369,4 +374,50 @@ public enum LearningResourceType
     AUDIO,
     VIDEO,
     MODEL_3D,
+}
+
+/// <summary><c>event_verifications.result</c>: kết quả một lần người thẩm định đối chiếu sự kiện với nguồn. Lần thẩm định mới nhất là trạng thái của sự kiện.</summary>
+public enum VerificationResult
+{
+    CONFIRMED,
+    REJECTED,
+    NEEDS_MORE_SOURCES,
+}
+
+/// <summary>
+/// <c>reconstructions.method</c>: cách dựng mô hình 3D. Chụp ảnh quanh công trình còn tồn tại rồi ghép ảnh thành khối; dựng tay từ bản đồ, bản vẽ, mô tả;
+/// hoặc dựng từ khuôn mẫu kiến trúc có sẵn của web học tập cùng tham số theo tư liệu (không cần tệp .glb).
+/// </summary>
+public enum ReconstructionMethod
+{
+    FROM_PHOTOS,
+    FROM_DRAWINGS,
+    FROM_TEMPLATE,
+}
+
+/// <summary><c>reconstructions.status</c>: thu thập tư liệu, đang dựng, chờ duyệt, đã xuất bản, đã hủy.</summary>
+public enum ReconstructionStatus
+{
+    COLLECTING,
+    MODELING,
+    REVIEWING,
+    PUBLISHED,
+    CANCELLED,
+}
+
+/// <summary><c>reconstruction_materials.material_type</c>: bản đồ, bản vẽ, ảnh, văn bản mô tả.</summary>
+public enum MaterialType
+{
+    MAP,
+    DRAWING,
+    PHOTO,
+    TEXT,
+}
+
+/// <summary><c>reconstruction_steps.status</c>: chưa làm, đang làm, đã xong.</summary>
+public enum StepStatus
+{
+    TODO,
+    DOING,
+    DONE,
 }

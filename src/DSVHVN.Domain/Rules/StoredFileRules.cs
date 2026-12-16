@@ -45,6 +45,9 @@ public static partial class StoredFileRules
     /// <summary>Thư mục tệp video học liệu giáo viên tải lên.</summary>
     public const string VideoFolder = "video";
 
+    /// <summary>Thư mục tệp PDF tư liệu của hồ sơ dựng mô hình 3D.</summary>
+    public const string DocumentFolder = "tu-lieu";
+
     /// <summary>Thư mục các tệp MP3 giọng đọc tự host: <c>giong-doc/{giọng}/{băm 64 ký tự}.mp3</c>.</summary>
     public const string SpeechFolder = "giong-doc";
 
@@ -57,6 +60,7 @@ public static partial class StoredFileRules
     public const string Ogg = "ogg";
     public const string Mp4 = "mp4";
     public const string WebM = "webm";
+    public const string Pdf = "pdf";
 
     /// <summary>Biến đổi của Cloudinary cho ảnh thu nhỏ: giữ tỉ lệ, cạnh dài tối đa 320 điểm ảnh, không phóng to, chất lượng tự chọn.</summary>
     public const string CloudinaryThumbnailTransformation = "c_limit,w_320,q_auto";
@@ -77,6 +81,9 @@ public static partial class StoredFileRules
     /// <summary>Khóa tệp video học liệu; <paramref name="extension"/> là mp4 hoặc webm.</summary>
     public static string VideoKey(Guid id, string extension) => $"{VideoFolder}/{id:N}.{extension}";
 
+    /// <summary>Khóa tệp PDF tư liệu của hồ sơ dựng mô hình 3D.</summary>
+    public static string DocumentKey(Guid id) => $"{DocumentFolder}/{id:N}.{Pdf}";
+
     /// <summary>Khóa tệp giọng đọc tự host; <paramref name="voice"/> phải qua <see cref="SpeechRules.IsValidVoice"/> và <paramref name="hash"/> là băm 64 ký tự hex thường.</summary>
     public static string SpeechClipKey(string voice, string hash) => $"{SpeechFolder}/{voice}/{hash}.{Mp3}";
 
@@ -84,12 +91,12 @@ public static partial class StoredFileRules
     public static bool IsValidKey(string? key) => key is not null && KeyPattern().IsMatch(key);
 
     /// <summary>
-    /// Tệp lưu ở Cloudinary dưới loại raw (giữ nguyên byte và đuôi tệp): mô hình 3D, thuyết minh MP3, giọng đọc tự host, âm thanh và video học liệu; ảnh thì không.
+    /// Tệp lưu ở Cloudinary dưới loại raw (giữ nguyên byte và đuôi tệp): mô hình 3D, thuyết minh MP3, giọng đọc tự host, âm thanh và video học liệu, PDF tư liệu; ảnh thì không.
     /// </summary>
     public static bool IsRawKey(string key) =>
         key.StartsWith(ModelFolder + "/", StringComparison.Ordinal) || key.StartsWith(NarrationFolder + "/", StringComparison.Ordinal)
         || key.StartsWith(SpeechFolder + "/", StringComparison.Ordinal) || key.StartsWith(AudioFolder + "/", StringComparison.Ordinal)
-        || key.StartsWith(VideoFolder + "/", StringComparison.Ordinal);
+        || key.StartsWith(VideoFolder + "/", StringComparison.Ordinal) || key.StartsWith(DocumentFolder + "/", StringComparison.Ordinal);
 
     /// <summary>Đường dẫn tương đối tới tệp trong kho, dạng <c>/files/images/{32 ký tự}.jpg</c>; hợp lệ làm đường dẫn ảnh của di sản.</summary>
     public static bool IsStoredPath(string? url) => url is not null && StoredPathPattern().IsMatch(url.Trim());
@@ -110,7 +117,7 @@ public static partial class StoredFileRules
         return cloud.Success ? $"{cloud.Groups[1].Value}{CloudinaryThumbnailTransformation}/{cloud.Groups[2].Value}.{Webp}" : null;
     }
 
-    [GeneratedRegex(@"^(images/[0-9a-f]{32}(-thumb)?\.(jpg|png|webp)|models/[0-9a-f]{32}\.glb|thuyet-minh/[0-9a-f]{32}\.mp3|am-thanh/[0-9a-f]{32}\.(mp3|m4a|ogg)|video/[0-9a-f]{32}\.(mp4|webm)|giong-doc/[a-z0-9][a-z0-9-]{0,63}/[0-9a-f]{64}\.mp3)$")]
+    [GeneratedRegex(@"^(images/[0-9a-f]{32}(-thumb)?\.(jpg|png|webp)|models/[0-9a-f]{32}\.glb|thuyet-minh/[0-9a-f]{32}\.mp3|am-thanh/[0-9a-f]{32}\.(mp3|m4a|ogg)|video/[0-9a-f]{32}\.(mp4|webm)|tu-lieu/[0-9a-f]{32}\.pdf|giong-doc/[a-z0-9][a-z0-9-]{0,63}/[0-9a-f]{64}\.mp3)$")]
     private static partial Regex KeyPattern();
 
     [GeneratedRegex(@"^/files/(images/[0-9a-f]{32}\.(jpg|png|webp)|models/[0-9a-f]{32}\.glb|thuyet-minh/[0-9a-f]{32}\.mp3)$")]

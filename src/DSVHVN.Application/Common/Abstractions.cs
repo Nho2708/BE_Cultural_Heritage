@@ -54,6 +54,12 @@ public interface IAppDbContext
     DbSet<HeritageSummary> HeritageSummaries { get; }
     DbSet<HeritageNarration> HeritageNarrations { get; }
     DbSet<HeritageModel> HeritageModels { get; }
+    DbSet<EventVerification> EventVerifications { get; }
+    DbSet<EventVerificationReference> EventVerificationReferences { get; }
+    DbSet<Reconstruction> Reconstructions { get; }
+    DbSet<ReconstructionEvent> ReconstructionEvents { get; }
+    DbSet<ReconstructionMaterial> ReconstructionMaterials { get; }
+    DbSet<ReconstructionStep> ReconstructionSteps { get; }
 
     DbSet<SpeechClip> SpeechClips { get; }
 

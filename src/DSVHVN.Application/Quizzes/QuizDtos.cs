@@ -53,7 +53,8 @@ public sealed record ReplaceQuizQuestionsRequest(IReadOnlyList<QuizQuestionItemR
 /// <summary>Nhân bản bài kiểm tra trong cùng bài học; <c>Name</c> để trống thì lấy tên cũ kèm "(bản sao)".</summary>
 public sealed record DuplicateQuizRequest(string? Name = null);
 
-public sealed record QuizListQuery(long? LessonId, long? ClassId, QuizStatus? Status, string? Keyword, int? Page, int? PageSize);
+/// <summary>Bộ lọc danh sách bài kiểm tra; <c>GradeSubjectId</c> lọc theo môn của khối của bài học.</summary>
+public sealed record QuizListQuery(long? LessonId, long? ClassId, QuizStatus? Status, string? Keyword, int? Page, int? PageSize, int? GradeSubjectId = null);
 
 /// <summary>Hộp chọn câu từ ngân hàng: luôn chỉ gồm câu của các di sản đã gắn với bài học; <c>HeritageId</c> thu hẹp thêm về một di sản của bài.</summary>
 public sealed record QuizCandidateQuery(

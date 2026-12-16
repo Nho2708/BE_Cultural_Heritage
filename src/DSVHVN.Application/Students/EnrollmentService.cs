@@ -13,7 +13,7 @@ namespace DSVHVN.Application.Students;
 /// Chuyển lớp và lên lớp: học sinh đổi lớp bằng ghi danh mới, không tạo lại tài khoản; mã học sinh, mật khẩu, lượt làm bài, tiến độ và album giữ nguyên.
 /// <list type="bullet">
 /// <item>Ai làm được: quản trị trường với mọi lớp của trường; giáo viên khi là giáo viên chủ nhiệm của CẢ lớp đi và lớp đến.</item>
-/// <item>Chuyển lớp: một em đang học lớp sang lớp khác cùng trường, cùng năm học; ghi danh cũ kết thúc ở trạng thái đã chuyển lớp.</item>
+/// <item>Chuyển lớp: một em đang học lớp sang lớp khác cùng trường, cùng năm học, cùng khối; ghi danh cũ kết thúc ở trạng thái đã chuyển lớp.</item>
 /// <item>Lên lớp: các em đang học lớp (mặc định tất cả) sang một lớp cùng khối hoặc khối kế tiếp của năm học sau; ghi danh cũ kết thúc ở trạng thái
 /// đã học xong lớp, lớp cũ vẫn xem được kết quả của các em.</item>
 /// <item>Lớp đến chưa xóa, năm học của lớp đến đang mở, còn chỗ (tối đa 60 học sinh đang hoạt động). Em đang làm dở bài kiểm tra thì chờ em nộp bài.</item>
@@ -34,6 +34,9 @@ public sealed class EnrollmentService(IAppDbContext db, IAuditLogger audit, Time
         if (target.Id == source.Id || target.SchoolYearId != source.SchoolYearId)
             throw AppException.Validation("targetClassId", Messages.Invalid("Lớp chuyển đến",
                 $"phải là lớp khác của năm học {source.SchoolYear!.Name}. Chuyển sang năm học sau hãy dùng chức năng lên lớp"));
+        if (target.Grade != source.Grade)
+            throw AppException.Validation("targetClassId", Messages.Invalid("Lớp chuyển đến",
+                $"phải là lớp cùng khối {source.Grade} với lớp {source.Name}, lớp {target.Name} thuộc khối {target.Grade}"));
         EnsureYearOpen(target, action);
 
         var student = await db.StudentsIn(source.Id).Include(s => s.User).SingleOrDefaultAsync(s => s.Id == studentId, ct)

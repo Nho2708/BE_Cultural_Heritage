@@ -20,7 +20,7 @@ namespace DSVHVN.Api.Controllers;
 public sealed class TeacherEnrollmentsController(EnrollmentService enrollments) : ApiControllerBase
 {
     /// <summary>
-    /// Chuyển một em sang lớp khác cùng năm học của trường: ghi danh cũ thành "đã chuyển lớp", ghi danh mới đang học. Lớp đến đủ 60 em, năm học đã đóng
+    /// Chuyển một em sang lớp khác cùng năm học, cùng khối của trường (khác khối thì 400): ghi danh cũ thành "đã chuyển lớp", ghi danh mới đang học. Lớp đến đủ 60 em, năm học đã đóng
     /// hoặc em đang làm dở bài kiểm tra thì 422.
     /// </summary>
     [HttpPost("students/{studentId:long}/transfer")]

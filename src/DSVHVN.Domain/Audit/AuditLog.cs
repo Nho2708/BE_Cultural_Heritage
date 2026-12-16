@@ -64,4 +64,6 @@ public static class AuditTargets
     public const string SchoolYears = "school_years";
     public const string TeachingAssignments = "teaching_assignments";
     public const string QuizSessions = "quiz_sessions";
+    public const string EventVerifications = "event_verifications";
+    public const string Reconstructions = "reconstructions";
 }

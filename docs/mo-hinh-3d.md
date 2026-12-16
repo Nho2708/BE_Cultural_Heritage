@@ -111,3 +111,27 @@ một mô hình hiển thị, sửa, thay tệp, khai báo bằng đường dẫ
 - Ghi lượt xem 3D vào lịch sử của khách và gợi ý theo lượt xem 3D: **đã làm** ở luồng Khách tham quan ([khach-tham-quan.md](khach-tham-quan.md)); `GET /api/v1/public/heritages/{slug}/model` tự ghi khi có `X-Device-Key`, trình xem không cần gọi API riêng.
 - Trình xem 3D, nút "Xem 3D", tab Mô hình 3D, xem trước trong trình xem dùng chung: giao diện web quản trị, web học tập và app.
 - Dữ liệu 5-10 mô hình thật (tìm và nhập glTF giấy phép mở): việc nhập liệu của nhóm qua tab Mô hình 3D.
+
+## 8. Thẩm định sự kiện và hồ sơ dựng mô hình 3D (theo góp ý của hội đồng)
+
+Chỉ quản trị hệ thống (tiền tố `/api/v1/admin`). Dữ liệu: `docs/co-so-du-lieu.md` mục 23. Mọi thay đổi ghi nhật ký thao tác (`EVENT_VERIFIED`, `RECONSTRUCTION_CREATED`,
+`RECONSTRUCTION_UPDATED`, `RECONSTRUCTION_STATUS_CHANGED`, `RECONSTRUCTION_DELETED`).
+
+**Thẩm định sự kiện.** Người thẩm định là chuyên gia ngoài hệ thống, quản trị ghi hộ tên (không có vai trò mới). Mỗi lần ghi: kết quả (đã xác nhận, không xác nhận,
+cần thêm nguồn), ghi chú (bắt buộc khi không xác nhận), ngày thẩm định (không sau hiện tại), nguồn đối chiếu — nguồn tham chiếu của chính di sản, tối đa 20, bắt buộc ít nhất
+một khi xác nhận. Không sửa, không xóa; lần mới nhất là trạng thái của sự kiện. Xóa sự kiện xóa luôn lịch sử thẩm định; sự kiện đang là căn cứ của một hồ sơ chưa xóa thì không xóa được.
+
+**Hồ sơ dựng 3D.** Cách dựng: chụp ảnh quanh công trình rồi ghép ảnh, dựng tay từ bản đồ, bản vẽ, mô tả (kết quả là mô hình `.glb` đã khai báo ở tab Mô hình 3D, bản nháp),
+hoặc dựng từ khuôn mẫu kiến trúc của trình dựng 3D trên web học tập (`stele-pavilion`, `citadel-gate`, `ancient-tower`, `lake-tower`, `pagoda-tower`, `communal-house`;
+kết quả là khóa khuôn mẫu cùng tham số JSON, không cần tệp). Lập hồ sơ thì có sẵn các bước theo cách dựng.
+
+| Giai đoạn | Làm được | Sang giai đoạn sau |
+|---|---|---|
+| Thu thập (`COLLECTING`) | gắn, gỡ sự kiện của chính di sản; thêm, gỡ tư liệu (đường dẫn nguồn, ảnh JPG/PNG/WEBP ≤ 5 MB, PDF ≤ 10 MB — nhận dạng bằng nội dung); thêm, sửa tên, xóa bước | `start-modeling`: ≥ 1 sự kiện, mọi sự kiện có lần thẩm định mới nhất "Đã xác nhận", ≥ 1 tư liệu |
+| Dựng (`MODELING`) | như trên trừ gắn sự kiện mới; đổi trạng thái bước; gắn mô hình bản nháp hoặc chọn khuôn mẫu; phải còn ≥ 1 sự kiện, ≥ 1 tư liệu | `submit`: mọi bước "Đã xong", có kết quả, sự kiện vẫn được xác nhận |
+| Chờ duyệt (`REVIEWING`) | chỉ xem | `publish`: hiện mô hình kết quả theo quy tắc một mô hình hiển thị mỗi di sản (di sản đang có mô hình khác hiển thị thì 422), ghi `heritage_models.reconstruction_id`; khuôn mẫu thì chỉ ghi kết quả. `return` (bắt buộc lý do) về đang dựng |
+| Đã xuất bản, đã hủy | chỉ xem; hồ sơ đã xuất bản không xóa, không hủy | `cancel` được từ mọi giai đoạn chưa xuất bản; xóa mềm được khi chưa xuất bản |
+
+Mô hình đang là kết quả của một hồ sơ chưa xuất bản không hiện trực tiếp được ở tab Mô hình 3D (422). Sự kiện căn cứ bị thẩm định lại khác "Đã xác nhận" sau khi hồ sơ
+đã qua thu thập: hồ sơ không tự gỡ xuất bản, chỉ báo (`attentionCount`, `needsAttention`). Chi tiết endpoint: đặc tả nội bộ của nhóm và Swagger.
+Kiểm thử: `Integration/ReconstructionApiTests`, `Integration/ReconstructionMigrationTests`.

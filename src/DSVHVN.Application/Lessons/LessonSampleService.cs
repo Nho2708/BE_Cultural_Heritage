@@ -118,6 +118,7 @@ public sealed class LessonSampleService(
         var lessonsQuery = LibraryLessons();
         if (query.Level is { } l) lessonsQuery = WhereLevel(lessonsQuery, l);
         if (query.Grade is { } g) lessonsQuery = lessonsQuery.Where(x => x.GradeSubject!.GradeId == g);
+        if (query.GradeSubjectId is { } gs) lessonsQuery = lessonsQuery.Where(x => x.GradeSubjectId == gs);
         if (query.HeritageId is { } heritageId) lessonsQuery = lessonsQuery.Where(x => x.Heritages.Any(h => h.HeritageId == heritageId));
         if (query.TopicId is { } topicId)
         {

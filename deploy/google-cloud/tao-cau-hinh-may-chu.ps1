@@ -32,7 +32,7 @@ param(
     [string]$TepKhoaAi = (Join-Path $env:APPDATA 'DSVHVN\ai-service.env'),
     [switch]$BatCongQuangCao,
     [switch]$TatCongQuangCao,
-    [string]$DiaChiTaiApp = 'https://github.com/Nho2708/FE_Cultural_Heritage-/releases/latest/download/diviet.apk'
+    [string]$DiaChiTaiApp = 'https://github.com/Nho2708/FE_Cultural_Heritage/releases/latest/download/diviet.apk'
 )
 
 . (Join-Path $PSScriptRoot 'chung.ps1')

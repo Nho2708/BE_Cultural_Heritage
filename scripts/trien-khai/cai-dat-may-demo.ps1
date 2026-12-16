@@ -215,8 +215,8 @@ if ($BoQuaRunner) {
 } else {
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'Không thấy gh (GitHub CLI) trong PATH.' }
     $cacRunner = @(
-        @{ Ten = 'may-demo-api'; Repo = 'Nho2708/BE_Cultural_Heritage-'; Thu = 'C:\actions-runner\api' },
-        @{ Ten = 'may-demo-web'; Repo = 'Nho2708/FE_Cultural_Heritage-'; Thu = 'C:\actions-runner\web' }
+        @{ Ten = 'may-demo-api'; Repo = 'Nho2708/BE_Cultural_Heritage'; Thu = 'C:\actions-runner\api' },
+        @{ Ten = 'may-demo-web'; Repo = 'Nho2708/FE_Cultural_Heritage'; Thu = 'C:\actions-runner\web' }
     )
     $canTai = @($cacRunner | Where-Object { -not (Test-Path (Join-Path $_.Thu '.runner')) -and -not (Test-Path (Join-Path $_.Thu 'config.cmd')) })
     $zip = $null

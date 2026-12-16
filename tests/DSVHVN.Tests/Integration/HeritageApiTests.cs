@@ -8,6 +8,7 @@ using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Lessons;
 using DSVHVN.Domain.Questions;
 using DSVHVN.Domain.Rules;
+using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -736,7 +737,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
 
         await factory.WithDbAsync(async db =>
         {
-            var schoolClass = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "8A1", Grade = 8 };
+            var schoolClass = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "8A1", Grade = 8, SchoolYear = TestSchoolYears.For(db, org.Id) };
             db.Classes.Add(schoolClass);
             var lesson = new Lesson { TeacherId = teacher.Id, Class = schoolClass, Title = "Bài về di sản", Status = ContentStatus.DRAFT };
             lesson.Heritages.Add(new LessonHeritage { HeritageId = h.Id });

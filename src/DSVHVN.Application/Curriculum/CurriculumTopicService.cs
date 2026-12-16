@@ -13,20 +13,25 @@ namespace DSVHVN.Application.Curriculum;
 /// <summary>
 /// Chủ đề chương trình môn học (bản gọn). Giáo viên chọn di sản theo chủ đề của môn đang dạy: chỉ thấy chủ đề đang dùng và di sản đang xuất bản.
 /// Quản trị hệ thống thêm, sửa, ngừng dùng, dùng lại chủ đề và thay toàn bộ danh sách di sản của chủ đề (mọi di sản chưa xóa). Không xóa cứng chủ đề:
-/// ngừng dùng thì ẩn với giáo viên nhưng giữ liên kết. (khối, môn, chủ đề lớn, nội dung) không trùng. Mọi thay đổi ghi nhật ký thao tác.
+/// ngừng dùng thì ẩn với giáo viên nhưng giữ liên kết. Mỗi chủ đề thuộc một môn của khối 6-12; (môn của khối, chủ đề lớn, nội dung) không trùng.
+/// Môn của khối hoặc môn học đã ngừng dùng thì chủ đề của nó cũng ẩn với giáo viên. Mọi thay đổi ghi nhật ký thao tác.
 /// </summary>
 public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator validator, IAuditLogger audit)
 {
     // ---- Giáo viên ----
 
-    /// <summary>Chủ đề đang dùng (lọc theo khối nếu có), theo khối rồi thứ tự trong chương trình; số di sản chỉ đếm di sản đang xuất bản.</summary>
-    public async Task<TeacherCurriculumTopicListDto> ListForTeacherAsync(Actor actor, int? grade, CancellationToken ct)
+    /// <summary>
+    /// Chủ đề đang dùng của môn đang dùng (lọc theo khối, theo môn của khối nếu có), theo khối rồi thứ tự trong chương trình;
+    /// số di sản chỉ đếm di sản đang xuất bản.
+    /// </summary>
+    public async Task<TeacherCurriculumTopicListDto> ListForTeacherAsync(Actor actor, int? grade, CancellationToken ct, int? gradeSubjectId = null)
     {
         EnsureTeacher(actor);
         EnsureGrade(grade);
-        var topics = await db.CurriculumTopics.AsNoTracking()
-            .Where(t => t.IsActive && (grade == null || t.Grade == grade))
-            .OrderBy(t => t.Grade).ThenBy(t => t.SortOrder).ThenBy(t => t.Id)
+        var topics = await WithSubject(db.CurriculumTopics.AsNoTracking())
+            .Where(t => t.IsActive && t.GradeSubject!.IsActive && t.GradeSubject.Subject!.IsActive
+                        && (grade == null || t.GradeSubject.GradeId == grade) && (gradeSubjectId == null || t.GradeSubjectId == gradeSubjectId))
+            .OrderBy(t => t.GradeSubject!.GradeId).ThenBy(t => t.SortOrder).ThenBy(t => t.Id)
             .ToListAsync(ct);
         var counts = await HeritageCountsAsync(topics.Select(t => t.Id).ToList(), publishedOnly: true, ct);
         return new TeacherCurriculumTopicListDto(topics.Select(t => ToTeacherDto(t, counts.GetValueOrDefault(t.Id))).ToList());
@@ -37,7 +42,8 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
     {
         const string action = "xem di sản của chủ đề chương trình";
         EnsureTeacher(actor);
-        var topic = await db.CurriculumTopics.AsNoTracking().SingleOrDefaultAsync(t => t.Id == topicId && t.IsActive, ct)
+        var topic = await WithSubject(db.CurriculumTopics.AsNoTracking())
+                        .SingleOrDefaultAsync(t => t.Id == topicId && t.IsActive && t.GradeSubject!.IsActive && t.GradeSubject.Subject!.IsActive, ct)
                     ?? throw AppException.NotFound(Messages.CurriculumTopicNotFound(action));
         var cards = await db.HeritageCurriculumTopics.AsNoTracking()
             .Where(l => l.TopicId == topicId && l.Heritage!.DeletedAt == null && l.Heritage.Status == ContentStatus.PUBLISHED)
@@ -50,28 +56,37 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
 
     // ---- Quản trị hệ thống: chủ đề ----
 
-    /// <summary>Chủ đề của một khối hoặc mọi khối; chủ đề ngừng dùng chỉ hiện khi <paramref name="includeInactive"/>. Số di sản đếm mọi di sản chưa xóa.</summary>
-    public async Task<AdminCurriculumTopicListDto> ListForAdminAsync(Actor actor, int? grade, bool includeInactive, CancellationToken ct)
+    /// <summary>
+    /// Chủ đề của một khối hoặc mọi khối (lọc thêm theo môn của khối nếu có); chủ đề ngừng dùng chỉ hiện khi <paramref name="includeInactive"/>.
+    /// Số di sản đếm mọi di sản chưa xóa.
+    /// </summary>
+    public async Task<AdminCurriculumTopicListDto> ListForAdminAsync(Actor actor, int? grade, bool includeInactive, CancellationToken ct,
+        int? gradeSubjectId = null)
     {
         EnsureAdmin(actor);
         EnsureGrade(grade);
-        var topics = await db.CurriculumTopics.AsNoTracking()
-            .Where(t => (includeInactive || t.IsActive) && (grade == null || t.Grade == grade))
-            .OrderBy(t => t.Grade).ThenBy(t => t.SortOrder).ThenBy(t => t.Id)
+        var topics = await WithSubject(db.CurriculumTopics.AsNoTracking())
+            .Where(t => (includeInactive || t.IsActive) && (grade == null || t.GradeSubject!.GradeId == grade)
+                        && (gradeSubjectId == null || t.GradeSubjectId == gradeSubjectId))
+            .OrderBy(t => t.GradeSubject!.GradeId).ThenBy(t => t.SortOrder).ThenBy(t => t.Id)
             .ToListAsync(ct);
         var counts = await HeritageCountsAsync(topics.Select(t => t.Id).ToList(), publishedOnly: false, ct);
         return new AdminCurriculumTopicListDto(topics.Select(t => ToAdminDto(t, counts.GetValueOrDefault(t.Id))).ToList());
     }
 
-    /// <summary>Thêm chủ đề (đang dùng, chưa có di sản). Trùng (khối, môn, chủ đề lớn, nội dung) thì 409.</summary>
+    /// <summary>
+    /// Thêm chủ đề (đang dùng, chưa có di sản) vào một môn đang dùng của khối 6-12. Trùng (môn của khối, chủ đề lớn, nội dung) thì 409.
+    /// </summary>
     public async Task<AdminCurriculumTopicDto> CreateAsync(Actor actor, CurriculumTopicRequest request, CancellationToken ct)
     {
         EnsureAdmin(actor);
         await validator.EnsureValidAsync(request, ct);
+        var gradeSubject = await GradeSubjectForTopicAsync(request.GradeSubjectId!.Value, currentId: null, ct);
         await EnsureNotDuplicateAsync(request, exceptId: null, ct);
 
         var topic = new CurriculumTopic { IsActive = true };
         Apply(topic, request);
+        topic.GradeSubject = gradeSubject;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         db.CurriculumTopics.Add(topic);
         await db.SaveChangesAsync(ct);
@@ -87,10 +102,12 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
         EnsureAdmin(actor);
         await validator.EnsureValidAsync(request, ct);
         var topic = await FindAsync(id, "sửa chủ đề chương trình", ct);
+        var gradeSubject = await GradeSubjectForTopicAsync(request.GradeSubjectId!.Value, topic.GradeSubjectId, ct);
         await EnsureNotDuplicateAsync(request, exceptId: id, ct);
 
         var before = Snapshot(topic);
         Apply(topic, request);
+        topic.GradeSubject = gradeSubject;
         audit.Record(AuditAction.CURRICULUM_TOPIC_UPDATED, AuditTargets.CurriculumTopics, topic.Id, actor, before, Snapshot(topic));
         await db.SaveChangesAsync(ct);
         return await AdminDtoAsync(topic, ct);
@@ -124,7 +141,7 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
     public async Task<AdminCurriculumTopicHeritagesDto> GetHeritagesForAdminAsync(Actor actor, int id, CancellationToken ct)
     {
         EnsureAdmin(actor);
-        var topic = await db.CurriculumTopics.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct)
+        var topic = await WithSubject(db.CurriculumTopics.AsNoTracking()).SingleOrDefaultAsync(t => t.Id == id, ct)
                     ?? throw AppException.NotFound(Messages.CurriculumTopicNotFound("xem di sản của chủ đề chương trình"));
         return await HeritagesDtoAsync(topic, ct);
     }
@@ -181,13 +198,32 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
     }
 
     private async Task<CurriculumTopic> FindAsync(int id, string action, CancellationToken ct) =>
-        await db.CurriculumTopics.SingleOrDefaultAsync(t => t.Id == id, ct)
+        await WithSubject(db.CurriculumTopics).SingleOrDefaultAsync(t => t.Id == id, ct)
         ?? throw AppException.NotFound(Messages.CurriculumTopicNotFound(action));
+
+    /// <summary>Nạp kèm môn của khối và môn học để đọc tên môn, khối của chủ đề.</summary>
+    internal static IQueryable<CurriculumTopic> WithSubject(IQueryable<CurriculumTopic> topics) =>
+        topics.Include(t => t.GradeSubject).ThenInclude(gs => gs!.Subject);
+
+    /// <summary>
+    /// Môn của khối mà chủ đề thuộc về: phải có, thuộc khối 6-12 và (khi đổi sang môn khác hoặc thêm mới) môn của khối và môn học đều đang dùng.
+    /// Giữ nguyên môn hiện tại của chủ đề thì không đòi đang dùng, để sửa được chủ đề của môn đã ngừng.
+    /// </summary>
+    private async Task<GradeSubject> GradeSubjectForTopicAsync(int gradeSubjectId, int? currentId, CancellationToken ct)
+    {
+        var gradeSubject = await db.GradeSubjects.Include(gs => gs.Subject).SingleOrDefaultAsync(gs => gs.Id == gradeSubjectId, ct)
+                           ?? throw AppException.Validation("gradeSubjectId", Messages.GradeSubjectMissing);
+        if (!CurriculumRules.IsValidTopicGrade(gradeSubject.GradeId))
+            throw AppException.Validation("gradeSubjectId", Messages.Invalid("Môn học của khối",
+                $"chủ đề chương trình chỉ thuộc khối {CurriculumRules.MinTopicGrade} đến {CurriculumRules.MaxTopicGrade}"));
+        if (gradeSubject.Id != currentId && !(gradeSubject.IsActive && gradeSubject.Subject!.IsActive))
+            throw AppException.Validation("gradeSubjectId", Messages.GradeSubjectInactive(gradeSubject.Subject!.Name, gradeSubject.GradeId));
+        return gradeSubject;
+    }
 
     private static void Apply(CurriculumTopic topic, CurriculumTopicRequest request)
     {
-        topic.Subject = request.Subject!.Trim();
-        topic.Grade = (byte)request.Grade!.Value;
+        topic.GradeSubjectId = request.GradeSubjectId!.Value;
         topic.GroupTitle = request.GroupTitle!.Trim();
         topic.Title = request.Title!.Trim();
         topic.Description = ValidationRules.TrimToNull(request.Description);
@@ -197,21 +233,21 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
     }
 
     /// <summary>
-    /// Trùng khi cùng khối, môn, chủ đề lớn và nội dung (không phân biệt hoa thường và dấu). So trong bộ nhớ trên các chủ đề cùng khối
+    /// Trùng khi cùng môn của khối, chủ đề lớn và nội dung (không phân biệt hoa thường và dấu). So trong bộ nhớ trên các chủ đề cùng môn của khối
     /// để cùng một kết quả trên SQL Server (collation Vietnamese_CI_AI) và SQLite; ràng buộc UNIQUE của CSDL là lớp chặn cuối.
     /// </summary>
     private async Task EnsureNotDuplicateAsync(CurriculumTopicRequest request, int? exceptId, CancellationToken ct)
     {
-        var grade = (byte)request.Grade!.Value;
-        var sameGrade = await db.CurriculumTopics.AsNoTracking().Where(t => t.Grade == grade && t.Id != exceptId)
-            .Select(t => new { t.Subject, t.GroupTitle, t.Title }).ToListAsync(ct);
-        var key = Key(request.Subject, request.GroupTitle, request.Title);
-        if (sameGrade.Any(t => Key(t.Subject, t.GroupTitle, t.Title) == key))
+        var gradeSubjectId = request.GradeSubjectId!.Value;
+        var sameSubject = await db.CurriculumTopics.AsNoTracking().Where(t => t.GradeSubjectId == gradeSubjectId && t.Id != exceptId)
+            .Select(t => new { t.GroupTitle, t.Title }).ToListAsync(ct);
+        var key = Key(request.GroupTitle, request.Title);
+        if (sameSubject.Any(t => Key(t.GroupTitle, t.Title) == key))
             throw AppException.Conflict("title", Messages.CurriculumTopicTaken(request.Title!.Trim()));
     }
 
-    private static string Key(string? subject, string? groupTitle, string? title) =>
-        string.Join('\u001f', SearchText.Fold(subject?.Trim()), SearchText.Fold(groupTitle?.Trim()), SearchText.Fold(title?.Trim()));
+    private static string Key(string? groupTitle, string? title) =>
+        string.Join('\u001f', SearchText.Fold(groupTitle?.Trim()), SearchText.Fold(title?.Trim()));
 
     private async Task<Dictionary<int, int>> HeritageCountsAsync(IReadOnlyCollection<int> topicIds, bool publishedOnly, CancellationToken ct)
     {
@@ -239,14 +275,21 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
     }
 
     private static TeacherCurriculumTopicDto ToTeacherDto(CurriculumTopic t, int heritageCount) =>
-        new(t.Id, t.Subject, t.Grade, t.GroupTitle, t.Title, t.Description, t.LocalProvince, heritageCount);
+        new(t.Id, SubjectOf(t), GradeOf(t), t.GroupTitle, t.Title, t.Description, t.LocalProvince, heritageCount, t.GradeSubjectId);
 
     private static AdminCurriculumTopicDto ToAdminDto(CurriculumTopic t, int heritageCount) =>
-        new(t.Id, t.Subject, t.Grade, t.GroupTitle, t.Title, t.Description, t.LocalProvince, heritageCount, t.SortOrder, t.SourceUrl, t.IsActive);
+        new(t.Id, SubjectOf(t), GradeOf(t), t.GroupTitle, t.Title, t.Description, t.LocalProvince, heritageCount, t.SortOrder, t.SourceUrl, t.IsActive,
+            t.GradeSubjectId);
+
+    private static string SubjectOf(CurriculumTopic t) => t.GradeSubject?.Subject?.Name
+        ?? throw new InvalidOperationException("Chủ đề chưa nạp kèm môn học.");
+
+    private static int GradeOf(CurriculumTopic t) => t.GradeSubject?.GradeId
+        ?? throw new InvalidOperationException("Chủ đề chưa nạp kèm môn của khối.");
 
     private static object Snapshot(CurriculumTopic t) => new
     {
-        subject = t.Subject, grade = t.Grade, groupTitle = t.GroupTitle, title = t.Title, description = t.Description,
+        gradeSubjectId = t.GradeSubjectId, subject = t.GradeSubject?.Subject?.Name, grade = t.GradeSubject?.GradeId, groupTitle = t.GroupTitle, title = t.Title, description = t.Description,
         localProvince = t.LocalProvince, sortOrder = t.SortOrder, sourceUrl = t.SourceUrl, isActive = t.IsActive,
     };
 }
@@ -267,12 +310,13 @@ internal static class CurriculumTopicLookup
             where ids.Contains(lh.LessonId) && lh.Heritage!.DeletedAt == null && link.Topic!.IsActive
             select new
             {
-                lh.LessonId, link.Topic!.Id, link.Topic.Subject, link.Topic.Grade, link.Topic.GroupTitle, link.Topic.Title, link.Topic.SortOrder,
+                lh.LessonId, link.Topic!.Id, Subject = link.Topic.GradeSubject!.Subject!.Name, Grade = (int)link.Topic.GradeSubject.GradeId,
+                link.Topic.GradeSubjectId, link.Topic.GroupTitle, link.Topic.Title, link.Topic.SortOrder,
             }).Distinct().ToListAsync(ct);
 
         return rows.Where(r => r.Grade == grades[r.LessonId])
             .OrderBy(r => r.Grade).ThenBy(r => r.SortOrder).ThenBy(r => r.Id)
             .GroupBy(r => r.LessonId)
-            .ToDictionary(g => g.Key, g => g.Select(r => new CurriculumTopicBriefDto(r.Id, r.Subject, r.Grade, r.GroupTitle, r.Title)).ToList());
+            .ToDictionary(g => g.Key, g => g.Select(r => new CurriculumTopicBriefDto(r.Id, r.Subject, r.Grade, r.GroupTitle, r.Title, r.GradeSubjectId)).ToList());
     }
 }

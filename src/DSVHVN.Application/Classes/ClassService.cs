@@ -16,7 +16,7 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
 {
     public async Task<ClassPageDto> ListAsync(Actor actor, ClassListQuery query, CancellationToken ct)
     {
-        var classes = db.ClassesOf(actor).AsNoTracking();
+        var classes = db.ClassesOf(actor).AsNoTracking().Include(c => c.SchoolYear).AsQueryable();
         if (!string.IsNullOrWhiteSpace(query.Keyword))
         {
             var keyword = query.Keyword.Trim();
@@ -25,12 +25,13 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         if (!string.IsNullOrWhiteSpace(query.SchoolYear))
         {
             var year = query.SchoolYear.Trim();
-            classes = classes.Where(c => c.SchoolYear == year);
+            classes = classes.Where(c => c.SchoolYear!.Name == year);
         }
+        if (query.SchoolYearId is { } yearId) classes = classes.Where(c => c.SchoolYearId == yearId);
         if (query.Grade is { } grade) classes = classes.Where(c => c.Grade == grade);
 
         var rows = classes
-            .OrderByDescending(c => c.SchoolYear).ThenBy(c => c.Grade).ThenBy(c => c.Name).ThenBy(c => c.Id)
+            .OrderByDescending(c => c.SchoolYear!.StartDate).ThenByDescending(c => c.SchoolYear!.Name).ThenBy(c => c.Grade).ThenBy(c => c.Name).ThenBy(c => c.Id)
             .Select(c => new ClassRow(
                 c,
                 db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive),
@@ -47,9 +48,11 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
     public async Task<ClassDto> GetAsync(Actor actor, long classId, CancellationToken ct)
     {
         var c = await db.FindClassAsync(actor, classId, "xem lớp", tracking: false, ct);
+        c.SchoolYear = await db.SchoolYears.AsNoTracking().SingleAsync(y => y.Id == c.SchoolYearId, ct);
         return await ToDtoAsync(c, ct);
     }
 
+    /// <summary>Tạo lớp trong một năm học đang mở của trường mình. Năm học của trường khác trả 400, năm học đã đóng trả 422.</summary>
     public async Task<ClassDto> CreateAsync(Actor actor, ClassRequest request, CancellationToken ct)
     {
         if (actor.Role != RoleCode.TEACHER) throw AppException.Forbidden(Messages.Forbidden);
@@ -57,20 +60,24 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         await validator.EnsureValidAsync(request, ct);
 
         var name = request.Name!.Trim();
-        var year = request.SchoolYear!.Trim();
-        await EnsureNameFreeAsync(actor, name, year, exceptClassId: null, ct);
+        var year = await SchoolYearOfAsync(orgId, request.SchoolYearId!.Value, ct);
+        if (year.Status != SchoolYearStatus.ACTIVE)
+            throw AppException.BusinessRule(Messages.SchoolYearClosed("tạo lớp", year.Name));
+        await EnsureNameFreeAsync(actor, name, year.Id, exceptClassId: null, ct);
 
         var schoolClass = new SchoolClass
         {
-            OrganizationId = orgId, TeacherId = actor.UserId, Name = name, Grade = (byte)request.Grade!.Value, SchoolYear = year,
+            OrganizationId = orgId, TeacherId = actor.UserId, Name = name, Grade = (byte)request.Grade!.Value, SchoolYearId = year.Id,
         };
         db.Classes.Add(schoolClass);
         await db.SaveChangesAsync(ct);
+        schoolClass.SchoolYear = year;
         return ClassDto.From(schoolClass, 0, 0, 0);
     }
 
     /// <summary>
-    /// Sửa tên, năm học, khối lớp. Sửa khối lớp sang cấp khác khi lớp đã có bài học thì phải có lời xác nhận
+    /// Sửa tên, năm học, khối lớp. Chuyển lớp sang năm học khác thì năm học mới phải đang mở; giữ năm học cũ thì sửa được cả khi năm học đã đóng.
+    /// Sửa khối lớp sang cấp khác khi lớp đã có bài học thì phải có lời xác nhận
     /// (<see cref="ClassRequest.ConfirmLevelChange"/>): giao diện học của học sinh đổi theo cấp mới từ lần tải trang hoặc mở app kế tiếp,
     /// bài học và bài kiểm tra đã tạo giữ nguyên nội dung.
     /// </summary>
@@ -80,9 +87,11 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         var schoolClass = await db.FindClassAsync(actor, classId, "sửa lớp", tracking: true, ct);
 
         var name = request.Name!.Trim();
-        var year = request.SchoolYear!.Trim();
+        var year = await SchoolYearOfAsync(schoolClass.OrganizationId, request.SchoolYearId!.Value, ct);
+        if (year.Id != schoolClass.SchoolYearId && year.Status != SchoolYearStatus.ACTIVE)
+            throw AppException.BusinessRule(Messages.SchoolYearClosed("chuyển lớp sang năm học này", year.Name));
         var newGrade = (byte)request.Grade!.Value;
-        await EnsureNameFreeAsync(actor, name, year, schoolClass.Id, ct);
+        await EnsureNameFreeAsync(actor, name, year.Id, schoolClass.Id, ct);
 
         var oldLevel = SchoolClass.SchoolLevelOf(schoolClass.Grade);
         var newLevel = SchoolClass.SchoolLevelOf(newGrade);
@@ -91,6 +100,7 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
             throw new AppException(422, Messages.ClassLevelChangeNeedsConfirmation(schoolClass.Name ?? string.Empty, oldLevel, newLevel));
 
         schoolClass.Name = name;
+        schoolClass.SchoolYearId = year.Id;
         schoolClass.SchoolYear = year;
         schoolClass.Grade = newGrade;
         await db.SaveChangesAsync(ct);
@@ -124,11 +134,16 @@ public sealed class ClassService(IAppDbContext db, RequestValidator validator, I
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>Năm học của trường; mã của trường khác hoặc không có thì 400 ở trường <c>schoolYearId</c>.</summary>
+    private async Task<SchoolYear> SchoolYearOfAsync(long orgId, long schoolYearId, CancellationToken ct) =>
+        await db.SchoolYears.SingleOrDefaultAsync(y => y.Id == schoolYearId && y.OrganizationId == orgId, ct)
+        ?? throw AppException.Validation("schoolYearId", Messages.SchoolYearMissing);
+
     // Tên lớp không trùng trong cùng giáo viên và năm học (lớp chưa xóa).
-    private async Task EnsureNameFreeAsync(Actor actor, string name, string year, long? exceptClassId, CancellationToken ct)
+    private async Task EnsureNameFreeAsync(Actor actor, string name, long schoolYearId, long? exceptClassId, CancellationToken ct)
     {
         var lowered = name.ToLower();
-        var taken = await db.ClassesOf(actor).AnyAsync(c => c.SchoolYear == year && c.Name != null
+        var taken = await db.ClassesOf(actor).AnyAsync(c => c.SchoolYearId == schoolYearId && c.Name != null
             && c.Name.ToLower() == lowered && (exceptClassId == null || c.Id != exceptClassId), ct);
         if (taken)
             throw AppException.Conflict("name", Messages.ClassNameTaken(name));

@@ -302,6 +302,44 @@ public static class Messages
     /// <summary>404: không có chủ đề chương trình (hoặc chủ đề đã ngừng dùng khi giáo viên xem).</summary>
     public static AppMessage CurriculumTopicNotFound(string action) => NotFound(action, "chủ đề chương trình");
 
+    // ---- Khối, môn học, năm học ----
+
+    /// <summary>400: mã môn của khối không có.</summary>
+    public static readonly AppMessage GradeSubjectMissing = Invalid("Môn học của khối", "không tồn tại");
+
+    /// <summary>400: chọn môn của khối (hoặc môn học) đã ngừng dùng cho chủ đề mới.</summary>
+    public static AppMessage GradeSubjectInactive(string subject, int grade) =>
+        Invalid("Môn học của khối", $"môn {subject} của khối {grade} đang ngừng dùng");
+
+    /// <summary>409: đã có môn học cùng tên (không phân biệt hoa thường và dấu).</summary>
+    public static AppMessage SubjectTaken(string name) => Duplicate("Tên môn học", $"đã có môn \"{name}\"");
+
+    /// <summary>404: không có môn học.</summary>
+    public static AppMessage SubjectNotFound(string action) => NotFound(action, "môn học");
+
+    /// <summary>404: không có môn của khối.</summary>
+    public static AppMessage GradeSubjectNotFound(string action) => NotFound(action, "môn học của khối");
+
+    /// <summary>409: khối đã có môn này (đang dùng).</summary>
+    public static AppMessage GradeSubjectTaken(string subject, int grade) => Duplicate("Môn học", $"khối {grade} đã có môn {subject}");
+
+    /// <summary>409: trường đã có năm học cùng tên.</summary>
+    public static AppMessage SchoolYearTaken(string name) => Duplicate("Năm học", $"trường đã có năm học {name}");
+
+    /// <summary>404: không có năm học của trường mình.</summary>
+    public static AppMessage SchoolYearNotFound(string action) => NotFound(action, "năm học của trường bạn");
+
+    /// <summary>422: năm học đã đóng không nhận lớp mới (tạo lớp hoặc chuyển lớp sang năm học đó).</summary>
+    public static AppMessage SchoolYearClosed(string action, string name) =>
+        Blocked(action, $"Năm học {name} đã đóng. Hãy chọn năm học đang mở hoặc nhờ quản trị trường mở lại năm học.");
+
+    /// <summary>422: đổi tên năm học đã có lớp.</summary>
+    public static AppMessage SchoolYearRenameBlocked(string name, int classCount) =>
+        Blocked("đổi tên năm học", $"Năm học {name} đã có {classCount} lớp; chỉ sửa được ngày bắt đầu và ngày kết thúc.");
+
+    /// <summary>400: mã năm học gửi lên không phải năm học của trường mình.</summary>
+    public static readonly AppMessage SchoolYearMissing = Invalid("Năm học", "không phải năm học của trường bạn");
+
     /// <summary>400: danh sách di sản của chủ đề có di sản không tồn tại hoặc đã xóa.</summary>
     public static AppMessage CurriculumHeritagesMissing(int count) =>
         Invalid("Danh sách di sản", $"có {count} di sản không tồn tại hoặc đã bị xóa");

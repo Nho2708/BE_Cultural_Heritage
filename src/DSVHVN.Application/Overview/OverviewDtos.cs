@@ -40,7 +40,8 @@ public sealed record OverviewClassDto(
     string? SchoolYear,
     int ActiveStudents,
     int FinishedAttempts,
-    decimal? AveragePercent);
+    decimal? AveragePercent,
+    long SchoolYearId);
 
 /// <summary>Học sinh đang hoạt động: tổng, số đã đăng nhập ít nhất một lần và số chưa đăng nhập lần nào (chưa có <c>last_login_at</c>).</summary>
 public sealed record OverviewStudentsDto(int Active, int LoggedIn, int NeverLoggedIn);

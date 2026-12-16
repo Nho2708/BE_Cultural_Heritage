@@ -123,7 +123,7 @@ public sealed class LessonSampleService(
         {
             // Chủ đề của bài: chủ đề đang dùng, cùng khối với lớp của bài và gắn với ít nhất một di sản của bài.
             lessonsQuery = lessonsQuery.Where(x =>
-                db.CurriculumTopics.Any(t => t.Id == topicId && t.IsActive && t.Grade == x.Class!.Grade)
+                db.CurriculumTopics.Any(t => t.Id == topicId && t.IsActive && t.GradeSubject!.GradeId == x.Class!.Grade)
                 && x.Heritages.Any(h => h.Heritage!.DeletedAt == null
                                         && db.HeritageCurriculumTopics.Any(l => l.TopicId == topicId && l.HeritageId == h.HeritageId)));
         }

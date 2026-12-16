@@ -96,6 +96,7 @@ public sealed class StudentAuthService(
         var student = await db.Students
             .Include(s => s.User)
             .Include(s => s.Class).ThenInclude(c => c!.Teacher)
+            .Include(s => s.Class).ThenInclude(c => c!.SchoolYear)
             .SingleOrDefaultAsync(s => s.StudentCode == code && s.DeletedAt == null && s.User!.DeletedAt == null, ct);
 
         var teacher = student?.Class?.Teacher;
@@ -175,6 +176,7 @@ public sealed class StudentAuthService(
         var query = db.Students
             .Include(s => s.User).ThenInclude(u => u!.Organization)
             .Include(s => s.Class).ThenInclude(c => c!.Teacher)
+            .Include(s => s.Class).ThenInclude(c => c!.SchoolYear)
             .Include(s => s.Class).ThenInclude(c => c!.Organization)
             .Where(s => s.UserId == userId);
         if (!tracking) query = query.AsNoTracking();

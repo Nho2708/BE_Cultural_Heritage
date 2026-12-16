@@ -33,9 +33,10 @@ public sealed class CurriculumTopicServiceTests : IDisposable
 
     private Task<T> Svc<T>(Func<CurriculumTopicService, Task<T>> action) => _h.Service(action);
 
-    private static CurriculumTopicRequest Req(string title = "Thăng Long - Hà Nội", int? grade = 7, string subject = "Lịch sử",
+    // Môn nạp sẵn của khối g có mã môn của khối là g (khối 6-9 Lịch sử và Địa lí, 10-12 Lịch sử).
+    private static CurriculumTopicRequest Req(string title = "Thăng Long - Hà Nội", int? grade = 7,
         string group = "Việt Nam từ thế kỉ X đến thế kỉ XVI", bool? local = false, int? order = 1) =>
-        new(subject, grade, group, title, "Mô tả", local, order, "https://example.org");
+        new(grade, group, title, "Mô tả", local, order, "https://example.org");
 
     private async Task<long> AddHeritageAsync(string slug, ContentStatus status, bool deleted = false) =>
         await _h.QueryAsync(async db =>
@@ -93,10 +94,10 @@ public sealed class CurriculumTopicServiceTests : IDisposable
     public async Task An_empty_request_reports_every_required_field_and_saves_nothing()
     {
         var ex = await Assert.ThrowsAsync<AppException>(() => _h.Service<CurriculumTopicService>(s => s.CreateAsync(_admin,
-            new CurriculumTopicRequest(null, null, null, null, null, null, null, null), default)));
+            new CurriculumTopicRequest(null, null, null, null, null, null, null), default)));
 
         Assert.Equal(400, ex.StatusCode);
-        Assert.Equal(["grade", "groupTitle", "localProvince", "sortOrder", "subject", "title"], ex.Errors!.Keys.Order().ToArray());
+        Assert.Equal(["gradeSubjectId", "groupTitle", "localProvince", "sortOrder", "title"], ex.Errors!.Keys.Order().ToArray());
         Assert.Empty(await _h.QueryAsync(db => db.CurriculumTopics.ToListAsync()));
         Assert.Empty(await _h.QueryAsync(db => db.AuditLogs.ToListAsync()));
     }
@@ -147,7 +148,7 @@ public sealed class CurriculumTopicServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Duplicates_are_compared_inside_the_same_grade_ignoring_case_and_accents_and_edits_can_keep_their_own_key()
+    public async Task Duplicates_are_compared_inside_the_same_grade_subject_ignoring_case_and_accents_and_edits_can_keep_their_own_key()
     {
         var first = await Svc(s => s.CreateAsync(_admin, Req("Đền Hùng", 6), default));
         await Svc(s => s.CreateAsync(_admin, Req("Đền Hùng", 7), default));   // khối khác: không trùng

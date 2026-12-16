@@ -394,10 +394,9 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("organization_id");
 
-                    b.Property<string>("SchoolYear")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("school_year");
+                    b.Property<long>("SchoolYearId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("school_year_id");
 
                     b.Property<long>("TeacherId")
                         .HasColumnType("bigint")
@@ -411,13 +410,78 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("PK_classes");
 
+                    b.HasIndex("Grade");
+
                     b.HasIndex("OrganizationId");
+
+                    b.HasIndex("SchoolYearId");
 
                     b.HasIndex("TeacherId");
 
                     b.ToTable("classes", null, t =>
                         {
                             t.HasCheckConstraint("CK_classes_grade", "[grade] BETWEEN 1 AND 12");
+                        });
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Classes.SchoolYear", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("name");
+
+                    b.Property<long>("OrganizationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("PK_school_years");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("UX_school_years_organization_name");
+
+                    b.ToTable("school_years", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_school_years_dates", "[end_date] > [start_date]");
+
+                            t.HasCheckConstraint("CK_school_years_name", "CASE WHEN [name] LIKE '[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]' THEN CASE WHEN CAST(SUBSTRING([name], 6, 4) AS int) = CAST(SUBSTRING([name], 1, 4) AS int) + 1 THEN 1 ELSE 0 END ELSE 0 END = 1");
+
+                            t.HasCheckConstraint("CK_school_years_status", "[status] IN ('ACTIVE', 'CLOSED')");
                         });
                 });
 
@@ -503,9 +567,9 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(1000)")
                         .HasColumnName("description");
 
-                    b.Property<byte>("Grade")
-                        .HasColumnType("tinyint")
-                        .HasColumnName("grade");
+                    b.Property<int>("GradeSubjectId")
+                        .HasColumnType("int")
+                        .HasColumnName("grade_subject_id");
 
                     b.Property<string>("GroupTitle")
                         .IsRequired()
@@ -532,12 +596,6 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(500)")
                         .HasColumnName("source_url");
 
-                    b.Property<string>("Subject")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)")
-                        .HasColumnName("subject");
-
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -552,13 +610,231 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("PK_curriculum_topics");
 
-                    b.HasIndex("Grade", "Subject", "GroupTitle", "Title")
+                    b.HasIndex("GradeSubjectId", "GroupTitle", "Title")
                         .IsUnique()
                         .HasDatabaseName("UX_curriculum_topics_grade_subject_group_title");
 
-                    b.ToTable("curriculum_topics", null, t =>
+                    b.ToTable("curriculum_topics", (string)null);
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Curriculum.Grade", b =>
+                {
+                    b.Property<byte>("Id")
+                        .HasColumnType("tinyint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("name");
+
+                    b.Property<byte>("SchoolLevel")
+                        .HasColumnType("tinyint")
+                        .HasColumnName("school_level");
+
+                    b.HasKey("Id")
+                        .HasName("PK_grades");
+
+                    b.ToTable("grades", null, t =>
                         {
-                            t.HasCheckConstraint("CK_curriculum_topics_grade", "[grade] BETWEEN 6 AND 12");
+                            t.HasCheckConstraint("CK_grades_id", "[id] BETWEEN 1 AND 12");
+
+                            t.HasCheckConstraint("CK_grades_school_level", "[school_level] BETWEEN 1 AND 3");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (byte)1,
+                            Name = "Khối 1",
+                            SchoolLevel = (byte)1
+                        },
+                        new
+                        {
+                            Id = (byte)2,
+                            Name = "Khối 2",
+                            SchoolLevel = (byte)1
+                        },
+                        new
+                        {
+                            Id = (byte)3,
+                            Name = "Khối 3",
+                            SchoolLevel = (byte)1
+                        },
+                        new
+                        {
+                            Id = (byte)4,
+                            Name = "Khối 4",
+                            SchoolLevel = (byte)1
+                        },
+                        new
+                        {
+                            Id = (byte)5,
+                            Name = "Khối 5",
+                            SchoolLevel = (byte)1
+                        },
+                        new
+                        {
+                            Id = (byte)6,
+                            Name = "Khối 6",
+                            SchoolLevel = (byte)2
+                        },
+                        new
+                        {
+                            Id = (byte)7,
+                            Name = "Khối 7",
+                            SchoolLevel = (byte)2
+                        },
+                        new
+                        {
+                            Id = (byte)8,
+                            Name = "Khối 8",
+                            SchoolLevel = (byte)2
+                        },
+                        new
+                        {
+                            Id = (byte)9,
+                            Name = "Khối 9",
+                            SchoolLevel = (byte)2
+                        },
+                        new
+                        {
+                            Id = (byte)10,
+                            Name = "Khối 10",
+                            SchoolLevel = (byte)3
+                        },
+                        new
+                        {
+                            Id = (byte)11,
+                            Name = "Khối 11",
+                            SchoolLevel = (byte)3
+                        },
+                        new
+                        {
+                            Id = (byte)12,
+                            Name = "Khối 12",
+                            SchoolLevel = (byte)3
+                        });
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Curriculum.GradeSubject", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<byte>("GradeId")
+                        .HasColumnType("tinyint")
+                        .HasColumnName("grade_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active")
+                        .HasDefaultValueSql("1");
+
+                    b.Property<int>("SubjectId")
+                        .HasColumnType("int")
+                        .HasColumnName("subject_id");
+
+                    b.HasKey("Id")
+                        .HasName("PK_grade_subjects");
+
+                    b.HasIndex("SubjectId");
+
+                    b.HasIndex("GradeId", "SubjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_grade_subjects_grade_subject");
+
+                    b.ToTable("grade_subjects", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            GradeId = (byte)1,
+                            IsActive = true,
+                            SubjectId = 1
+                        },
+                        new
+                        {
+                            Id = 2,
+                            GradeId = (byte)2,
+                            IsActive = true,
+                            SubjectId = 1
+                        },
+                        new
+                        {
+                            Id = 3,
+                            GradeId = (byte)3,
+                            IsActive = true,
+                            SubjectId = 1
+                        },
+                        new
+                        {
+                            Id = 4,
+                            GradeId = (byte)4,
+                            IsActive = true,
+                            SubjectId = 2
+                        },
+                        new
+                        {
+                            Id = 5,
+                            GradeId = (byte)5,
+                            IsActive = true,
+                            SubjectId = 2
+                        },
+                        new
+                        {
+                            Id = 6,
+                            GradeId = (byte)6,
+                            IsActive = true,
+                            SubjectId = 2
+                        },
+                        new
+                        {
+                            Id = 7,
+                            GradeId = (byte)7,
+                            IsActive = true,
+                            SubjectId = 2
+                        },
+                        new
+                        {
+                            Id = 8,
+                            GradeId = (byte)8,
+                            IsActive = true,
+                            SubjectId = 2
+                        },
+                        new
+                        {
+                            Id = 9,
+                            GradeId = (byte)9,
+                            IsActive = true,
+                            SubjectId = 2
+                        },
+                        new
+                        {
+                            Id = 10,
+                            GradeId = (byte)10,
+                            IsActive = true,
+                            SubjectId = 3
+                        },
+                        new
+                        {
+                            Id = 11,
+                            GradeId = (byte)11,
+                            IsActive = true,
+                            SubjectId = 3
+                        },
+                        new
+                        {
+                            Id = 12,
+                            GradeId = (byte)12,
+                            IsActive = true,
+                            SubjectId = 3
                         });
                 });
 
@@ -578,6 +854,73 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasIndex("TopicId");
 
                     b.ToTable("heritage_curriculum_topics", (string)null);
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Curriculum.Subject", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_active")
+                        .HasDefaultValueSql("1");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("PK_subjects");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("UX_subjects_name");
+
+                    b.ToTable("subjects", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            IsActive = true,
+                            Name = "Tự nhiên và Xã hội",
+                            SortOrder = 10
+                        },
+                        new
+                        {
+                            Id = 2,
+                            IsActive = true,
+                            Name = "Lịch sử và Địa lí",
+                            SortOrder = 20
+                        },
+                        new
+                        {
+                            Id = 3,
+                            IsActive = true,
+                            Name = "Lịch sử",
+                            SortOrder = 30
+                        });
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Guests.AdUnlock", b =>
@@ -3017,12 +3360,26 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("DSVHVN.Domain.Classes.SchoolClass", b =>
                 {
+                    b.HasOne("DSVHVN.Domain.Curriculum.Grade", null)
+                        .WithMany()
+                        .HasForeignKey("Grade")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_classes_grade");
+
                     b.HasOne("DSVHVN.Domain.Organizations.Organization", "Organization")
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_classes_organization_id");
+
+                    b.HasOne("DSVHVN.Domain.Classes.SchoolYear", "SchoolYear")
+                        .WithMany()
+                        .HasForeignKey("SchoolYearId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_classes_school_year_id");
 
                     b.HasOne("DSVHVN.Domain.Identity.User", "Teacher")
                         .WithMany()
@@ -3033,7 +3390,21 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
                     b.Navigation("Organization");
 
+                    b.Navigation("SchoolYear");
+
                     b.Navigation("Teacher");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Classes.SchoolYear", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Organizations.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_school_years_organization_id");
+
+                    b.Navigation("Organization");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Classes.Student", b =>
@@ -3055,6 +3426,39 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Class");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Curriculum.CurriculumTopic", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Curriculum.GradeSubject", "GradeSubject")
+                        .WithMany()
+                        .HasForeignKey("GradeSubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_curriculum_topics_grade_subject_id");
+
+                    b.Navigation("GradeSubject");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Curriculum.GradeSubject", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Curriculum.Grade", "Grade")
+                        .WithMany("Subjects")
+                        .HasForeignKey("GradeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_grade_subjects_grade_id");
+
+                    b.HasOne("DSVHVN.Domain.Curriculum.Subject", "Subject")
+                        .WithMany("Grades")
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_grade_subjects_subject_id");
+
+                    b.Navigation("Grade");
+
+                    b.Navigation("Subject");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Curriculum.HeritageCurriculumTopic", b =>
@@ -3691,6 +4095,16 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("DSVHVN.Domain.Curriculum.CurriculumTopic", b =>
                 {
                     b.Navigation("Heritages");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Curriculum.Grade", b =>
+                {
+                    b.Navigation("Subjects");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Curriculum.Subject", b =>
+                {
+                    b.Navigation("Grades");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Heritages.Heritage", b =>

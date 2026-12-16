@@ -34,15 +34,44 @@ public static class SchoolLevels
     };
 }
 
-/// <summary>Năm học dạng YYYY-YYYY gồm hai năm liên tiếp, ví dụ 2026-2027.</summary>
+/// <summary>
+/// Năm học của trường: tên dạng YYYY-YYYY gồm hai năm liên tiếp (ví dụ 2026-2027); ngày bắt đầu nằm trong năm đầu, ngày kết thúc nằm trong
+/// năm sau và sau ngày bắt đầu. Không ghi ngày thì mặc định 05/09 năm đầu đến 31/05 năm sau (lịch năm học phổ thông).
+/// </summary>
 public static partial class SchoolYearPolicy
 {
-    public static bool IsSatisfiedBy(string? schoolYear)
+    public const int NameMaxLength = 20;
+
+    public const int DefaultStartMonth = 9;
+    public const int DefaultStartDay = 5;
+    public const int DefaultEndMonth = 5;
+    public const int DefaultEndDay = 31;
+
+    public static bool IsSatisfiedBy(string? schoolYear) => FirstYearOf(schoolYear) is not null;
+
+    /// <summary>Năm đầu của tên năm học hợp lệ (2026 của "2026-2027"); tên sai dạng thì null.</summary>
+    public static int? FirstYearOf(string? schoolYear)
     {
         var match = Format().Match(schoolYear?.Trim() ?? string.Empty);
-        return match.Success
-               && int.Parse(match.Groups[2].ValueSpan, CultureInfo.InvariantCulture)
-               == int.Parse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture) + 1;
+        if (!match.Success) return null;
+        var first = int.Parse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture);
+        var second = int.Parse(match.Groups[2].ValueSpan, CultureInfo.InvariantCulture);
+        return second == first + 1 && first >= 1 ? first : null;
+    }
+
+    public static DateOnly DefaultStartDate(int firstYear) => new(firstYear, DefaultStartMonth, DefaultStartDay);
+
+    public static DateOnly DefaultEndDate(int firstYear) => new(firstYear + 1, DefaultEndMonth, DefaultEndDay);
+
+    /// <summary>Ngày hợp lệ với năm học <paramref name="firstYear"/>: bắt đầu trong năm đầu, kết thúc trong năm sau và sau ngày bắt đầu.</summary>
+    public static bool DatesFit(int firstYear, DateOnly start, DateOnly end) =>
+        start.Year == firstYear && end.Year == firstYear + 1 && end > start;
+
+    /// <summary>Tên năm học chứa một ngày: từ tháng 8 trở đi thuộc năm học bắt đầu năm đó, trước tháng 8 thuộc năm học bắt đầu năm trước.</summary>
+    public static string NameContaining(DateOnly day)
+    {
+        var first = day.Month >= 8 ? day.Year : day.Year - 1;
+        return $"{first}-{first + 1}";
     }
 
     [GeneratedRegex(@"^(\d{4})-(\d{4})$")]

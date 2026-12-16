@@ -8,10 +8,16 @@ namespace DSVHVN.Application.Curriculum;
 
 // Chủ đề chương trình môn học (bản gọn): giáo viên chọn di sản theo chủ đề của môn đang dạy; quản trị hệ thống quản lý chủ đề và danh sách di sản của từng chủ đề.
 
-/// <summary>Dạng ngắn của chủ đề, gắn vào chi tiết bài học, dòng thư viện bài mẫu và chi tiết di sản của quản trị (chỉ đọc).</summary>
-public sealed record CurriculumTopicBriefDto(int Id, string Subject, int Grade, string GroupTitle, string Title);
+/// <summary>
+/// Dạng ngắn của chủ đề, gắn vào chi tiết bài học, dòng thư viện bài mẫu và chi tiết di sản của quản trị (chỉ đọc).
+/// <c>Subject</c> và <c>Grade</c> đọc từ môn của khối (<c>GradeSubjectId</c>).
+/// </summary>
+public sealed record CurriculumTopicBriefDto(int Id, string Subject, int Grade, string GroupTitle, string Title, int GradeSubjectId);
 
-/// <summary>Chủ đề cho giáo viên chọn: chỉ chủ đề đang dùng; <c>HeritageCount</c> chỉ đếm di sản đang xuất bản.</summary>
+/// <summary>
+/// Chủ đề cho giáo viên chọn: chỉ chủ đề đang dùng của môn đang dùng; <c>HeritageCount</c> chỉ đếm di sản đang xuất bản.
+/// <c>Subject</c>, <c>Grade</c> chỉ đọc, lấy từ môn của khối <c>GradeSubjectId</c>.
+/// </summary>
 public sealed record TeacherCurriculumTopicDto(
     int Id,
     string Subject,
@@ -20,14 +26,18 @@ public sealed record TeacherCurriculumTopicDto(
     string Title,
     string? Description,
     bool LocalProvince,
-    int HeritageCount);
+    int HeritageCount,
+    int GradeSubjectId);
 
 public sealed record TeacherCurriculumTopicListDto(IReadOnlyList<TeacherCurriculumTopicDto> Items);
 
 /// <summary>Di sản của một chủ đề cho giáo viên: chủ đề và thẻ di sản như danh sách công khai (chỉ di sản đang xuất bản).</summary>
 public sealed record TeacherCurriculumTopicHeritagesDto(TeacherCurriculumTopicDto Topic, IReadOnlyList<HeritageCardDto> Items);
 
-/// <summary>Dòng của trang Chủ đề chương trình (quản trị hệ thống); <c>HeritageCount</c> đếm mọi di sản chưa xóa.</summary>
+/// <summary>
+/// Dòng của trang Chủ đề chương trình (quản trị hệ thống); <c>HeritageCount</c> đếm mọi di sản chưa xóa.
+/// <c>Subject</c>, <c>Grade</c> chỉ đọc, lấy từ môn của khối <c>GradeSubjectId</c>.
+/// </summary>
 public sealed record AdminCurriculumTopicDto(
     int Id,
     string Subject,
@@ -39,7 +49,8 @@ public sealed record AdminCurriculumTopicDto(
     int HeritageCount,
     int SortOrder,
     string? SourceUrl,
-    bool IsActive);
+    bool IsActive,
+    int GradeSubjectId);
 
 public sealed record AdminCurriculumTopicListDto(IReadOnlyList<AdminCurriculumTopicDto> Items);
 
@@ -49,12 +60,11 @@ public sealed record AdminCurriculumTopicHeritageDto(long Id, string? Slug, stri
 public sealed record AdminCurriculumTopicHeritagesDto(AdminCurriculumTopicDto Topic, IReadOnlyList<AdminCurriculumTopicHeritageDto> Items);
 
 /// <summary>
-/// Thêm hoặc sửa chủ đề: môn, khối 6-12 (cấp 2 và cấp 3), chủ đề lớn, nội dung, mô tả (không bắt buộc), "Địa phương em", thứ tự trong chương trình, nguồn (không bắt buộc).
-/// Độ dài theo cột: môn 100, chủ đề lớn 255, nội dung 255, mô tả 1000, nguồn 500.
+/// Thêm hoặc sửa chủ đề: môn của khối (<c>GradeSubjectId</c>, chỉ khối 6-12, cấp 2 và cấp 3), chủ đề lớn, nội dung, mô tả (không bắt buộc), "Địa phương em",
+/// thứ tự trong chương trình, nguồn (không bắt buộc). Độ dài theo cột: chủ đề lớn 255, nội dung 255, mô tả 1000, nguồn 500.
 /// </summary>
 public sealed record CurriculumTopicRequest(
-    string? Subject,
-    int? Grade,
+    int? GradeSubjectId,
     string? GroupTitle,
     string? Title,
     string? Description,
@@ -69,13 +79,11 @@ public sealed class CurriculumTopicRequestValidator : AbstractValidator<Curricul
 {
     public CurriculumTopicRequestValidator()
     {
-        RuleFor(x => x.Subject).RequiredText("môn học", "Môn học", CurriculumRules.SubjectMaxLength);
-
-        var gradeRequired = Messages.Required("khối");
-        var gradeInvalid = Messages.Invalid("Khối", $"phải là số nguyên từ {CurriculumRules.MinTopicGrade} đến {CurriculumRules.MaxTopicGrade}");
-        RuleFor(x => x.Grade).Cascade(CascadeMode.Stop)
-            .NotNull().WithErrorCode(gradeRequired.Code).WithMessage(gradeRequired.Text)
-            .Must(g => CurriculumRules.IsValidTopicGrade(g!.Value)).WithErrorCode(gradeInvalid.Code).WithMessage(gradeInvalid.Text);
+        var gradeSubjectRequired = Messages.Required("môn học của khối");
+        var gradeSubjectInvalid = Messages.Invalid("Môn học của khối", "phải là mã môn học của khối hợp lệ");
+        RuleFor(x => x.GradeSubjectId).Cascade(CascadeMode.Stop)
+            .NotNull().WithErrorCode(gradeSubjectRequired.Code).WithMessage(gradeSubjectRequired.Text)
+            .GreaterThan(0).WithErrorCode(gradeSubjectInvalid.Code).WithMessage(gradeSubjectInvalid.Text);
 
         RuleFor(x => x.GroupTitle).RequiredText("chủ đề lớn", "Chủ đề lớn", CurriculumRules.GroupTitleMaxLength);
         RuleFor(x => x.Title).RequiredText("nội dung chủ đề", "Nội dung chủ đề", CurriculumRules.TitleMaxLength);

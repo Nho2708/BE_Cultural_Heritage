@@ -93,6 +93,17 @@ public static class AuditLabels
         AuditAction.CURRICULUM_TOPIC_DEACTIVATED => "Ngừng dùng chủ đề chương trình",
         AuditAction.CURRICULUM_TOPIC_ACTIVATED => "Dùng lại chủ đề chương trình",
         AuditAction.CURRICULUM_TOPIC_HERITAGES_CHANGED => "Đổi danh sách di sản của chủ đề chương trình",
+        AuditAction.SUBJECT_CREATED => "Thêm môn học",
+        AuditAction.SUBJECT_UPDATED => "Sửa môn học",
+        AuditAction.SUBJECT_DEACTIVATED => "Ngừng dùng môn học",
+        AuditAction.SUBJECT_ACTIVATED => "Dùng lại môn học",
+        AuditAction.GRADE_SUBJECT_ADDED => "Gắn môn học cho khối",
+        AuditAction.GRADE_SUBJECT_DEACTIVATED => "Bỏ môn học khỏi khối",
+        AuditAction.GRADE_SUBJECT_ACTIVATED => "Gắn lại môn học cho khối",
+        AuditAction.SCHOOL_YEAR_CREATED => "Thêm năm học",
+        AuditAction.SCHOOL_YEAR_UPDATED => "Sửa năm học",
+        AuditAction.SCHOOL_YEAR_CLOSED => "Đóng năm học",
+        AuditAction.SCHOOL_YEAR_REOPENED => "Mở lại năm học",
         _ => action.ToString(),
     };
 

@@ -17,7 +17,10 @@ public sealed record StudentLoginRequest(string? StudentCode, string? Password);
 /// </summary>
 public sealed record StudentPasswordRequest(string? CurrentPassword, string? NewPassword, string? ConfirmNewPassword);
 
-/// <summary>Lớp của em: cấp học suy từ khối lớp, quyết định bộ giao diện và luồng học.</summary>
+/// <summary>
+/// Lớp của em: cấp học suy từ khối lớp, quyết định bộ giao diện và luồng học. <c>SchoolYear</c> là tên năm học (lấy từ bảng năm học);
+/// <c>SchoolYearId</c> thêm sau, app cũ bỏ qua được.
+/// </summary>
 public sealed record StudentClassDto(
     long Id,
     string? Name,
@@ -26,13 +29,15 @@ public sealed record StudentClassDto(
     string SchoolLevelName,
     string? SchoolYear,
     string? TeacherName,
-    OrganizationRefDto? Organization)
+    OrganizationRefDto? Organization,
+    long SchoolYearId)
 {
+    /// <summary>Lớp phải nạp kèm năm học, giáo viên và trường.</summary>
     public static StudentClassDto From(SchoolClass c)
     {
         var level = SchoolClass.SchoolLevelOf(c.Grade);
-        return new StudentClassDto(c.Id, c.Name, c.Grade, level, SchoolLevels.NameOf(level), c.SchoolYear, c.Teacher?.FullName,
-            c.Organization is null ? null : new OrganizationRefDto(c.Organization.Id, c.Organization.Name));
+        return new StudentClassDto(c.Id, c.Name, c.Grade, level, SchoolLevels.NameOf(level), c.SchoolYear?.Name, c.Teacher?.FullName,
+            c.Organization is null ? null : new OrganizationRefDto(c.Organization.Id, c.Organization.Name), c.SchoolYearId);
     }
 }
 

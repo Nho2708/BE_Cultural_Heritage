@@ -323,3 +323,25 @@ Số liệu sau migration: 45 bảng, 412 cột trong database (thêm 14), 73 kh
 
 Migration `BoChuDeChuongTrinhTieuHoc` (08/12/2026): hệ thống chỉ phục vụ cấp 2 và cấp 3, nên xóa các chủ đề có `grade` < 6 (30 chủ đề Lịch sử và Địa lí lớp 4, lớp 5; liên kết với di sản xóa theo khóa ngoại CASCADE)
 và đổi `CK_curriculum_topics_grade` thành 6-12. Không bảng, cột, khóa ngoại nào đổi. Down trả ràng buộc về 1-12 và nạp lại đúng 30 chủ đề cũ bằng cùng câu lệnh của migration tạo bảng. `seed-data/chu-de-chuong-trinh.json` chỉ còn 10 chủ đề lớp 10.
+
+## 19. Phần CSDL của luồng "Khối, môn học và năm học"
+
+Migration `ThemKhoiMonHocVaNamHoc` (16/12/2026), làm theo góp ý của hội đồng (thiết kế dữ liệu quá mỏng): khối, môn học và năm học thành bảng riêng thay cho cột chữ.
+Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')` để chạy được trong script idempotent; chạy thử trên bản sao CSDL có dữ liệu thật rồi xóa bản sao.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `grades` | `id` (tinyint, là số khối 1-12, không identity), `name` (nvarchar(20) NOT NULL, "Khối 1"…), `school_level` (tinyint NOT NULL, 1-3) | CHECK `CK_grades_id` (1-12), `CK_grades_school_level` (1-3); nạp sẵn 12 dòng |
+| `subjects` | `id` (int, identity), `name` (nvarchar(100) NOT NULL), `is_active` (bit, mặc định 1), `sort_order` (int NOT NULL), `created_at`, `updated_at` | UNIQUE thường `UX_subjects_name` (collation Vietnamese_CI_AI nên không phân biệt hoa thường và dấu); nạp sẵn 3 môn: Tự nhiên và Xã hội (1), Lịch sử và Địa lí (2), Lịch sử (3) |
+| `grade_subjects` | `id` (int, identity), `grade_id` (tinyint NOT NULL), `subject_id` (int NOT NULL), `is_active` (bit, mặc định 1) | UNIQUE thường `UX_grade_subjects_grade_subject` (`grade_id`, `subject_id`); khóa ngoại tới `grades`, `subjects` (NO ACTION); nạp sẵn 12 dòng, mã = số khối (khối 1-3 môn 1, 4-9 môn 2, 10-12 môn 3) |
+| `school_years` | `id` (bigint, identity), `organization_id` (bigint NOT NULL), `name` (nvarchar(20) NOT NULL, dạng `YYYY-YYYY` hai năm liên tiếp), `start_date`, `end_date` (date NOT NULL), `status` (nvarchar(20) NOT NULL: `ACTIVE`, `CLOSED`), `created_at`, `updated_at` | UNIQUE thường `UX_school_years_organization_name`; CHECK `CK_school_years_name`, `CK_school_years_dates` (bắt đầu trước kết thúc), `CK_school_years_status`; `fk_school_years_organization_id` (NO ACTION) |
+
+- `classes`: thêm `school_year_id` (bigint NOT NULL, `fk_classes_school_year_id`), **bỏ** `school_year`; `grade` thành khóa ngoại `fk_classes_grade` tới `grades`.
+  Chuyển dữ liệu: cắt khoảng trắng; giá trị trống hoặc sai dạng lấy năm học chứa `created_at` (từ tháng 8 tính là năm học mới); mỗi cặp (trường, năm học) thành một dòng `school_years` đang mở, ngày mặc định 05/09 - 31/05.
+- `curriculum_topics`: thêm `grade_subject_id` (int NOT NULL, `fk_curriculum_topics_grade_subject_id`), **bỏ** `subject`, `grade` và `CK_curriculum_topics_grade`;
+  `UX_curriculum_topics_grade_subject_group_title` giữ tên, đổi thành (`grade_subject_id`, `group_title`, `title`). Môn trống lấy môn mặc định của khối; môn chưa có thì thêm vào `subjects` (thứ tự từ 110), cặp khối - môn chưa có thì thêm vào `grade_subjects`.
+- Down thêm lại `classes.school_year`, `curriculum_topics.subject`, `grade` (đổ dữ liệu từ bảng mới), dựng lại UNIQUE và CHECK cũ (6-12) rồi xóa bốn bảng.
+- Mã thao tác mới của `audit_logs.action`: `SUBJECT_CREATED`, `SUBJECT_UPDATED`, `SUBJECT_DEACTIVATED`, `SUBJECT_ACTIVATED`, `GRADE_SUBJECT_ADDED`, `GRADE_SUBJECT_DEACTIVATED`, `GRADE_SUBJECT_ACTIVATED`,
+  `SCHOOL_YEAR_CREATED`, `SCHOOL_YEAR_UPDATED`, `SCHOOL_YEAR_CLOSED`, `SCHOOL_YEAR_REOPENED`; đối tượng `subjects`, `grade_subjects`, `school_years`.
+
+Số liệu sau migration: 49 bảng, 433 cột, 79 khóa ngoại (thêm 6), 61 CHECK (thêm 5, bớt 1), 11 UNIQUE có lọc, 25 UNIQUE thường (thêm 3). Sơ đồ trong `docs/so-do` chưa vẽ lại.

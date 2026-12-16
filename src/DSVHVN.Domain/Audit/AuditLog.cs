@@ -59,4 +59,7 @@ public static class AuditTargets
     public const string HeritageNarrations = "heritage_narrations";
     public const string AdUnlocks = "ad_unlocks";
     public const string CurriculumTopics = "curriculum_topics";
+    public const string Subjects = "subjects";
+    public const string GradeSubjects = "grade_subjects";
+    public const string SchoolYears = "school_years";
 }

@@ -11,6 +11,7 @@ using DSVHVN.Application.Students;
 using DSVHVN.Application.Translations;
 using DSVHVN.Domain.Billing;
 using DSVHVN.Domain.Classes;
+using DSVHVN.Domain.Curriculum;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Identity;
 using DSVHVN.Domain.Organizations;
@@ -27,6 +28,66 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 
 namespace DSVHVN.Tests.Support;
+
+/// <summary>
+/// Năm học dùng trong kiểm thử: lớp luôn thuộc một năm học của trường. Lấy năm học đã có cùng tên của trường (kể cả vừa thêm chưa lưu),
+/// chưa có thì thêm năm học đang mở với ngày mặc định 05/09 đến 31/05.
+/// </summary>
+public static class TestSchoolYears
+{
+    public const string Default = "2026-2027";
+
+    public static SchoolYear For(AppDbContext db, long organizationId, string name = Default)
+    {
+        var year = db.SchoolYears.Local.FirstOrDefault(y => y.OrganizationId == organizationId && y.Name == name)
+                   ?? db.SchoolYears.FirstOrDefault(y => y.OrganizationId == organizationId && y.Name == name);
+        if (year is not null) return year;
+
+        var first = Domain.Rules.SchoolYearPolicy.FirstYearOf(name) ?? throw new ArgumentException($"Tên năm học sai dạng: {name}", nameof(name));
+        year = new SchoolYear
+        {
+            OrganizationId = organizationId, Name = name, Status = SchoolYearStatus.ACTIVE,
+            StartDate = Domain.Rules.SchoolYearPolicy.DefaultStartDate(first), EndDate = Domain.Rules.SchoolYearPolicy.DefaultEndDate(first),
+        };
+        db.SchoolYears.Add(year);
+        return year;
+    }
+
+    /// <summary>Như <see cref="For"/> nhưng lưu ngay và trả mã năm học.</summary>
+    public static async Task<long> IdAsync(AppDbContext db, long organizationId, string name = Default)
+    {
+        var year = For(db, organizationId, name);
+        await db.SaveChangesAsync();
+        return year.Id;
+    }
+}
+
+/// <summary>
+/// Môn của khối dùng trong kiểm thử: tìm môn theo tên (không phân biệt hoa thường và dấu) và liên kết khối - môn; chưa có thì thêm như quản trị hệ thống đã gắn.
+/// Môn nạp sẵn của khối g có mã môn của khối là g (khối 1-3 Tự nhiên và Xã hội, 4-9 Lịch sử và Địa lí, 10-12 Lịch sử).
+/// </summary>
+public static class TestGradeSubjects
+{
+    public static async Task<int> IdAsync(AppDbContext db, int grade, string subject)
+    {
+        var key = Domain.Rules.SearchText.Fold(subject.Trim());
+        var found = (await db.Subjects.ToListAsync()).FirstOrDefault(x => Domain.Rules.SearchText.Fold(x.Name) == key);
+        if (found is null)
+        {
+            found = new Subject { Name = subject.Trim(), SortOrder = 500, IsActive = true };
+            db.Subjects.Add(found);
+            await db.SaveChangesAsync();
+        }
+        var link = await db.GradeSubjects.SingleOrDefaultAsync(gs => gs.GradeId == grade && gs.SubjectId == found.Id);
+        if (link is null)
+        {
+            link = new GradeSubject { GradeId = (byte)grade, SubjectId = found.Id, IsActive = true };
+            db.GradeSubjects.Add(link);
+            await db.SaveChangesAsync();
+        }
+        return link.Id;
+    }
+}
 
 /// <summary>Đồng hồ tua được để kiểm thử hạn token, thời gian tạm khóa và ngày của gói mà không phải chờ thật.</summary>
 public sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
@@ -186,6 +247,10 @@ public sealed class ServiceHarness : IDisposable
     public Task Service<TService>(Func<TService, Task> action) where TService : notnull =>
         RunAsync(sp => action(sp.GetRequiredService<TService>()));
 
+    /// <summary>Mã năm học <paramref name="name"/> (đang mở) của trường, thêm mới nếu chưa có.</summary>
+    public Task<long> SchoolYearIdAsync(long organizationId, string name = TestSchoolYears.Default) =>
+        QueryAsync(db => TestSchoolYears.IdAsync(db, organizationId, name));
+
     public Task<Organization> AddOrganizationAsync(string name = "Trường THCS Thử Nghiệm", bool withFreePlan = true) =>
         QueryAsync(async db =>
         {
@@ -238,7 +303,8 @@ public sealed class ServiceHarness : IDisposable
             {
                 schoolClass = new SchoolClass
                 {
-                    OrganizationId = organizationId, TeacherId = teacherId, Name = "8A1", Grade = 8, SchoolYear = "2026-2027",
+                    OrganizationId = organizationId, TeacherId = teacherId, Name = "8A1", Grade = 8,
+                    SchoolYear = TestSchoolYears.For(db, organizationId),
                 };
                 db.Classes.Add(schoolClass);
             }

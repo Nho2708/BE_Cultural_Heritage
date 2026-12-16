@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -5,6 +6,9 @@ using DSVHVN.Application.Accounts;
 using DSVHVN.Application.Classes;
 using DSVHVN.Application.StudentAuth;
 using DSVHVN.Application.Students;
+using DSVHVN.Tests.Support;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace DSVHVN.Tests.Integration;
 
@@ -28,9 +32,23 @@ public sealed class ClassroomClient(ApiFactory factory)
     public async Task<(AccountDto Teacher, string Token)> AnotherTeacherAsync(School school) =>
         await Platform.TeacherAsync(school.OrgAdminToken);
 
-    public async Task<ClassDto> CreateClassAsync(string teacherToken, string name = "8A1", int grade = 8, string schoolYear = "2026-2027")
+    /// <summary>
+    /// Mã năm học <paramref name="schoolYear"/> (đang mở) của trường của người giữ token; chưa có thì thêm thẳng vào CSDL như quản trị trường đã tạo.
+    /// </summary>
+    public async Task<long> SchoolYearIdAsync(string staffToken, string schoolYear = TestSchoolYears.Default)
     {
-        var (res, body) = await Http.PostAsync<ClassDto>("/api/v1/teacher/classes", new { name, grade, schoolYear }, teacherToken);
+        var userId = long.Parse(new JsonWebTokenHandler().ReadJsonWebToken(staffToken).Subject, CultureInfo.InvariantCulture);
+        return await factory.WithDbAsync(async db =>
+        {
+            var orgId = await db.Users.Where(u => u.Id == userId).Select(u => u.OrganizationId!.Value).SingleAsync();
+            return await TestSchoolYears.IdAsync(db, orgId, schoolYear);
+        });
+    }
+
+    public async Task<ClassDto> CreateClassAsync(string teacherToken, string name = "8A1", int grade = 8, string schoolYear = TestSchoolYears.Default)
+    {
+        var schoolYearId = await SchoolYearIdAsync(teacherToken, schoolYear);
+        var (res, body) = await Http.PostAsync<ClassDto>("/api/v1/teacher/classes", new { name, grade, schoolYearId }, teacherToken);
         Assert.True(res.StatusCode == HttpStatusCode.Created, $"Tạo lớp {name}: {(int)res.StatusCode} {body.Message}");
         return body.Data!;
     }

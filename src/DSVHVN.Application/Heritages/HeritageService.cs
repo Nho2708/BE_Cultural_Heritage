@@ -338,10 +338,14 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
         // Chủ đề chương trình đang dùng mà di sản thuộc về (chỉ đọc), theo khối rồi thứ tự trong chương trình.
         var topics = (await db.HeritageCurriculumTopics.AsNoTracking()
                 .Where(l => l.HeritageId == id && l.Topic!.IsActive)
-                .Select(l => new { l.Topic!.Id, l.Topic.Subject, l.Topic.Grade, l.Topic.GroupTitle, l.Topic.Title, l.Topic.SortOrder })
+                .Select(l => new
+                {
+                    l.Topic!.Id, Subject = l.Topic.GradeSubject!.Subject!.Name, Grade = l.Topic.GradeSubject.GradeId, l.Topic.GradeSubjectId,
+                    l.Topic.GroupTitle, l.Topic.Title, l.Topic.SortOrder,
+                })
                 .ToListAsync(ct))
             .OrderBy(t => t.Grade).ThenBy(t => t.SortOrder).ThenBy(t => t.Id)
-            .Select(t => new CurriculumTopicBriefDto(t.Id, t.Subject, t.Grade, t.GroupTitle, t.Title))
+            .Select(t => new CurriculumTopicBriefDto(t.Id, t.Subject, t.Grade, t.GroupTitle, t.Title, t.GradeSubjectId))
             .ToList();
 
         var heritageMedia = media.Where(m => m.HeritageId == id).ToList();

@@ -5,7 +5,8 @@ namespace DSVHVN.Domain.Curriculum;
 
 /// <summary>
 /// Bảng <c>curriculum_topics</c>: chủ đề của chương trình môn học (Chương trình giáo dục phổ thông 2018, đã cập nhật theo Thông tư 17/2025/TT-BGDĐT)
-/// mà giáo viên dùng để chọn di sản khi tạo bài. Mỗi chủ đề thuộc một khối và một môn; (khối, môn, chủ đề lớn, nội dung) không trùng.
+/// mà giáo viên dùng để chọn di sản khi tạo bài. Mỗi chủ đề thuộc một môn của một khối (<see cref="GradeSubject"/>);
+/// (môn của khối, chủ đề lớn, nội dung) không trùng.
 /// Chủ đề "Địa phương em" (<see cref="LocalProvince"/>) không gắn di sản cố định vì phụ thuộc tỉnh của trường. Không xóa cứng:
 /// chủ đề ngừng dùng (<see cref="IsActive"/> = false) ẩn với giáo viên nhưng vẫn giữ liên kết với di sản.
 /// </summary>
@@ -13,11 +14,9 @@ public class CurriculumTopic : IHasCreatedAt, IHasUpdatedAt
 {
     public int Id { get; set; }
 
-    /// <summary>Tên môn đúng văn bản chương trình, ví dụ "Lịch sử và Địa lí", "Lịch sử".</summary>
-    public string Subject { get; set; } = string.Empty;
-
-    /// <summary>Khối 1-12.</summary>
-    public byte Grade { get; set; }
+    /// <summary>Môn của khối mà chủ đề thuộc về (NOT NULL); khối và tên môn đọc qua đây.</summary>
+    public int GradeSubjectId { get; set; }
+    public GradeSubject? GradeSubject { get; set; }
 
     /// <summary>Chủ đề lớn (nhóm).</summary>
     public string GroupTitle { get; set; } = string.Empty;

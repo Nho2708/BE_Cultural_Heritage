@@ -23,14 +23,14 @@ public sealed class AppDbContextTests : IDisposable
     public static readonly string[] Tables =
     [
         "ad_unlocks", "ai_generations", "answers", "attempt_answer_parts", "attempt_answers", "attempts", "audit_logs", "classes", "curriculum_topics", "event_translations", "events",
-        "guest_activities", "guest_devices", "heritage_curriculum_topics", "heritage_models", "heritage_narrations", "heritage_references", "heritage_summaries", "heritage_translations", "heritages", "invoices", "lesson_completions", "lesson_heritages", "lesson_sections", "lesson_visits",
+        "grade_subjects", "grades", "guest_activities", "guest_devices", "heritage_curriculum_topics", "heritage_models", "heritage_narrations", "heritage_references", "heritage_summaries", "heritage_translations", "heritages", "invoices", "lesson_completions", "lesson_heritages", "lesson_sections", "lesson_visits",
         "lessons", "media", "media_translations", "organizations", "password_reset_tokens", "payment_providers", "payments", "plans",
-        "provinces", "questions", "quiz_questions", "quizzes", "roles", "speech_clips", "student_notifications", "students", "subscriptions", "timeline_translations", "timelines",
+        "provinces", "questions", "quiz_questions", "quizzes", "roles", "school_years", "speech_clips", "student_notifications", "students", "subjects", "subscriptions", "timeline_translations", "timelines",
         "users",
     ];
 
     [Fact]
-    public async Task Model_has_the_45_tables_and_the_column_names_of_the_database_design()
+    public async Task Model_has_the_49_tables_and_the_column_names_of_the_database_design()
     {
         var (tables, userColumns, fkCount, checkCount) = await _h.QueryAsync(db => Task.FromResult((
             db.Model.GetEntityTypes().Select(e => e.GetTableName()).OrderBy(n => n, StringComparer.Ordinal).ToList(),
@@ -39,8 +39,8 @@ public sealed class AppDbContextTests : IDisposable
             db.GetService<IDesignTimeModel>().Model.GetEntityTypes().Sum(e => e.GetCheckConstraints().Count()))));
 
         Assert.Equal(Tables, tables);
-        Assert.Equal(73, fkCount);   // 2 khóa ngoại của hai bảng chủ đề chương trình (heritage_curriculum_topics.heritage_id, topic_id) + 2 khóa ngoại của thư viện bài mẫu (lessons.sample_reviewed_by, lessons.source_lesson_id) + 43 + 9 khóa ngoại của năm bảng đa ngôn ngữ + 1 của mô hình 3D + 3 của attempt_answer_parts + 2 của guest_activities + 2 của ad_unlocks + 1 của thuyết minh tạo sẵn + 2 của lesson_completions + 2 của lesson_visits + 4 của student_notifications
-        Assert.Equal(57, checkCount);   // CK_curriculum_topics_grade + CK_lessons_sample_status + CK_student_notifications_kind + 25 + 10 CHECK của năm bảng đa ngôn ngữ (mã ngôn ngữ, trạng thái theo ngôn ngữ, không có dòng tiếng Việt ở bảng con) + 3 CHECK của mô hình 3D (định dạng, trạng thái, dung lượng) + CK_attempt_answers_parts, CK_attempt_answer_parts_target (luồng học tập) + 5 CHECK của khách tham quan (nền tảng và ngôn ngữ của thiết bị, loại lượt và ngôn ngữ của lượt, CK_guest_activities_target) + 4 CHECK của ad_unlocks (nền tảng, mạng quảng cáo, CK_ad_unlocks_network_platform, CK_ad_unlocks_expiry) + 3 CHECK của heritage_narrations (mã ngôn ngữ, phần được đọc, thời lượng) + 2 CHECK của speech_clips (thời lượng, dung lượng)
+        Assert.Equal(79, fkCount);   // 6 khóa ngoại của khối, môn học, năm học (classes.grade, classes.school_year_id, curriculum_topics.grade_subject_id, grade_subjects.grade_id, grade_subjects.subject_id, school_years.organization_id) + 2 khóa ngoại của hai bảng chủ đề chương trình (heritage_curriculum_topics.heritage_id, topic_id) + 2 khóa ngoại của thư viện bài mẫu (lessons.sample_reviewed_by, lessons.source_lesson_id) + 43 + 9 khóa ngoại của năm bảng đa ngôn ngữ + 1 của mô hình 3D + 3 của attempt_answer_parts + 2 của guest_activities + 2 của ad_unlocks + 1 của thuyết minh tạo sẵn + 2 của lesson_completions + 2 của lesson_visits + 4 của student_notifications
+        Assert.Equal(61, checkCount);   // 5 CHECK của khối và năm học (CK_grades_id, CK_grades_school_level, CK_school_years_status, CK_school_years_name, CK_school_years_dates; CK_curriculum_topics_grade đã bỏ) + CK_lessons_sample_status + CK_student_notifications_kind + 25 + 10 CHECK của năm bảng đa ngôn ngữ (mã ngôn ngữ, trạng thái theo ngôn ngữ, không có dòng tiếng Việt ở bảng con) + 3 CHECK của mô hình 3D (định dạng, trạng thái, dung lượng) + CK_attempt_answers_parts, CK_attempt_answer_parts_target (luồng học tập) + 5 CHECK của khách tham quan (nền tảng và ngôn ngữ của thiết bị, loại lượt và ngôn ngữ của lượt, CK_guest_activities_target) + 4 CHECK của ad_unlocks (nền tảng, mạng quảng cáo, CK_ad_unlocks_network_platform, CK_ad_unlocks_expiry) + 3 CHECK của heritage_narrations (mã ngôn ngữ, phần được đọc, thời lượng) + 2 CHECK của speech_clips (thời lượng, dung lượng)
         Assert.Contains("organization_id", userColumns);
         Assert.Contains("must_change_password", userColumns);
         Assert.Contains("last_login_at", userColumns);
@@ -157,7 +157,7 @@ public sealed class AppDbContextTests : IDisposable
         // Khối lớp chỉ 1-12.
         await Assert.ThrowsAsync<DbUpdateException>(() => _h.QueryAsync(async db =>
         {
-            db.Classes.Add(new SchoolClass { OrganizationId = org.Id, TeacherId = user.Id, Name = "13A", Grade = 13 });
+            db.Classes.Add(new SchoolClass { OrganizationId = org.Id, TeacherId = user.Id, Name = "13A", Grade = 13, SchoolYear = TestSchoolYears.For(db, org.Id) });
             return await db.SaveChangesAsync();
         }));
 

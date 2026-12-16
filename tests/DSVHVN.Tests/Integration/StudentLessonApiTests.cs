@@ -114,7 +114,7 @@ public sealed class StudentLessonApiTests(ApiFactory factory) : IClassFixture<Ap
 
         // Giáo viên chuyển lớp từ khối 8 lên khối 11 (xác nhận đổi cấp): nội dung bài giữ nguyên, em thấy khung cấp 3.
         var (res, body) = await Http.PutAsync<ClassDto>($"/api/v1/teacher/classes/{schoolClass.Id}",
-            new { name = schoolClass.Name, grade = 11, schoolYear = schoolClass.SchoolYear, confirmLevelChange = true }, school.TeacherToken);
+            new { name = schoolClass.Name, grade = 11, schoolYearId = schoolClass.SchoolYearId, confirmLevelChange = true }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal(3, body.Data!.SchoolLevel);
 

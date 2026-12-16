@@ -33,10 +33,10 @@ Khuôn phản hồi chung `{ success, data, message, errorCode, traceId, errors 
 
 | Method | Đường dẫn | Nội dung | Thành công | Lỗi chính |
 |---|---|---|---|---|
-| GET | `/teacher/classes` | `keyword`, `schoolYear`, `grade`, `page`, `pageSize` | 200 trang lớp `{ id, name, grade, schoolLevel, schoolLevelName, schoolYear, activeStudentCount, maxStudents, lessonCount, neverLoggedInCount, createdAt }`; xếp năm học mới trước, rồi khối, rồi tên | 400 `INVALID` |
-| POST | `/teacher/classes` | `{ name, grade, schoolYear }` | 201 lớp vừa tạo | 400 `REQUIRED`/`INVALID` theo trường; 409 `DUPLICATE` (tên lớp đã có trong cùng giáo viên và năm học, không phân biệt hoa thường) |
+| GET | `/teacher/classes` | `keyword`, `schoolYear` (tên) hoặc `schoolYearId`, `grade`, `page`, `pageSize` | 200 trang lớp `{ id, name, grade, schoolLevel, schoolLevelName, schoolYear, activeStudentCount, maxStudents, lessonCount, neverLoggedInCount, createdAt, schoolYearId, schoolYearStatus }`; xếp năm học mới trước, rồi khối, rồi tên | 400 `INVALID` |
+| POST | `/teacher/classes` | `{ name, grade, schoolYearId }` (năm học lấy từ `GET /teacher/school-years`) | 201 lớp vừa tạo | 400 `REQUIRED`/`INVALID` theo trường (`schoolYearId` không phải năm học của trường cũng là 400); 409 `DUPLICATE` (tên lớp đã có trong cùng giáo viên và năm học, không phân biệt hoa thường); 422 `BLOCKED` khi năm học đã đóng |
 | GET | `/teacher/classes/{classId}` | — | 200 | 404 `BLOCKED` |
-| PUT | `/teacher/classes/{classId}` | `{ name, grade, schoolYear, confirmLevelChange }` | 200 | 400, 404, 409; **422 `CLASS_LEVEL_CHANGE_NEEDS_CONFIRMATION`** khi đổi khối sang cấp khác trong lúc lớp đã có bài học (gửi lại với `confirmLevelChange` = true) |
+| PUT | `/teacher/classes/{classId}` | `{ name, grade, schoolYearId, confirmLevelChange }` | 200 | 400, 404, 409; 422 `BLOCKED` khi chuyển lớp sang năm học đã đóng; **422 `CLASS_LEVEL_CHANGE_NEEDS_CONFIRMATION`** khi đổi khối sang cấp khác trong lúc lớp đã có bài học (gửi lại với `confirmLevelChange` = true) |
 | DELETE | `/teacher/classes/{classId}` | — | 200; xóa mềm lớp và **vô hiệu mọi học sinh đang hoạt động** trong cùng giao dịch | 404; 422 `BLOCKED` khi lớp còn bài kiểm tra đang mở (đã phát hành, chưa tới giờ đóng) |
 
 - Lớp thuộc trường của giáo viên tạo, do chính người đó phụ trách, không đổi người phụ trách.

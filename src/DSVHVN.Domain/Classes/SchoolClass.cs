@@ -25,11 +25,12 @@ public class SchoolClass : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
     /// <summary>Tên lớp, ví dụ 8A1.</summary>
     public string? Name { get; set; }
 
-    /// <summary>Khối lớp 1-12 (NOT NULL, CHECK). 1-5 cấp 1, 6-9 cấp 2, 10-12 cấp 3.</summary>
+    /// <summary>Khối lớp 1-12 (NOT NULL, CHECK, khóa ngoại tới <c>grades</c>). 1-5 cấp 1, 6-9 cấp 2, 10-12 cấp 3.</summary>
     public byte Grade { get; set; }
 
-    /// <summary>Năm học dạng YYYY-YYYY, ví dụ 2026-2027.</summary>
-    public string? SchoolYear { get; set; }
+    /// <summary>Năm học của trường mà lớp thuộc về (NOT NULL). Tên năm học dạng YYYY-YYYY, ví dụ 2026-2027.</summary>
+    public long SchoolYearId { get; set; }
+    public SchoolYear? SchoolYear { get; set; }
 
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

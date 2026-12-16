@@ -49,7 +49,7 @@ public sealed class LessonServiceTests : IDisposable
         });
         var classId = await _h.QueryAsync(async db =>
         {
-            var c = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "8A1", Grade = (byte)grade, SchoolYear = "2026-2027" };
+            var c = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "8A1", Grade = (byte)grade, SchoolYear = TestSchoolYears.For(db, org.Id) };
             db.Classes.Add(c);
             await db.SaveChangesAsync();
             return c.Id;

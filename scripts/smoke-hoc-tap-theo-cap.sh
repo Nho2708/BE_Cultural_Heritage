@@ -165,6 +165,11 @@ step 08-gv-dat-mk          200 POST /api/v1/auth/set-password set-linh.json
 step 09-gv-login           200 POST /api/v1/auth/login login-linh.json
 LINH=$(val 09-gv-login.json accessToken)
 
+json nam-hoc.json '{"name":"2026-2027"}'
+step nam-hoc-2026-2027      201 POST /api/v1/org/school-years nam-hoc.json "$THU"
+NAM_HOC=$(val nam-hoc-2026-2027.json id)
+# Lớp gắn với năm học bằng mã năm học của trường.
+for f in class*.json; do sed -i "s/\"schoolYear\":\"2026-2027\"/\"schoolYearId\":$NAM_HOC/" "$f"; done
 step 13-lop-cap-1          201 POST /api/v1/teacher/classes class1.json "$LINH"; C1=$(val 13-lop-cap-1.json id)
 step 14-lop-cap-2          201 POST /api/v1/teacher/classes class2.json "$LINH"; C2=$(val 14-lop-cap-2.json id)
 step 15-lop-cap-3          201 POST /api/v1/teacher/classes class3.json "$LINH"; C3=$(val 15-lop-cap-3.json id)

@@ -39,6 +39,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // 2. Lớp / Học sinh
     public DbSet<SchoolClass> Classes => Set<SchoolClass>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<SchoolYear> SchoolYears => Set<SchoolYear>();
+
+    // Danh mục khối và môn học
+    public DbSet<Grade> Grades => Set<Grade>();
+    public DbSet<Subject> Subjects => Set<Subject>();
+    public DbSet<GradeSubject> GradeSubjects => Set<GradeSubject>();
 
     // 3. Di sản
     public DbSet<Province> Provinces => Set<Province>();
@@ -108,6 +114,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         if (Database.IsSqlServer()) modelBuilder.UseCollation(VietnameseCollation);
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+        // SQLite (kiểm thử) không có mẫu [0-9] trong LIKE: CHECK tên năm học dùng GLOB thay cho LIKE, cùng ý nghĩa.
+        if (!Database.IsSqlServer())
+            modelBuilder.Entity<SchoolYear>().ToTable(t =>
+                t.HasCheckConstraint("CK_school_years_name", Configurations.SchoolYearConfiguration.NameCheckSql(sqlServer: false)));
         ApplySnakeCaseNames(modelBuilder);
     }
 

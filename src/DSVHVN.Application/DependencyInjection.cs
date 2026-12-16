@@ -81,6 +81,7 @@ public static class DependencyInjection
         services.AddScoped<HeritagePreviewService>();
         services.AddSingleton<IStudentCredentialGenerator, RandomStudentCredentialGenerator>();
         services.AddScoped<ClassService>();
+        services.AddScoped<SchoolYearService>();
         services.AddScoped<SchoolSummaryService>();
         services.AddScoped<SchoolOverviewService>();
         services.AddScoped<SystemOverviewService>();
@@ -95,6 +96,7 @@ public static class DependencyInjection
         services.AddScoped<LessonService>();
         services.AddScoped<LessonSampleService>();
         services.AddScoped<CurriculumTopicService>();
+        services.AddScoped<GradeSubjectService>();
         services.AddScoped<AiHeritageInputBuilder>();
         services.AddScoped<LessonAiService>();
         services.AddScoped<QuestionPresenter>();

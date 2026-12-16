@@ -326,10 +326,10 @@ Hai bảng `curriculum_topics`, `heritage_curriculum_topics`: xem [co-so-du-lieu
 
 | Vai trò | Method | Đường dẫn | Kết quả |
 |---|---|---|---|
-| Giáo viên | GET | `/teacher/curriculum-topics?grade=` | 200 `{ items[{ id, subject, grade, groupTitle, title, description, localProvince, heritageCount }] }`: chỉ chủ đề đang dùng, theo khối rồi thứ tự chương trình; `heritageCount` chỉ đếm di sản đang xuất bản; `grade` ngoài 1-12 thì 400 (khối 1-5 hợp lệ nhưng không có chủ đề nào) |
+| Giáo viên | GET | `/teacher/curriculum-topics?grade=&gradeSubjectId=` | 200 `{ items[{ id, subject, grade, groupTitle, title, description, localProvince, heritageCount, gradeSubjectId }] }` (`subject`, `grade` chỉ đọc, lấy từ môn của khối): chỉ chủ đề đang dùng, theo khối rồi thứ tự chương trình; `heritageCount` chỉ đếm di sản đang xuất bản; `grade` ngoài 1-12 thì 400 (khối 1-5 hợp lệ nhưng không có chủ đề nào) |
 | Giáo viên | GET | `/teacher/curriculum-topics/{id}/heritages` | 200 `{ topic, items[thẻ di sản như danh sách công khai] }` (cấp xếp hạng cao trước, rồi theo tên); 404 khi chủ đề ngừng dùng hoặc không có |
-| Quản trị hệ thống | GET | `/admin/curriculum-topics?grade=&includeInactive=` | 200 `{ items[{ ...như trên, sortOrder, sourceUrl, isActive, heritageCount (mọi di sản chưa xóa) }] }` |
-| Quản trị hệ thống | POST, PUT | `/admin/curriculum-topics`, `/admin/curriculum-topics/{id}` | thân `{ subject, grade, groupTitle, title, description?, localProvince, sortOrder, sourceUrl? }`; 201 / 200; 400 theo trường (độ dài theo cột, `grade` 6-12, `sortOrder` 0-1.000.000); 409 trùng (khối, môn, chủ đề lớn, nội dung); 404 |
+| Quản trị hệ thống | GET | `/admin/curriculum-topics?grade=&gradeSubjectId=&includeInactive=` | 200 `{ items[{ ...như trên, sortOrder, sourceUrl, isActive, heritageCount (mọi di sản chưa xóa) }] }` |
+| Quản trị hệ thống | POST, PUT | `/admin/curriculum-topics`, `/admin/curriculum-topics/{id}` | thân `{ gradeSubjectId, groupTitle, title, description?, localProvince, sortOrder, sourceUrl? }` (mã môn của khối lấy từ `GET /grades`); 201 / 200; 400 theo trường (độ dài theo cột, môn của khối phải có, thuộc khối 6-12 và đang dùng, `sortOrder` 0-1.000.000); 409 trùng (môn của khối, chủ đề lớn, nội dung); 404 |
 | Quản trị hệ thống | POST | `/admin/curriculum-topics/{id}/deactivate`, `/activate` | 200 chủ đề sau khi đổi; đổi trạng thái đã có thì không ghi nhật ký |
 | Quản trị hệ thống | GET, PUT | `/admin/curriculum-topics/{id}/heritages` | GET: 200 `{ topic, items[{ id, slug, name, provinceName, status }] }` (mọi di sản chưa xóa, kể cả nháp và đã ẩn). PUT `{ heritageIds[] }` thay toàn bộ danh sách: 0-200 mã, không trùng, di sản chưa xóa (400), trả như GET |
 

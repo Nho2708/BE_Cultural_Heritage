@@ -30,6 +30,11 @@ public interface IAppDbContext
 
     DbSet<SchoolClass> Classes { get; }
     DbSet<Student> Students { get; }
+    DbSet<SchoolYear> SchoolYears { get; }
+
+    DbSet<Grade> Grades { get; }
+    DbSet<Subject> Subjects { get; }
+    DbSet<GradeSubject> GradeSubjects { get; }
 
     DbSet<Province> Provinces { get; }
     DbSet<Heritage> Heritages { get; }

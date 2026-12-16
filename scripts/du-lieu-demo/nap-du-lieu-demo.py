@@ -427,12 +427,14 @@ def main():
         lg, _ = call("POST", "/auth/login", {"emailOrUsername": t["username"], "password": DEMO_PASSWORD}, expect=200)
         tokens.append(lg["accessToken"])
     print("Đã tạo trường, quản trị trường và 2 giáo viên")
+    school_year, _ = call("POST", "/org/school-years", {"name": "2026-2027"}, token=oa["accessToken"], expect=201)
+    print("Đã tạo năm học 2026-2027")
 
     # ---- Lớp và học sinh ----
     classes = {}
     students = {}
     for grade, name, teacher in CLASSES:
-        c, _ = call("POST", "/teacher/classes", {"name": name, "grade": grade, "schoolYear": "2026-2027"}, token=tokens[teacher], expect=201)
+        c, _ = call("POST", "/teacher/classes", {"name": name, "grade": grade, "schoolYearId": school_year["id"]}, token=tokens[teacher], expect=201)
         classes[grade] = c["id"]
         students[grade] = []
         for full_name in STUDENT_NAMES[grade]:

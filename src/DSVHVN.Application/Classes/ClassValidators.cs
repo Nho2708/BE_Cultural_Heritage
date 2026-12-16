@@ -18,9 +18,10 @@ public sealed class ClassRequestValidator : AbstractValidator<ClassRequest>
             .InclusiveBetween((int)SchoolClass.MinGrade, (int)SchoolClass.MaxGrade)
             .WithErrorCode(invalid.Code).WithMessage(invalid.Text);
 
-        RuleFor(x => x.SchoolYear).Cascade(CascadeMode.Stop)
-            .RequiredField("năm học")
-            .Must(SchoolYearPolicy.IsSatisfiedBy)
-            .WithAppMessage(Messages.Invalid("Năm học", "phải đúng dạng YYYY-YYYY gồm hai năm liên tiếp, ví dụ 2026-2027"));
+        var yearRequired = Messages.Required("năm học");
+        var yearInvalid = Messages.Invalid("Năm học", "phải là mã năm học hợp lệ");
+        RuleFor(x => x.SchoolYearId).Cascade(CascadeMode.Stop)
+            .NotNull().WithErrorCode(yearRequired.Code).WithMessage(yearRequired.Text)
+            .GreaterThan(0).WithErrorCode(yearInvalid.Code).WithMessage(yearInvalid.Text);
     }
 }

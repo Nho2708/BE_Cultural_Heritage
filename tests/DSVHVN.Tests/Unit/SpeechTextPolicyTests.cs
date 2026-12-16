@@ -44,8 +44,8 @@ public sealed class SpeechTextPolicyTests : IDisposable
         var otherTeacher = await _h.AddUserAsync("gv.minh", RoleCode.TEACHER, org.Id);
         var (classId, otherClassId, heritageId) = await _h.QueryAsync(async db =>
         {
-            var mine = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "3A", Grade = 3, SchoolYear = "2026-2027" };
-            var other = new SchoolClass { OrganizationId = org.Id, TeacherId = otherTeacher.Id, Name = "3B", Grade = 3, SchoolYear = "2026-2027" };
+            var mine = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "3A", Grade = 3, SchoolYear = TestSchoolYears.For(db, org.Id) };
+            var other = new SchoolClass { OrganizationId = org.Id, TeacherId = otherTeacher.Id, Name = "3B", Grade = 3, SchoolYear = TestSchoolYears.For(db, org.Id) };
             var heritage = new Heritage
             {
                 Name = "Hội Gióng", Slug = "hoi-giong-" + Guid.NewGuid().ToString("N")[..6], Status = ContentStatus.PUBLISHED,

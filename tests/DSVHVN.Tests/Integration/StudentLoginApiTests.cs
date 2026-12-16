@@ -238,7 +238,7 @@ public sealed class StudentLoginApiTests(ApiFactory factory) : IClassFixture<Api
 
         var (before, beforeBody) = await Http.GetAsync<StudentProfileDto>("/api/v1/student/me", token);
         Assert.Equal((HttpStatusCode.OK, 1, 5), (before.StatusCode, beforeBody.Data!.SchoolLevel, beforeBody.Data.Class.Grade));
-        await Http.PutAsync<object>($"/api/v1/teacher/classes/{classId}", new { name = "8A1", grade = 11, schoolYear = "2026-2027" }, school.TeacherToken);
+        await Http.PutAsync<object>($"/api/v1/teacher/classes/{classId}", new { name = "8A1", grade = 11, schoolYearId = await _c.SchoolYearIdAsync(school.TeacherToken) }, school.TeacherToken);
         var (after, afterBody) = await Http.GetAsync<StudentProfileDto>("/api/v1/student/me", token);
         Assert.Equal((HttpStatusCode.OK, 3, "Cấp 3"), (after.StatusCode, afterBody.Data!.SchoolLevel, afterBody.Data.SchoolLevelName));
         var fresh = await _c.StudentLoginAsync(entry.StudentCode!, "MatKhauMoi2026");

@@ -31,7 +31,8 @@ public sealed class SchoolOverviewService(IAppDbContext db, PlanGuard planGuard,
                 c.Id,
                 c.Name,
                 c.Grade,
-                c.SchoolYear,
+                SchoolYear = c.SchoolYear!.Name,
+                c.SchoolYearId,
                 Active = db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive),
                 Never = db.Students.Count(s => s.ClassId == c.Id && s.DeletedAt == null && s.IsActive && s.User!.LastLoginAt == null),
             })
@@ -55,7 +56,7 @@ public sealed class SchoolOverviewService(IAppDbContext db, PlanGuard planGuard,
         {
             var level = SchoolClass.SchoolLevelOf(c.Grade);
             return new OverviewClassDto(c.Id, c.Name, c.Grade, level, SchoolLevels.NameOf(level), c.SchoolYear, c.Active,
-                attemptsByClass[c.Id].Count(), OverviewRules.AveragePercent(percentsByClass[c.Id].ToList()));
+                attemptsByClass[c.Id].Count(), OverviewRules.AveragePercent(percentsByClass[c.Id].ToList()), c.SchoolYearId);
         }).ToList();
 
         var levels = Enumerable.Range(1, 3).Select(level =>

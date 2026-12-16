@@ -99,7 +99,7 @@ public sealed class StudentSqlServerTests(SqlServerApiFactory factory) : IClassF
         var school = await _c.SchoolAsync();
         await _c.CreateClassAsync(school.TeacherToken, "8A1");
         var (dup, body) = await Http.PostAsync<object>("/api/v1/teacher/classes",
-            new { name = "8a1", grade = 8, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "8a1", grade = 8, schoolYearId = await _c.SchoolYearIdAsync(school.TeacherToken) }, school.TeacherToken);
         Assert.Equal((HttpStatusCode.Conflict, "DUPLICATE"), (dup.StatusCode, body.ErrorCode));
 
         var schoolClass = (await _c.CreateClassAsync(school.TeacherToken, "9B", 9));

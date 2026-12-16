@@ -128,6 +128,9 @@ public class LessonSection : IHasCreatedAt, IHasUpdatedAt
 
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
+
+    /// <summary>Học liệu (ảnh, âm thanh, video, mô hình 3D) của phần theo thứ tự, tối đa 3.</summary>
+    public List<DSVHVN.Domain.Resources.LessonSectionResource> Resources { get; set; } = [];
 }
 
 /// <summary>

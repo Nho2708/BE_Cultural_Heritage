@@ -27,13 +27,18 @@ public sealed class QuizDetailBuilder(IAppDbContext db, TimeProvider clock)
         var heritageNames = await db.Heritages.AsNoTracking().Where(h => heritageIds.Contains(h.Id))
             .ToDictionaryAsync(h => h.Id, h => h.Name, ct);
 
+        var resources = await DSVHVN.Application.Resources.LearningResourceReader.StudentForQuestionsAsync(
+            db, quiz.Questions.Select(x => x.QuestionId).ToList(), ct);
         var questions = quiz.Questions.OrderBy(x => x.SortOrder).ThenBy(x => x.QuestionId).Select(x =>
         {
             var q = x.Question!;
             var reason = QuizQuestionRules.UnusableReason(q, level);
             return new QuizQuestionDto(
                 q.Id, x.SortOrder ?? 0, x.Point ?? QuizRules.DefaultPoint, q.QuestionType, QuestionTypes.NameOf(q.QuestionType), q.Content ?? string.Empty,
-                q.ImageUrl, q.DifficultyLevel, q.HeritageId, heritageNames.GetValueOrDefault(q.HeritageId), q.LevelMin, q.LevelMax, reason is null, reason);
+                q.ImageUrl, q.DifficultyLevel, q.HeritageId, heritageNames.GetValueOrDefault(q.HeritageId), q.LevelMin, q.LevelMax, reason is null, reason)
+            {
+                Resources = resources.GetValueOrDefault(q.Id) ?? [],
+            };
         }).ToList();
 
         var submitted = await db.Attempts.CountAsync(a => a.QuizId == quiz.Id && a.Status != AttemptStatus.IN_PROGRESS, ct);

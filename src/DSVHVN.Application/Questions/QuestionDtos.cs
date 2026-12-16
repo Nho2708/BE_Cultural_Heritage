@@ -32,6 +32,8 @@ public sealed record QuestionStatement(string? Text, bool IsTrue);
 /// <see cref="Options"/> đúng 4 phương án.</item>
 /// </list>
 /// <see cref="LevelMin"/>, <see cref="LevelMax"/> để trống thì lấy đủ các cấp dạng câu cho phép.
+/// <see cref="ResourceIds"/>: học liệu (ảnh, âm thanh, video, mô hình 3D) của câu theo thứ tự hiển thị, tối đa 3, lấy từ thư viện học liệu của trường;
+/// học liệu lấy từ di sản phải thuộc di sản của câu. Khi tạo, để trống là không có học liệu; khi sửa, để trống (null) là giữ nguyên học liệu đang gắn, mảng rỗng là gỡ hết.
 /// </summary>
 public sealed record SaveQuestionRequest(
     QuestionType? QuestionType,
@@ -50,7 +52,8 @@ public sealed record SaveQuestionRequest(
     List<string>? Steps = null,
     List<QuestionBlank>? Blanks = null,
     List<string>? Distractors = null,
-    List<QuestionStatement>? Statements = null);
+    List<QuestionStatement>? Statements = null,
+    List<long>? ResourceIds = null);
 
 /// <summary>Ảnh dùng trong câu kèm ghi công (mọi ảnh của câu là ảnh trong thư viện của di sản được gắn).</summary>
 public sealed record QuestionImageDto(string Url, string? Caption, string? Credit);
@@ -102,7 +105,11 @@ public sealed record QuestionRowDto(
     bool IsHidden,
     int QuizCount,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt)
+{
+    /// <summary>Số học liệu (ảnh, âm thanh, video, mô hình 3D) gắn vào câu.</summary>
+    public int ResourceCount { get; init; }
+}
 
 public sealed record QuestionPageDto(
     IReadOnlyList<QuestionRowDto> Items,
@@ -151,7 +158,11 @@ public sealed record QuestionDetailDto(
     int QuizCount,
     QuestionAccessDto Access,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt)
+{
+    /// <summary>Học liệu của câu theo thứ tự hiển thị (tối đa 3), kèm nguồn, ghi công, đoạn phát, góc nhìn 3D.</summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.LearningResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>Hộp tìm kiếm ngân hàng. <see cref="Scope"/> mặc định là câu dùng chung.</summary>
 public sealed record QuestionListQuery(
@@ -243,7 +254,11 @@ public sealed record QuestionPreviewDto(
     IReadOnlyList<string> Items,
     int BlankCount,
     IReadOnlyList<string> WordBank,
-    IReadOnlyList<string> Statements);
+    IReadOnlyList<string> Statements)
+{
+    /// <summary>Học liệu của câu như học sinh thấy (chỉ có khi xem trước câu đã lưu).</summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];
+}
 
 public sealed record QuestionPreviewOptionDto(string? Content, string? ImageUrl);
 

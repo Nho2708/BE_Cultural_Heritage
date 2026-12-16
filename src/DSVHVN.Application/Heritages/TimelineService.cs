@@ -56,7 +56,9 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         var timeline = await db.FindTimelineAsync(timelineId, "xóa giai đoạn", ct);
         var events = await db.Events.Where(e => e.TimelineId == timelineId).ToListAsync(ct);
         var eventIds = events.Select(e => e.Id).ToList();
-        db.Media.RemoveRange(await db.Media.Where(m => m.EventId != null && eventIds.Contains(m.EventId.Value)).ToListAsync(ct));
+        var eventMedia = await db.Media.Where(m => m.EventId != null && eventIds.Contains(m.EventId.Value)).ToListAsync(ct);
+        await DSVHVN.Application.Resources.LearningResourceLinks.DetachMediaAsync(db, eventMedia.Select(m => m.Id).ToList(), ct);
+        db.Media.RemoveRange(eventMedia);
         await DetachFromLessonsAsync(eventIds, ct);
         db.Events.RemoveRange(events);
         db.Timelines.Remove(timeline);
@@ -119,7 +121,9 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     public async Task DeleteEventAsync(long eventId, CancellationToken ct)
     {
         var item = await db.FindEventAsync(eventId, "xóa sự kiện", ct);
-        db.Media.RemoveRange(await db.Media.Where(m => m.EventId == eventId).ToListAsync(ct));
+        var eventMedia = await db.Media.Where(m => m.EventId == eventId).ToListAsync(ct);
+        await DSVHVN.Application.Resources.LearningResourceLinks.DetachMediaAsync(db, eventMedia.Select(m => m.Id).ToList(), ct);
+        db.Media.RemoveRange(eventMedia);
         await DetachFromLessonsAsync([eventId], ct);
         db.Events.Remove(item);
         item.Timeline!.Heritage!.UpdatedAt = Now;

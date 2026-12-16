@@ -159,6 +159,8 @@ public sealed class HeritageMediaService(
                 "Đây là ảnh đại diện của di sản đang xuất bản. Hãy chọn ảnh đại diện khác trước.");
             heritage.ThumbnailUrl = null;
         }
+        // Học liệu lấy từ ảnh này giữ lại đường dẫn và ghi công để câu hỏi, phần bài học đã gắn vẫn hiện.
+        await DSVHVN.Application.Resources.LearningResourceLinks.DetachMediaAsync(db, [media.Id], ct);
         db.Media.Remove(media);
         heritage.UpdatedAt = Now;
         await db.SaveChangesAsync(ct);

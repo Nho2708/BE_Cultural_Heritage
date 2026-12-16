@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddScoped<LessonAiService>();
         services.AddScoped<QuestionPresenter>();
         services.AddScoped<QuestionService>();
+        services.AddScoped<DSVHVN.Application.Resources.LearningResourceService>();
         services.AddScoped<QuestionAiService>();
         services.AddScoped<AdminQuestionService>();
         services.AddScoped<StudentLessonService>();

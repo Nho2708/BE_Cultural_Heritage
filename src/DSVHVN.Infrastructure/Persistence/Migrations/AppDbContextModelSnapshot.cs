@@ -3543,6 +3543,177 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Resources.LearningResource", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AltText")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("alt_text");
+
+                    b.Property<string>("CameraOrbit")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("camera_orbit");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at");
+
+                    b.Property<long>("CreatedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Credit")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("credit");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int?>("EndSecond")
+                        .HasColumnType("int")
+                        .HasColumnName("end_second");
+
+                    b.Property<string>("FileUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("file_url");
+
+                    b.Property<long?>("HeritageModelId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("heritage_model_id");
+
+                    b.Property<long?>("MediaId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("media_id");
+
+                    b.Property<long?>("OrganizationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("resource_type");
+
+                    b.Property<int?>("StartSecond")
+                        .HasColumnType("int")
+                        .HasColumnName("start_second");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("PK_learning_resources");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("HeritageModelId")
+                        .HasDatabaseName("IX_learning_resources_heritage_model_id");
+
+                    b.HasIndex("MediaId")
+                        .HasDatabaseName("IX_learning_resources_media_id");
+
+                    b.HasIndex("OrganizationId", "DeletedAt")
+                        .HasDatabaseName("IX_learning_resources_organization");
+
+                    b.ToTable("learning_resources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_learning_resources_alt_text", "[resource_type] NOT IN ('IMAGE', 'MODEL_3D') OR [alt_text] IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_learning_resources_camera_orbit", "[camera_orbit] IS NULL OR [resource_type] = 'MODEL_3D'");
+
+                            t.HasCheckConstraint("CK_learning_resources_clip", "([start_second] IS NULL AND [end_second] IS NULL) OR ([resource_type] IN ('AUDIO', 'VIDEO') AND ([start_second] IS NULL OR [start_second] >= 0) AND ([end_second] IS NULL OR [end_second] > 0) AND ([start_second] IS NULL OR [end_second] IS NULL OR [start_second] < [end_second]))");
+
+                            t.HasCheckConstraint("CK_learning_resources_model_source", "([resource_type] = 'MODEL_3D' AND [heritage_model_id] IS NOT NULL) OR ([resource_type] <> 'MODEL_3D' AND [heritage_model_id] IS NULL)");
+
+                            t.HasCheckConstraint("CK_learning_resources_one_source", "(CASE WHEN [media_id] IS NULL THEN 0 ELSE 1 END) + (CASE WHEN [heritage_model_id] IS NULL THEN 0 ELSE 1 END) + (CASE WHEN [file_url] IS NULL THEN 0 ELSE 1 END) = 1");
+
+                            t.HasCheckConstraint("CK_learning_resources_resource_type", "[resource_type] IN ('IMAGE', 'AUDIO', 'VIDEO', 'MODEL_3D')");
+                        });
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Resources.LessonSectionResource", b =>
+                {
+                    b.Property<long>("SectionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("section_id");
+
+                    b.Property<long>("ResourceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resource_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("SectionId", "ResourceId")
+                        .HasName("PK_lesson_section_resources");
+
+                    b.HasIndex("ResourceId")
+                        .HasDatabaseName("IX_lesson_section_resources_resource_id");
+
+                    b.HasIndex("SectionId", "SortOrder")
+                        .IsUnique()
+                        .HasDatabaseName("UX_lesson_section_resources_section_sort_order");
+
+                    b.ToTable("lesson_section_resources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_lesson_section_resources_sort_order", "[sort_order] BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Resources.QuestionResource", b =>
+                {
+                    b.Property<long>("QuestionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("question_id");
+
+                    b.Property<long>("ResourceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("resource_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("QuestionId", "ResourceId")
+                        .HasName("PK_question_resources");
+
+                    b.HasIndex("ResourceId")
+                        .HasDatabaseName("IX_question_resources_resource_id");
+
+                    b.HasIndex("QuestionId", "SortOrder")
+                        .IsUnique()
+                        .HasDatabaseName("UX_question_resources_question_sort_order");
+
+                    b.ToTable("question_resources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_question_resources_sort_order", "[sort_order] BETWEEN 1 AND 3");
+                        });
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Speech.SpeechClip", b =>
                 {
                     b.Property<long>("Id")
@@ -4595,6 +4766,84 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Quiz");
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Resources.LearningResource", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Creator")
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_learning_resources_created_by");
+
+                    b.HasOne("DSVHVN.Domain.Heritages.HeritageModel", "HeritageModel")
+                        .WithMany()
+                        .HasForeignKey("HeritageModelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_learning_resources_heritage_model_id");
+
+                    b.HasOne("DSVHVN.Domain.Heritages.Media", "Media")
+                        .WithMany()
+                        .HasForeignKey("MediaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_learning_resources_media_id");
+
+                    b.HasOne("DSVHVN.Domain.Organizations.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_learning_resources_organization_id");
+
+                    b.Navigation("Creator");
+
+                    b.Navigation("HeritageModel");
+
+                    b.Navigation("Media");
+
+                    b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Resources.LessonSectionResource", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Resources.LearningResource", "Resource")
+                        .WithMany()
+                        .HasForeignKey("ResourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lesson_section_resources_resource_id");
+
+                    b.HasOne("DSVHVN.Domain.Lessons.LessonSection", "Section")
+                        .WithMany("Resources")
+                        .HasForeignKey("SectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lesson_section_resources_section_id");
+
+                    b.Navigation("Resource");
+
+                    b.Navigation("Section");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Resources.QuestionResource", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Questions.Question", "Question")
+                        .WithMany("Resources")
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_resources_question_id");
+
+                    b.HasOne("DSVHVN.Domain.Resources.LearningResource", "Resource")
+                        .WithMany()
+                        .HasForeignKey("ResourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_resources_resource_id");
+
+                    b.Navigation("Question");
+
+                    b.Navigation("Resource");
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Classes.SchoolClass", b =>
                 {
                     b.Navigation("Enrollments");
@@ -4650,6 +4899,11 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Sections");
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Lessons.LessonSection", b =>
+                {
+                    b.Navigation("Resources");
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Lessons.PlannedLesson", b =>
                 {
                     b.Navigation("Assignments");
@@ -4663,6 +4917,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("DSVHVN.Domain.Questions.Question", b =>
                 {
                     b.Navigation("Answers");
+
+                    b.Navigation("Resources");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Quizzes.Attempt", b =>

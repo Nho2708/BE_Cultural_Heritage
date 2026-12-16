@@ -75,6 +75,10 @@ public interface IAppDbContext
     DbSet<Question> Questions { get; }
     DbSet<Answer> Answers { get; }
 
+    DbSet<DSVHVN.Domain.Resources.LearningResource> LearningResources { get; }
+    DbSet<DSVHVN.Domain.Resources.QuestionResource> QuestionResources { get; }
+    DbSet<DSVHVN.Domain.Resources.LessonSectionResource> LessonSectionResources { get; }
+
     DbSet<Quiz> Quizzes { get; }
     DbSet<QuizQuestion> QuizQuestions { get; }
     DbSet<QuizSession> QuizSessions { get; }

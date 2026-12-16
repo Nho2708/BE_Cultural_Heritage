@@ -254,3 +254,62 @@ tìm và lọc, xem trước, chấm thử, kiểm không lưu, AI sinh theo c�
 | Độ khó khi AI sinh | Không chọn thì mặc định `MEDIUM`; số câu mặc định 5 | — |
 | Ghi nhật ký thao tác | Chỉ ẩn câu (`QUESTION_HIDDEN`) theo danh sách hành động của đặc tả | Quyết định của nhóm |
 | `attempt_answers.parts_*`, `attempt_answer_parts` | Đã thêm ở luồng học tập | Migration `ThemCauTraLoiTungPhan` |
+
+## 11. Học liệu của câu hỏi và phần bài học (ảnh, âm thanh, video, mô hình 3D)
+
+Theo góp ý của hội đồng (16/12/2026). Bảng ở `co-so-du-lieu.md` mục 22. Ảnh cũ của câu (`imageUrl`, ảnh của phương án) vẫn dùng như trước; học liệu là phần **thêm**.
+
+### 11.1 Quy tắc
+
+- Học liệu có **đúng một nguồn**: ảnh, âm thanh, video trong thư viện của di sản hay của sự kiện (`mediaId`; loại theo loại của nguồn), mô hình 3D **đang xuất bản** của di sản
+  (`heritageModelId`), hoặc tệp tải lên. Di sản của nguồn phải đang xuất bản. Mô hình 3D không tải lên được.
+- Ảnh và mô hình 3D bắt buộc **chữ thay thế** (`altText`). Âm thanh, video chọn được **đoạn phát** (`startSecond`, `endSecond`; bắt đầu < kết thúc, tối đa 21600 giây).
+  Mô hình 3D có **góc nhìn** `cameraOrbit` theo cú pháp `camera-orbit` của trình xem 3D web và app: `"<ngang>deg <nghiêng>deg <khoảng cách>%"` (vd `45deg 75deg 105%`; đơn vị góc `deg`/`rad`,
+  khoảng cách `m`/`cm`/`mm`/`%`, phần nào để máy tự chọn ghi `auto`).
+- Tải lên: ảnh như thư viện di sản (JPG, PNG, WEBP ≤ 5 MB, bỏ EXIF, ảnh thu nhỏ); âm thanh MP3, M4A, OGG ≤ 10 MB (thư mục kho `am-thanh/`); video MP4, WEBM ≤ 30 MB (thư mục `video/`).
+  Nhận dạng bằng chữ ký ở đầu tệp; tệp họ ISO nhãn chung (`mp42`, `isom`) mà chọn loại âm thanh thì lưu `.m4a`. Cloudinary lưu âm thanh, video dạng raw như mô hình 3D.
+- **Theo trường**: giáo viên thấy và gắn được học liệu của trường mình và học liệu chung (`organization_id` NULL); học liệu của trường khác như không tồn tại (404, gắn thì 400).
+  Mọi giáo viên trong trường dùng được; **chỉ người tạo** sửa, xóa (403).
+- **Gắn vào câu hỏi**: tối đa 3, theo thứ tự, mỗi học liệu một lần; học liệu lấy từ di sản phải thuộc **di sản của câu** (như quy tắc ảnh của câu); tệp tải lên gắn được ở mọi câu.
+  **Gắn vào phần bài học**: tối đa 3 mỗi phần, học liệu lấy từ di sản phải thuộc **một di sản của bài**. Mô hình 3D phải còn xuất bản lúc gắn.
+- **Xóa là xóa mềm** (đã chọn thay vì chặn xóa): học liệu biến khỏi thư viện, không gắn mới được, nhưng câu hỏi và phần bài học đã gắn **vẫn hiện** cho học sinh (bài đang làm,
+  kết quả, xem lại không hỏng). Học liệu đang nằm trong câu của bài kiểm tra (chưa xóa) thì **không sửa được** (422), vì câu đó đã khóa.
+- Gỡ ảnh nguồn khỏi thư viện di sản: học liệu giữ lại đường dẫn và ghi công của ảnh (nguồn thành `FILE`). Mô hình 3D nguồn bị ẩn, gỡ hoặc di sản thôi xuất bản: học sinh **không thấy**
+  học liệu đó nữa (tôn trọng việc gỡ vì giấy phép); giáo viên thấy `available` = false.
+- Nhân bản câu, nhân bản bài, dùng bài mẫu: học liệu của trường mình hoặc chung dùng lại; của trường khác (hoặc đã xóa) chép thành học liệu mới của trường người nhân bản;
+  bài mới bỏ học liệu lấy từ di sản không còn trong bài.
+
+### 11.2 Endpoint giáo viên — `/teacher/resources`, `/teacher/heritages/{id}/resource-sources`
+
+| Method | Đường dẫn | Nội dung | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| GET | `/teacher/heritages/{heritageId}/resource-sources` | — | 200 `{ heritageId, heritageName, images[], audios[], videos[] ({ mediaId, type, url, previewUrl, caption, credit, eventId, eventName, embed }), model ({ heritageModelId, title, fileUrl, fileSizeBytes, posterUrl, credit } hoặc null) }` | 404 (di sản chưa xuất bản) |
+| GET | `/teacher/resources` | `heritageId`, `type`, `mine`, `keyword`, `page`, `pageSize` | 200 trang học liệu (mới trước) | 400 |
+| GET | `/teacher/resources/{id}` | — | 200 học liệu | 404 (trường khác, đã xóa) |
+| POST | `/teacher/resources` | `{ mediaId? \| heritageModelId?, title?, altText?, startSecond?, endSecond?, cameraOrbit? }` (`title` trống thì lấy chú thích ảnh / tên mô hình) | 201 học liệu | 400 ở `source` (không hoặc hai nguồn), `mediaId`, `heritageModelId` (mô hình chưa xuất bản), `altText`, `startSecond`/`endSecond`, `cameraOrbit` |
+| POST | `/teacher/resources/upload` | multipart: `file`, `type?` (`IMAGE`/`AUDIO`/`VIDEO`, trống thì tự nhận), `title`, `altText?`, `credit?`, `startSecond?`, `endSecond?` | 201 học liệu | 400 ở `file` ("Tệp âm thanh không hợp lệ: chỉ nhận MP3, M4A hoặc OGG (xét theo nội dung tệp).", "… tối đa 10 MB.", "Tệp video không hợp lệ: chỉ nhận MP4 hoặc WEBM …", "… tối đa 30 MB.", lỗi ảnh như thư viện di sản), `type` (mô hình 3D), `title`, `altText`; 413 "Tệp học liệu không hợp lệ: tối đa 30 MB." |
+| PUT | `/teacher/resources/{id}` | `{ title, altText?, startSecond?, endSecond?, cameraOrbit?, credit? }` (thay cả; `credit` chỉ với tệp tải lên) | 200 học liệu | 400; 403 "Không thể sửa học liệu. Chỉ người tạo học liệu sửa hoặc xóa được."; 404; 422 (đang trong câu của bài kiểm tra) |
+| DELETE | `/teacher/resources/{id}` | — | 200 `{ id, questionCount, sectionCount, message }` (xóa mềm) | 403; 404 |
+
+Một **học liệu** (`LearningResourceDto`): `{ id, type, typeName, source (MEDIA/MODEL/FILE), mediaId, heritageModelId, heritageId, heritageName, title, altText, credit, url, posterUrl, embed,
+startSecond, endSecond, cameraOrbit, organizationId, isShared, createdBy, creatorName, isMine, isDeleted, available, createdAt, updatedAt, questionCount, sectionCount, inQuiz, canEdit }`
+(`questionCount`, `sectionCount`, `inQuiz`, `canEdit` chỉ có ở `/teacher/resources`; nơi khác là 0/false). `embed` = true khi đường dẫn là trang nhúng (vd video YouTube của thư viện di sản).
+
+### 11.3 Câu hỏi, bài kiểm tra, phần bài học, quản trị hệ thống
+
+- `POST`/`PUT /teacher/questions`: thêm `resourceIds[]` (thứ tự hiển thị). Tạo: trống là không có. Sửa: **trống (null) là giữ nguyên**, `[]` là gỡ hết. Lỗi 400 ở `resourceIds`:
+  "Học liệu không hợp lệ: tối đa 3 học liệu cho một câu hỏi." / "… mỗi học liệu chỉ gắn một lần." / "… có học liệu không tồn tại hoặc không thuộc trường của bạn." /
+  "… học liệu "<tên>" đã bị xóa khỏi thư viện." / "… học liệu "<tên>" phải lấy từ di sản của câu hỏi." / "… mô hình 3D của học liệu "<tên>" không còn xuất bản.".
+  `POST /teacher/questions/validate` trả cùng lỗi trong `errors.resourceIds`.
+- Chi tiết câu (giáo viên, `GET /admin/questions/{id}`): thêm `resources[]` (học liệu đầy đủ). Dòng danh sách (giáo viên, quản trị, kiểm duyệt chất lượng): thêm `resourceCount`.
+  Xem trước câu (`/preview`): thêm `resources[]` dạng học sinh. Nhân bản câu chép học liệu (mục 11.1).
+- Bài kiểm tra của giáo viên: mỗi câu trong `questions[]` thêm `resources[]` dạng học sinh. Chi tiết bài làm của một em (kết quả của giáo viên) cũng có.
+- Bài học: phần gửi lên (`sections[]` của `PUT /teacher/lessons/{id}`) thêm `resourceIds[]` (trống là không có; lỗi ở `sections[i].resourceIds`, quy tắc "… phải lấy từ các di sản của bài.");
+  phần trả về thêm `resources[]` (học liệu đầy đủ). Bớt di sản của bài mà không gửi lại các phần thì học liệu lấy từ di sản đó cũng bị gỡ khỏi phần.
+
+### 11.4 Học sinh (chỉ thêm trường)
+
+Câu khi làm bài (`questions[]` của `POST /student/quizzes/{id}/attempts`, `GET /student/attempts/{id}`), câu trong xem lại (`questions[].question` của kết quả) và phần bài học
+(`sections[]` của `GET /student/lessons/{code}`, cả xem trước bài mẫu) thêm `resources[]`, mỗi mục:
+`{ id, type (IMAGE | AUDIO | VIDEO | MODEL_3D), url, posterUrl, altText, startSecond, endSecond, cameraOrbit, title, credit, embed }`. Đường dẫn phục vụ như ảnh, mô hình 3D khác
+(`/files/...` hoặc địa chỉ đầy đủ của kho). Mảng rỗng khi không có. Câu hỏi ôn của bước Nhớ lại (cấp 1) chưa có học liệu.

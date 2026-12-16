@@ -367,6 +367,7 @@ public sealed class AttemptService(
         var limit = AttemptRules.EffectiveTimeLimit(level, quiz.TimeLimitMinutes);
 
         var ordered = QuestionLayout.OrderQuestions(items, quiz.ShuffleQuestions, attempt.Id);
+        var resources = await DSVHVN.Application.Resources.LearningResourceReader.StudentForQuestionsAsync(db, items.Select(x => x.QuestionId).ToList(), ct);
         var questions = new List<StudentAttemptQuestionDto>();
         var answered = 0;
         for (var i = 0; i < ordered.Count; i++)
@@ -376,7 +377,8 @@ public sealed class AttemptService(
             var row = answers.FirstOrDefault(a => a.QuestionId == item.QuestionId);
             var shown = AttemptAnswerCodec.ToShown(layout, AttemptAnswerCodec.ToStored(layout, row));
             if (shown is not null) answered++;
-            questions.Add(AttemptViews.Question(layout, i + 1, level == 1 ? null : item.Point, shown, level == 1 && row is not null && AttemptRules.IsAnswerFixed(row.TryCount)));
+            questions.Add(AttemptViews.Question(layout, i + 1, level == 1 ? null : item.Point, shown, level == 1 && row is not null && AttemptRules.IsAnswerFixed(row.TryCount))
+                with { Resources = resources.GetValueOrDefault(item.QuestionId) ?? [] });
         }
 
         return new StudentAttemptDto(

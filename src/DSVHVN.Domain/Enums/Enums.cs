@@ -358,3 +358,15 @@ public enum NarrationPart
     SUMMARY,
     CONTENT,
 }
+
+/// <summary>
+/// <c>learning_resources.resource_type</c>: học liệu gắn vào câu hỏi và phần bài học. Ảnh, âm thanh, video lấy từ thư viện của di sản (bảng <c>media</c>)
+/// hoặc tệp giáo viên tải lên; mô hình 3D chỉ lấy từ mô hình 3D đã xuất bản của di sản (CHECK trong CSDL).
+/// </summary>
+public enum LearningResourceType
+{
+    IMAGE,
+    AUDIO,
+    VIDEO,
+    MODEL_3D,
+}

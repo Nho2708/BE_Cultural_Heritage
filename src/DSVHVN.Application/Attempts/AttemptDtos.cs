@@ -86,7 +86,14 @@ public sealed record StudentAttemptQuestionDto(
     int PartsTotal,
     bool Answered,
     QuestionSubmission? Answer,
-    bool Checked = false);
+    bool Checked = false)
+{
+    /// <summary>
+    /// Học liệu của câu theo thứ tự (tối đa 3): loại (IMAGE, AUDIO, VIDEO, MODEL_3D), đường dẫn, ảnh xem trước, chữ thay thế, đoạn phát (giây),
+    /// góc nhìn 3D, tiêu đề, ghi công. Câu không có học liệu là mảng rỗng; app cũ bỏ qua trường này.
+    /// </summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>
 /// Lượt làm bài đang làm dở. <see cref="Deadline"/> là hạn nộp (lúc bắt đầu + thời gian làm, không muộn hơn giờ đóng; không có thì null);

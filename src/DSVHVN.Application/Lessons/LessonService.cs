@@ -3,6 +3,7 @@ using DSVHVN.Application.Classes;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Curriculum;
 using DSVHVN.Application.Quizzes;
+using DSVHVN.Application.Resources;
 using DSVHVN.Application.Speech;
 using DSVHVN.Domain.Classes;
 using DSVHVN.Domain.Curriculum;
@@ -30,7 +31,8 @@ internal static class LessonScope
     public static async Task<Lesson> FindLessonAsync(this IAppDbContext db, Actor actor, long lessonId, string action, bool tracking,
         CancellationToken ct)
     {
-        var query = db.LessonsOf(actor).Include(l => l.GradeSubject).ThenInclude(g => g!.Subject).Include(l => l.Sections).AsQueryable();
+        var query = db.LessonsOf(actor).Include(l => l.GradeSubject).ThenInclude(g => g!.Subject)
+            .Include(l => l.Sections).ThenInclude(s => s.Resources).AsQueryable();
         if (!tracking) query = query.AsNoTracking();
         return await query.SingleOrDefaultAsync(l => l.Id == lessonId, ct)
                ?? throw AppException.NotFound(Messages.NotFound(action, "bài học của bạn"));
@@ -80,10 +82,13 @@ public sealed class LessonDetailBuilder(IAppDbContext db, PlanGuard plans, Lesso
         var assignments = await AssignmentReader.LoadAsync(db, owner, db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == lesson.Id), ct);
         var single = assignments.Count == 1 ? assignments[0] : null;
 
+        var resources = await LearningResourceReader.ForSectionsAsync(db, sections.Where(s => s.Id != 0).Select(s => s.Id).ToList(), lesson.TeacherId, ct);
+
         return new LessonDetailDto(
             lesson.Id, lesson.Title, single?.ClassId, single?.ClassName, grade, level, SchoolLevels.NameOf(level),
             lesson.Status, single?.AccessCode, single?.AccessPath,
-            lesson.Summary, keyPoints, sections.Select(s => LessonMapper.ToDto(s, materials)).ToList(), heritages,
+            lesson.Summary, keyPoints,
+            sections.Select(s => LessonMapper.ToDto(s, materials) with { Resources = resources.GetValueOrDefault(s.Id) ?? [] }).ToList(), heritages,
             LessonFrameDto.From(frame), words, LessonMapper.ToDto(check), quizCount, quota, lesson.CreatedAt, lesson.UpdatedAt, sample, topics,
             lesson.GradeSubjectId, lesson.GradeSubject.Subject?.Name, lesson.CurriculumTopicId, assignments);
     }
@@ -291,7 +296,10 @@ public sealed class LessonService(
         if (request.Sections is not null)
         {
             var materials = await materialService.LoadAsync(publishedIds, ct);
-            var sections = BuildSections(request.Sections, frame, level, materials, now: Now);
+            var loadedResources = await LearningResourceLinks.LoadAsync(db, request.Sections.SelectMany(s => s.ResourceIds ?? []), ct);
+            var resourceRules = new SectionResourceRules(loadedResources, actor.RequireOrganizationId(), publishedIds.ToHashSet(),
+                lesson.Sections.SelectMany(s => s.Resources).Select(x => x.ResourceId).ToHashSet());
+            var sections = BuildSections(request.Sections, frame, level, materials, now: Now, resourceRules);
             rebuilt = sections;
             db.LessonSections.RemoveRange(lesson.Sections);
             lesson.Sections = [];
@@ -306,10 +314,19 @@ public sealed class LessonService(
         {
             // Bớt di sản mà không gửi lại các phần: hình và sự kiện của di sản vừa bớt không còn hợp lệ trong bài, nên gỡ khỏi các phần.
             var materials = await materialService.LoadAsync(publishedIds, ct);
+            var linked = await LearningResourceLinks.LoadAsync(db, lesson.Sections.SelectMany(s => s.Resources).Select(x => x.ResourceId), ct);
+            var allowed = publishedIds.ToHashSet();
             foreach (var s in lesson.Sections)
             {
                 if (s.ImageUrl is not null && !materials.ImagesByUrl.ContainsKey(s.ImageUrl)) s.ImageUrl = null;
                 if (s.EventId is { } e && !materials.EventsById.ContainsKey(e)) s.EventId = null;
+                // Học liệu lấy từ di sản vừa bớt cũng gỡ khỏi phần (tệp tải lên thì giữ).
+                foreach (var link in s.Resources.Where(x => linked.TryGetValue(x.ResourceId, out var r)
+                             && LearningResourceReader.HeritageIdOf(r) is { } h && !allowed.Contains(h)).ToList())
+                {
+                    s.Resources.Remove(link);
+                    db.LessonSectionResources.Remove(link);
+                }
             }
         }
 
@@ -346,7 +363,8 @@ public sealed class LessonService(
             string.Join(',', heritageIds.Distinct().Order()),
         };
         parts.AddRange(sections.OrderBy(s => s.SortOrder).ThenBy(s => s.Id).Select(s =>
-            string.Join('\u001f', s.SectionType, s.Title, s.Body, s.ImageUrl, s.MilestoneYear, s.EventId, s.SourceCitation)));
+            string.Join('\u001f', s.SectionType, s.Title, s.Body, s.ImageUrl, s.MilestoneYear, s.EventId, s.SourceCitation,
+                string.Join(',', s.Resources.OrderBy(x => x.SortOrder).Select(x => x.ResourceId)))));
         return string.Join('\u001e', parts);
     }
 
@@ -496,12 +514,21 @@ public sealed class LessonService(
             SourceLessonId = sampleSourceId,
             Heritages = keptIds.Select(id => new LessonHeritage { HeritageId = id }).ToList(),
         };
+        // Học liệu của các phần: dùng lại học liệu của trường mình hoặc học liệu chung; của trường khác (bài mẫu) thì chép thành học liệu của trường mình;
+        // bỏ học liệu lấy từ di sản không còn trong bài.
+        var sourceSectionIds = source.Sections.Select(s => s.Id).ToList();
+        var sourceLinks = await db.LessonSectionResources.AsNoTracking().Where(x => sourceSectionIds.Contains(x.SectionId)).ToListAsync(ct);
+        var sourceResources = await LearningResourceLinks.LoadAsync(db, sourceLinks.Select(x => x.ResourceId), ct);
+        var kept = keptIds.ToHashSet();
+        bool KeepResource(DSVHVN.Domain.Resources.LearningResource r) =>
+            LearningResourceReader.HeritageIdOf(r) is not { } h || kept.Contains(h);
+
         var order = 0;
         foreach (var s in source.Sections.OrderBy(s => s.SortOrder).ThenBy(s => s.Id))
         {
             var imageOk = s.ImageUrl is null || materials.ImagesByUrl.ContainsKey(s.ImageUrl);
             if (!imageOk && s.SectionType == LessonSectionType.IMAGE) continue;
-            copy.Sections.Add(new LessonSection
+            var sectionCopy = new LessonSection
             {
                 SectionType = s.SectionType,
                 Title = s.Title,
@@ -511,7 +538,11 @@ public sealed class LessonService(
                 EventId = s.EventId is { } e && materials.EventsById.ContainsKey(e) ? e : null,
                 SourceCitation = s.SourceCitation,
                 SortOrder = ++order,
-            });
+            };
+            var ordered = sourceLinks.Where(x => x.SectionId == s.Id).OrderBy(x => x.SortOrder)
+                .Where(x => sourceResources.ContainsKey(x.ResourceId)).Select(x => sourceResources[x.ResourceId]);
+            LearningResourceLinks.AttachToSection(sectionCopy, LearningResourceLinks.CopyFor(ordered, actor, KeepResource, Now));
+            copy.Sections.Add(sectionCopy);
         }
         var targetLevel = SchoolClass.SchoolLevelOf(target.GradeId);
         var copiedQuizzes = 0;
@@ -613,9 +644,17 @@ public sealed class LessonService(
         LessonChecks.Evaluate(level, new LessonContent(lesson.Title, publishedHeritageCount, lesson.Summary,
             LessonJson.ParseKeyPoints(lesson.KeyPoints), lesson.Sections.OrderBy(s => s.SortOrder).Select(LessonMapper.ToView).ToList()));
 
-    /// <summary>Đổi các phần gửi lên thành thực thể theo thứ tự gửi, kiểm loại theo cấp, hình và sự kiện theo thư viện của các di sản của bài.</summary>
+    /// <summary>Điều kiện gắn học liệu vào phần: học liệu đã nạp, trường của giáo viên, di sản đã xuất bản của bài, học liệu đang gắn sẵn ở các phần của bài.</summary>
+    private sealed record SectionResourceRules(
+        IReadOnlyDictionary<long, DSVHVN.Domain.Resources.LearningResource> Loaded, long OrganizationId, IReadOnlySet<long> HeritageIds,
+        IReadOnlySet<long> AlreadyLinked);
+
+    /// <summary>
+    /// Đổi các phần gửi lên thành thực thể theo thứ tự gửi, kiểm loại theo cấp, hình và sự kiện theo thư viện của các di sản của bài,
+    /// học liệu theo quy tắc gắn học liệu (<see cref="LearningResourceLinks.Problem"/>).
+    /// </summary>
     private static List<LessonSection> BuildSections(IReadOnlyList<LessonSectionRequest> requests, LevelFrame frame, int level,
-        LessonMaterials materials, DateTime now)
+        LessonMaterials materials, DateTime now, SectionResourceRules resourceRules)
     {
         var sections = new List<LessonSection>(requests.Count);
         var errors = new Dictionary<string, string>();
@@ -641,7 +680,12 @@ public sealed class LessonService(
                 else errors[$"{at}.eventId"] = Messages.Invalid("Sự kiện", "phải là sự kiện trên dòng thời gian của các di sản của bài").Text;
             }
 
-            sections.Add(new LessonSection
+            var resourceIds = r.ResourceIds ?? [];
+            if (LearningResourceLinks.Problem(resourceIds, resourceRules.Loaded, resourceRules.OrganizationId, resourceRules.HeritageIds,
+                    resourceRules.AlreadyLinked, LearningResourceRules.MaxPerSection, "phần bài học", "các di sản của bài") is { } resourceProblem)
+                errors[$"{at}.resourceIds"] = resourceProblem;
+
+            var section = new LessonSection
             {
                 SectionType = type,
                 Title = ValidationRules.TrimToNull(r.Title),
@@ -652,7 +696,9 @@ public sealed class LessonService(
                 SourceCitation = type == LessonSectionType.SOURCE_EXCERPT ? ValidationRules.TrimToNull(r.SourceCitation) : null,
                 SortOrder = i + 1,
                 CreatedAt = now,
-            });
+            };
+            LearningResourceLinks.AttachToSection(section, resourceIds.Select(id => new ResourceRef(id, null)));
+            sections.Add(section);
         }
 
         if (errors.Count > 0)

@@ -197,9 +197,10 @@ public sealed class StudentLessonService(
             .Select(lh => lh.HeritageId).ToListAsync(ct);
         var materials = await materialService.LoadAsync(allHeritageIds, ct);
 
-        var sections = lesson.Sections.Where(s => frame.Allows(s.SectionType))
-            .OrderBy(s => s.SortOrder).ThenBy(s => s.Id)
-            .Select(s => LessonMapper.ToStudentDto(s, materials)).ToList();
+        var shown = lesson.Sections.Where(s => frame.Allows(s.SectionType)).OrderBy(s => s.SortOrder).ThenBy(s => s.Id).ToList();
+        var resources = await DSVHVN.Application.Resources.LearningResourceReader.StudentForSectionsAsync(db, shown.Select(s => s.Id).ToList(), ct);
+        var sections = shown
+            .Select(s => LessonMapper.ToStudentDto(s, materials) with { Resources = resources.GetValueOrDefault(s.Id) ?? [] }).ToList();
 
         return new StudentLessonDto(
             lesson.Id, accessCode ?? string.Empty, lesson.Title, className, teacherName, level, SchoolLevels.NameOf(level),

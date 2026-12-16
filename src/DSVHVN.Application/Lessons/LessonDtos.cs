@@ -30,6 +30,8 @@ public sealed record UpdateLessonRequest(
 /// <summary>
 /// Một phần nội dung. <c>Type</c> phải thuộc khung của cấp lớp. <c>ImageUrl</c> chọn trong thư viện ảnh của các di sản của bài.
 /// <c>EventId</c> (mốc nối với sự kiện của di sản) phải là sự kiện của một di sản trong bài.
+/// <c>ResourceIds</c>: học liệu (ảnh, âm thanh, video, mô hình 3D) của phần theo thứ tự, tối đa 3, lấy từ thư viện học liệu của trường; học liệu lấy từ di sản
+/// phải thuộc một di sản của bài. Các phần được dựng lại mỗi lần lưu nên để trống là phần không có học liệu.
 /// </summary>
 public sealed record LessonSectionRequest(
     LessonSectionType? Type,
@@ -38,7 +40,8 @@ public sealed record LessonSectionRequest(
     string? ImageUrl,
     int? MilestoneYear,
     long? EventId,
-    string? SourceCitation);
+    string? SourceCitation,
+    IReadOnlyList<long>? ResourceIds = null);
 
 /// <summary>
 /// Nhân bản bài học (hoặc dùng bài mẫu) thành bài Nháp mới cho một môn của khối. <c>GradeSubjectId</c> để trống thì lấy môn của khối của bài gốc (nhân bản)
@@ -129,7 +132,11 @@ public sealed record LessonSectionDto(
     string? MilestoneLabel,
     long? EventId,
     string? SourceCitation,
-    int SortOrder);
+    int SortOrder)
+{
+    /// <summary>Học liệu của phần theo thứ tự (tối đa 3), kèm nguồn, ghi công, đoạn phát, góc nhìn 3D.</summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.LearningResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>Chú thích và ghi công (tác giả, giấy phép, nguồn) của một hình trong thư viện ảnh của di sản.</summary>
 public sealed record LessonImageCreditDto(string? Caption, string? Credit, string? Author, string? License, string? Source);
@@ -288,7 +295,14 @@ public sealed record StudentSectionDto(
     string? MilestoneLabel,
     long? EventId,
     string? SourceCitation,
-    int SortOrder);
+    int SortOrder)
+{
+    /// <summary>
+    /// Học liệu của phần theo thứ tự: loại (IMAGE, AUDIO, VIDEO, MODEL_3D), đường dẫn, ảnh xem trước, chữ thay thế, đoạn phát (giây), góc nhìn 3D, tiêu đề, ghi công.
+    /// Phần không có học liệu là mảng rỗng; app cũ bỏ qua trường này.
+    /// </summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>Trạng thái bài kiểm tra của bài với riêng em.</summary>
 public enum StudentQuizState

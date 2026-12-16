@@ -59,13 +59,15 @@ public sealed class AttemptResultService(IAppDbContext db, AttemptLifecycle life
         {
             review = [];
             var ordered = QuestionLayout.OrderQuestions(items, quiz.ShuffleQuestions, attempt.Id);
+            var resources = await DSVHVN.Application.Resources.LearningResourceReader.StudentForQuestionsAsync(db, items.Select(x => x.QuestionId).ToList(), ct);
             for (var i = 0; i < ordered.Count; i++)
             {
                 var item = ordered[i];
                 var layout = layouts[item.QuestionId];
                 var row = rows[item.QuestionId];
                 var shown = AttemptAnswerCodec.ToShown(layout, AttemptAnswerCodec.ToStored(layout, row));
-                var view = AttemptViews.Question(layout, i + 1, level == 1 ? null : item.Point, shown);
+                var view = AttemptViews.Question(layout, i + 1, level == 1 ? null : item.Point, shown)
+                    with { Resources = resources.GetValueOrDefault(item.QuestionId) ?? [] };
                 review.Add(new StudentQuestionReviewDto(
                     view, AttemptViews.CorrectAnswer(layout), item.Question!.Explanation,
                     level == 1 ? null : row?.IsCorrect ?? false,

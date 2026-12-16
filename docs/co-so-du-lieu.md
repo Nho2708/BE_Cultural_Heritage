@@ -395,3 +395,21 @@ Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')`.
 - Kiểm thử migration trên SQL Server: `Integration/EnrollmentMigrationTests` (dữ liệu cũ đi lên, chuyển lớp rồi đi xuống, áp lại).
 
 Số liệu sau migration: 55 bảng, 472 cột, 98 khóa ngoại, 66 CHECK, 11 UNIQUE có lọc, 31 UNIQUE thường. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 22. Phần CSDL của luồng "Học liệu cho câu hỏi và phần bài học"
+
+Migration `ThemHocLieuChoCauHoiVaPhanBaiHoc` (16/12/2026), theo góp ý của hội đồng: câu hỏi và phần bài học mang được **ảnh, âm thanh, video, mô hình 3D**.
+Không chuyển dữ liệu: `questions.image_url`, `answers.image_url`, `lesson_sections.image_url` giữ nguyên cách dùng cũ. Down xóa ba bảng (tệp đã tải lên vẫn nằm trong kho).
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `learning_resources` | `id` (bigint, identity), `organization_id` (bigint NULL: NULL là học liệu chung), `resource_type` (nvarchar(20) NOT NULL: `IMAGE`, `AUDIO`, `VIDEO`, `MODEL_3D`), `media_id`, `heritage_model_id` (bigint NULL), `file_url` (nvarchar(500) NULL), `title` (nvarchar(255) NOT NULL), `alt_text`, `credit` (nvarchar(500) NULL), `start_second`, `end_second` (int NULL), `camera_orbit` (nvarchar(64) NULL), `created_by` (bigint NOT NULL), `created_at` (`datetime2(3)` NOT NULL), `updated_at`, `deleted_at` (`datetime2(3)` NULL) | CHECK `CK_learning_resources_resource_type`; `CK_learning_resources_one_source` (đúng một trong `media_id`, `heritage_model_id`, `file_url`); `CK_learning_resources_model_source` (`MODEL_3D` khi và chỉ khi có `heritage_model_id`); `CK_learning_resources_alt_text` (ảnh, mô hình 3D phải có `alt_text`); `CK_learning_resources_clip` (đoạn phát chỉ ở âm thanh, video; giây ≥ 0, kết thúc > 0, bắt đầu < kết thúc); `CK_learning_resources_camera_orbit` (chỉ ở mô hình 3D); chỉ mục `IX_learning_resources_organization` (`organization_id`, `deleted_at`), `IX_learning_resources_media_id`, `IX_learning_resources_heritage_model_id`, `IX_learning_resources_created_by`; khóa ngoại tới `organizations`, `media`, `heritage_models`, `users` (NO ACTION) |
+| `question_resources` | `question_id`, `resource_id` (bigint NOT NULL, khóa chính ghép), `sort_order` (int NOT NULL) | CHECK `CK_question_resources_sort_order` (1-3) + UNIQUE thường `UX_question_resources_question_sort_order` ⇒ tối đa 3 học liệu một câu; chỉ mục `IX_question_resources_resource_id`; khóa ngoại tới `questions`, `learning_resources` (NO ACTION) |
+| `lesson_section_resources` | `section_id`, `resource_id` (bigint NOT NULL, khóa chính ghép), `sort_order` (int NOT NULL) | CHECK `CK_lesson_section_resources_sort_order` (1-3) + UNIQUE thường `UX_lesson_section_resources_section_sort_order`; chỉ mục `IX_lesson_section_resources_resource_id`; khóa ngoại tới `lesson_sections` (**CASCADE**: phần bài học dựng lại mỗi lần lưu) và `learning_resources` (NO ACTION) |
+
+- Quy tắc nằm ở dịch vụ (khác bảng nên không CHECK được): loại của dòng `media` phải khớp loại học liệu; mô hình 3D phải đang xuất bản (`PUBLISHED`, chưa gỡ, di sản đang xuất bản)
+  khi tạo và khi gắn; học liệu lấy từ di sản gắn vào câu thì phải thuộc di sản của câu, gắn vào phần bài học thì thuộc một di sản của bài; chỉ gắn học liệu của trường mình hoặc học liệu chung.
+- Gỡ một dòng `media` khỏi thư viện (xóa ảnh, xóa sự kiện, xóa giai đoạn): học liệu lấy từ dòng đó chuyển sang giữ `file_url` = đường dẫn và `credit` = ghi công của ảnh, nên vẫn hiện.
+- Kiểm thử migration trên SQL Server: `Integration/LearningResourceMigrationTests` (ràng buộc, hoàn tác, áp lại).
+
+Số liệu sau migration: 58 bảng, 494 cột, 106 khóa ngoại, 74 CHECK, 11 UNIQUE có lọc, 33 UNIQUE thường, 23 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.

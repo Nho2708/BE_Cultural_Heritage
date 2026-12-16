@@ -1,4 +1,5 @@
 using DSVHVN.Application.Common;
+using DSVHVN.Application.Resources;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Identity;
 using DSVHVN.Domain.Questions;
@@ -57,10 +58,11 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
                 Heritage = q.Heritage!.Name,
                 Hidden = q.ReviewStatus == ReviewStatus.REJECTED && q.Reviewer!.RoleId == Roles.AdminId,
                 Quizzes = db.QuizQuestions.Count(x => x.QuestionId == q.Id && x.Quiz!.DeletedAt == null),
+                Resources = db.QuestionResources.Count(x => x.QuestionId == q.Id),
             });
         var page = await rows.ToPagedAsync(query.Page, query.PageSize, ct);
         var items = page.Items.Select(r => QuestionPresenter.Row(
-            r.Question, r.Creator, r.Organization, r.Heritage, r.Question.CreatedBy == actor.UserId, r.Hidden, r.Quizzes)).ToList();
+            r.Question, r.Creator, r.Organization, r.Heritage, r.Question.CreatedBy == actor.UserId, r.Hidden, r.Quizzes) with { ResourceCount = r.Resources }).ToList();
         return new QuestionPageDto(items, page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
 
@@ -116,6 +118,9 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
     {
         EnsureTeacher(actor);
         var q = (await BuildAsync(request, ct)).Question!;
+        var resourceIds = request.ResourceIds ?? [];
+        await EnsureResourcesAsync(actor, q.HeritageId, resourceIds, new HashSet<long>(), ct);
+        LearningResourceLinks.AttachToQuestion(q, resourceIds.Select(id => new ResourceRef(id, null)));
         var now = Now();
         q.CreatedBy = actor.UserId;
         q.Source = QuestionSource.MANUAL;
@@ -139,6 +144,16 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
             throw AppException.BusinessRule(Messages.Blocked("sửa câu hỏi", "Không đổi được dạng của câu do AI sinh; muốn dạng khác hãy tạo câu mới."));
 
         var built = (await BuildAsync(request, ct)).Question!;
+
+        // Học liệu: để trống là giữ nguyên; danh sách mới thay hẳn danh sách cũ (gỡ dòng nối cũ và lưu trước rồi mới thêm, vì thứ tự không được trùng).
+        var currentLinks = await db.QuestionResources.Where(x => x.QuestionId == q.Id).OrderBy(x => x.SortOrder).ToListAsync(ct);
+        var currentIds = currentLinks.Select(x => x.ResourceId).ToList();
+        var wantedIds = request.ResourceIds ?? currentIds;
+        await EnsureResourcesAsync(actor, built.HeritageId, wantedIds, currentIds.ToHashSet(), ct);
+        var relink = !wantedIds.SequenceEqual(currentIds);
+        await using var tx = relink ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (relink) db.QuestionResources.RemoveRange(currentLinks);
+
         db.Answers.RemoveRange(q.Answers.ToList());
         q.QuestionType = built.QuestionType;
         q.HeritageId = built.HeritageId;
@@ -156,6 +171,14 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
             db.Answers.Add(row);
         }
         await db.SaveChangesAsync(ct);
+        if (relink)
+        {
+            var order = 0;
+            foreach (var resourceId in wantedIds)
+                db.QuestionResources.Add(new DSVHVN.Domain.Resources.QuestionResource { QuestionId = q.Id, ResourceId = resourceId, SortOrder = ++order });
+            await db.SaveChangesAsync(ct);
+            await tx!.CommitAsync(ct);
+        }
         return await GetAsync(actor, id, ct);
     }
 
@@ -241,6 +264,12 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
             throw AppException.BusinessRule(Messages.Blocked("nhân bản câu hỏi", "Chỉ nhân bản được câu đã duyệt."));
 
         var copy = (await BuildAsync(QuestionShape.ToRequest(source), ct)).Question!;
+        // Học liệu: học liệu của trường mình hoặc học liệu chung dùng lại; của trường khác (câu dùng chung) thì chép thành học liệu của trường mình.
+        var sourceResources = await db.QuestionResources.AsNoTracking().Where(x => x.QuestionId == source.Id).OrderBy(x => x.SortOrder)
+            .Select(x => x.ResourceId).ToListAsync(ct);
+        var loaded = await LearningResourceLinks.LoadAsync(db, sourceResources, ct);
+        LearningResourceLinks.AttachToQuestion(copy,
+            LearningResourceLinks.CopyFor(sourceResources.Where(loaded.ContainsKey).Select(r => loaded[r]), actor, _ => true, Now()));
         copy.CreatedBy = actor.UserId;
         copy.Source = QuestionSource.MANUAL;
         copy.ReviewStatus = ReviewStatus.APPROVED;
@@ -258,7 +287,8 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
     {
         EnsureTeacher(actor);
         var q = await FindVisibleAsync(actor, id, "xem trước câu hỏi", tracking: false, ct);
-        return QuestionPreviewBuilder.Build(q, PreviewLevel(q, level));
+        var resources = (await LearningResourceReader.StudentForQuestionsAsync(db, [q.Id], ct)).GetValueOrDefault(q.Id) ?? [];
+        return QuestionPreviewBuilder.Build(q, PreviewLevel(q, level)) with { Resources = resources };
     }
 
     /// <summary>Chấm thử một cách làm với câu đã lưu, theo đúng phép chấm của bài kiểm tra (không ghi gì).</summary>
@@ -278,7 +308,15 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
         EnsureTeacher(actor);
         if (request.Question is null) throw AppException.Validation("question", Messages.Required("nội dung câu hỏi"));
         var result = await TryBuildAsync(request.Question, ct);
-        if (!result.IsValid) return new ValidateQuestionResultDto(false, result.ErrorTexts, 0, null, null);
+        var resourceProblem = request.Question is { ResourceIds: { } ids, HeritageId: > 0 }
+            ? await ResourceProblemAsync(actor, request.Question.HeritageId.Value, ids, new HashSet<long>(), ct)
+            : null;
+        if (!result.IsValid || resourceProblem is not null)
+        {
+            var errors = result.IsValid ? new Dictionary<string, string>() : new Dictionary<string, string>(result.ErrorTexts);
+            if (resourceProblem is not null) errors["resourceIds"] = resourceProblem;
+            return new ValidateQuestionResultDto(false, errors, 0, null, null);
+        }
 
         var q = result.Question!;
         var type = q.QuestionType!.Value;
@@ -350,7 +388,26 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
     private async Task<QuestionDetailDto> DetailAsync(Actor actor, Question q, CancellationToken ct)
     {
         var quizCount = await presenter.QuizCountAsync(q.Id, ct);
-        return await presenter.DetailAsync(q, QuestionAccessRules.ForTeacher(q, actor.UserId, quizCount > 0), quizCount, ct);
+        return await presenter.DetailAsync(q, QuestionAccessRules.ForTeacher(q, actor.UserId, quizCount > 0), quizCount, ct, actor.UserId);
+    }
+
+    /// <summary>
+    /// Học liệu gắn vào câu: của trường mình hoặc học liệu chung, chưa xóa (trừ học liệu đang gắn sẵn), tối đa 3, mỗi học liệu một lần,
+    /// học liệu lấy từ di sản phải thuộc di sản của câu. Câu lỗi hoặc null nếu hợp lệ.
+    /// </summary>
+    private async Task<string?> ResourceProblemAsync(Actor actor, long heritageId, IReadOnlyList<long> ids, IReadOnlySet<long> alreadyLinked,
+        CancellationToken ct)
+    {
+        if (ids.Count == 0) return null;
+        var loaded = await LearningResourceLinks.LoadAsync(db, ids, ct);
+        return LearningResourceLinks.Problem(ids, loaded, actor.RequireOrganizationId(), new HashSet<long> { heritageId }, alreadyLinked,
+            LearningResourceRules.MaxPerQuestion, "câu hỏi", "di sản của câu hỏi");
+    }
+
+    private async Task EnsureResourcesAsync(Actor actor, long heritageId, IReadOnlyList<long> ids, IReadOnlySet<long> alreadyLinked, CancellationToken ct)
+    {
+        if (await ResourceProblemAsync(actor, heritageId, ids, alreadyLinked, ct) is { } problem)
+            throw AppException.Validation("resourceIds", new AppMessage(MessageCodes.Invalid, problem));
     }
 
     private static void EnsureOwner(Actor actor, Question q)

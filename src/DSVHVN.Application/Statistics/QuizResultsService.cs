@@ -199,6 +199,7 @@ public sealed class QuizResultsService(IAppDbContext db)
 
         var review = new List<StudentQuestionReviewDto>();
         var ordered = QuestionLayout.OrderQuestions(items, quiz.ShuffleQuestions, attempt.Id);
+        var resources = await DSVHVN.Application.Resources.LearningResourceReader.StudentForQuestionsAsync(db, items.Select(x => x.QuestionId).ToList(), ct);
         for (var i = 0; i < ordered.Count; i++)
         {
             var item = ordered[i];
@@ -206,7 +207,8 @@ public sealed class QuizResultsService(IAppDbContext db)
             var row = rows[item.QuestionId];
             var shown = AttemptAnswerCodec.ToShown(layout, AttemptAnswerCodec.ToStored(layout, row));
             review.Add(new StudentQuestionReviewDto(
-                AttemptViews.Question(layout, i + 1, item.Point, shown), AttemptViews.CorrectAnswer(layout), item.Question!.Explanation,
+                AttemptViews.Question(layout, i + 1, item.Point, shown) with { Resources = resources.GetValueOrDefault(item.QuestionId) ?? [] },
+                AttemptViews.CorrectAnswer(layout), item.Question!.Explanation,
                 row?.IsCorrect ?? false, row?.PartsCorrect, row?.PartsTotal, row?.PointEarned ?? 0m));
         }
 

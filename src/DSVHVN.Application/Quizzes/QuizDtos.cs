@@ -113,7 +113,11 @@ public sealed record QuizQuestionDto(
     int LevelMin,
     int LevelMax,
     bool IsUsable,
-    string? UnusableReason);
+    string? UnusableReason)
+{
+    /// <summary>Học liệu của câu (ảnh, âm thanh, video, mô hình 3D) như học sinh sẽ thấy, theo thứ tự.</summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>Điều kiện phát hành: <c>Missing</c> chặn phát hành; <c>Warnings</c> chỉ nhắc.</summary>
 public sealed record QuizReadinessDto(bool IsReady, IReadOnlyList<string> Missing, IReadOnlyList<string> Warnings);

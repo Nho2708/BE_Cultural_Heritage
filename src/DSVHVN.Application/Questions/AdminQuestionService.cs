@@ -40,9 +40,10 @@ public sealed class AdminQuestionService(IAppDbContext db, QuestionPresenter pre
                 Heritage = q.Heritage!.Name,
                 Hidden = q.ReviewStatus == ReviewStatus.REJECTED,
                 Quizzes = db.QuizQuestions.Count(x => x.QuestionId == q.Id && x.Quiz!.DeletedAt == null),
+                Resources = db.QuestionResources.Count(x => x.QuestionId == q.Id),
             });
         var page = await rows.ToPagedAsync(query.Page, query.PageSize, ct);
-        var items = page.Items.Select(r => QuestionPresenter.Row(r.Question, r.Creator, r.Organization, r.Heritage, false, r.Hidden, r.Quizzes)).ToList();
+        var items = page.Items.Select(r => QuestionPresenter.Row(r.Question, r.Creator, r.Organization, r.Heritage, false, r.Hidden, r.Quizzes) with { ResourceCount = r.Resources }).ToList();
         return new QuestionPageDto(items, page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
 
@@ -105,6 +106,7 @@ public sealed class AdminQuestionService(IAppDbContext db, QuestionPresenter pre
             Heritage = q.Heritage!.Name,
             Hidden = q.ReviewStatus == ReviewStatus.REJECTED,
             Quizzes = db.QuizQuestions.Count(x => x.QuestionId == q.Id && x.Quiz!.DeletedAt == null),
+            Resources = db.QuestionResources.Count(x => x.QuestionId == q.Id),
             Answered = db.AttemptAnswers.Count(a => a.QuestionId == q.Id && a.Attempt!.Status != AttemptStatus.IN_PROGRESS),
             Correct = db.AttemptAnswers.Count(a => a.QuestionId == q.Id && a.Attempt!.Status != AttemptStatus.IN_PROGRESS && a.IsCorrect),
         });
@@ -117,7 +119,7 @@ public sealed class AdminQuestionService(IAppDbContext db, QuestionPresenter pre
             : rows.OrderByDescending(r => r.Question.CreatedAt).ThenByDescending(r => r.Question.Id);
         var page = await ordered.ToPagedAsync(query.Page, query.PageSize, ct);
         var items = page.Items.Select(r => new QuestionQualityRowDto(
-            QuestionPresenter.Row(r.Question, r.Creator, r.Organization, r.Heritage, false, r.Hidden, r.Quizzes),
+            QuestionPresenter.Row(r.Question, r.Creator, r.Organization, r.Heritage, false, r.Hidden, r.Quizzes) with { ResourceCount = r.Resources },
             r.Answered, r.Correct, QuestionQualityRules.CorrectRatePercent(r.Answered, r.Correct),
             !r.Hidden && QuestionQualityRules.IsLowQuality(r.Answered, r.Correct),
             r.Hidden ? r.Question.ReviewedAt : null)).ToList();

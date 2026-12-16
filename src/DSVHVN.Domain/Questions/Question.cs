@@ -63,6 +63,9 @@ public class Question : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
     public DateTime? DeletedAt { get; set; }
 
     public List<Answer> Answers { get; set; } = [];
+
+    /// <summary>Học liệu (ảnh, âm thanh, video, mô hình 3D) của câu theo thứ tự, tối đa 3.</summary>
+    public List<DSVHVN.Domain.Resources.QuestionResource> Resources { get; set; } = [];
 }
 
 /// <summary>

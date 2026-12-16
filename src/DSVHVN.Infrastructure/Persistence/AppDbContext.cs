@@ -91,6 +91,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<Question> Questions => Set<Question>();
     public DbSet<Answer> Answers => Set<Answer>();
 
+    // Học liệu của câu hỏi và phần bài học
+    public DbSet<DSVHVN.Domain.Resources.LearningResource> LearningResources => Set<DSVHVN.Domain.Resources.LearningResource>();
+    public DbSet<DSVHVN.Domain.Resources.QuestionResource> QuestionResources => Set<DSVHVN.Domain.Resources.QuestionResource>();
+    public DbSet<DSVHVN.Domain.Resources.LessonSectionResource> LessonSectionResources => Set<DSVHVN.Domain.Resources.LessonSectionResource>();
+
     // 6. Quiz
     public DbSet<Quiz> Quizzes => Set<Quiz>();
     public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();

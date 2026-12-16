@@ -44,9 +44,9 @@ param(
 
 . (Join-Path $PSScriptRoot 'chung.ps1')
 
-$repoBackend = 'BE_Cultural_Heritage-'
-$repoFrontend = 'FE_Cultural_Heritage-'
-$repoAi = 'AI_Cultural_Heritage-'
+$repoBackend = 'BE_Cultural_Heritage'
+$repoFrontend = 'FE_Cultural_Heritage'
+$repoAi = 'AI_Cultural_Heritage_VN'
 $baRepo = @($repoBackend, $repoFrontend, $repoAi)
 $p = "--project=$DuAn"
 $tenKho = 'dsvhvn'

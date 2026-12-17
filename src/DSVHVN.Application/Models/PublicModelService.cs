@@ -41,6 +41,20 @@ public sealed class PublicModelService(IAppDbContext db)
     public Task<bool> HasVisibleAsync(long heritageId, CancellationToken ct) =>
         db.HeritageModels.AsNoTracking().AnyAsync(m => m.HeritageId == heritageId && m.DeletedAt == null && m.Status == ContentStatus.PUBLISHED, ct);
 
+    private const string ThreeJsContentType = "application/vnd.diviet.threejs+json";
+
     private static PublicModelDto ToDto(HeritageModel m) => new(
-        m.Id, m.Title, m.FileUrl, ModelFileService.ContentType, m.FileSizeBytes, m.PosterUrl, m.Author, m.LicenseName, m.LicenseUrl, m.SourceUrl, m.Credit);
+        m.Id,
+        m.Title,
+        m.FileUrl,
+        m.FileFormat == ModelFormat.THREEJS ? ThreeJsContentType : ModelFileService.ContentType,
+        m.FileSizeBytes,
+        m.PosterUrl,
+        m.Author,
+        m.LicenseName,
+        m.LicenseUrl,
+        m.SourceUrl,
+        m.Credit,
+        m.FileFormat,
+        m.SceneConfigJson);
 }

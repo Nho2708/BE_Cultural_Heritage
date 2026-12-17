@@ -17,7 +17,9 @@ public sealed record HeritageModelRequest(
     string? LicenseUrl,
     string? SourceUrl,
     int? SortOrder,
-    bool? Show);
+    bool? Show,
+    ModelFormat? FileFormat = null,
+    string? SceneConfigJson = null);
 
 /// <summary>
 /// Sửa thông tin và ghi công của mô hình (thay toàn bộ các trường). <c>FileUrl</c> bỏ trống thì giữ tệp hiện tại; có thì thay tệp bằng tệp khác đã có trong kho
@@ -31,7 +33,9 @@ public sealed record UpdateHeritageModelRequest(
     string? License,
     string? LicenseUrl,
     string? SourceUrl,
-    int? SortOrder);
+    int? SortOrder,
+    ModelFormat? FileFormat = null,
+    string? SceneConfigJson = null);
 
 /// <summary>
 /// Mô hình 3D trong tab Mô hình 3D của màn hình Biên tập di sản. <c>IsVisibleToPublic</c> true khi mô hình đang hiển thị <b>và</b> di sản đã xuất bản
@@ -56,11 +60,12 @@ public sealed record HeritageModelDto(
     int? SortOrder,
     DateTime? CreatedAt,
     DateTime? UpdatedAt,
-    long? ReconstructionId = null);
+    long? ReconstructionId = null,
+    string? SceneConfigJson = null);
 
 /// <summary>
-/// Dữ liệu cho trình xem 3D dùng chung của web học tập và app: tệp <c>.glb</c> (<c>ContentType</c> model/gltf-binary), dung lượng để cảnh báo trước khi tải trên mạng di động,
-/// ảnh xem trước trong lúc tải, và ghi công hiện ngay trong trình xem ở mọi ngôn ngữ (tác giả, giấy phép, nguồn không dịch).
+/// Dữ liệu cho trình xem 3D dùng chung của web học tập và app: tệp <c>.glb</c> (<c>ContentType</c> model/gltf-binary) hoặc cấu hình Three.js (<c>SceneConfigJson</c>),
+/// dung lượng để cảnh báo trước khi tải trên mạng di động, ảnh xem trước trong lúc tải, và ghi công hiện ngay trong trình xem ở mọi ngôn ngữ.
 /// Tải lỗi hoặc thiết bị không hỗ trợ thì trình xem quay về bộ ảnh của di sản kèm <see cref="ModelMessages.ViewerFallback"/>.
 /// </summary>
 public sealed record PublicModelDto(
@@ -74,4 +79,6 @@ public sealed record PublicModelDto(
     string License,
     string? LicenseUrl,
     string? SourceUrl,
-    string Credit);
+    string Credit,
+    ModelFormat FileFormat = ModelFormat.GLB,
+    string? SceneConfigJson = null);

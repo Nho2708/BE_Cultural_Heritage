@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace DSVHVN.Domain.Rules;
@@ -13,6 +14,37 @@ public static partial class HeritageModelRules
     public const int AuthorMaxLength = 255;
     public const int LicenseMaxLength = 100;
     public const int CreditMaxLength = 500;
+    public const int SceneConfigMaxLength = 32_768;
+
+    /// <summary>Các khuôn mẫu kiến trúc Three.js hợp lệ mà web học tập và web quản trị hỗ trợ dựng trực tiếp.</summary>
+    public static readonly IReadOnlySet<string> ThreeJsTemplates = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "stele-pavilion",
+        "citadel-gate",
+        "ancient-tower",
+        "lake-tower",
+        "pagoda-tower",
+        "communal-house",
+    };
+
+    /// <summary>Kiểm tra JSON cấu hình Three.js hợp lệ và trả về mã khuôn mẫu (<c>template</c>), hoặc null nếu không hợp lệ.</summary>
+    public static string? ExtractThreeJsTemplate(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Length > SceneConfigMaxLength) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            if (!doc.RootElement.TryGetProperty("template", out var templateProp) || templateProp.ValueKind != JsonValueKind.String)
+                return null;
+            var template = templateProp.GetString()?.Trim();
+            return template is not null && ThreeJsTemplates.Contains(template) ? template : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Phần nguồn trong dòng ghi công của mô hình nhóm tự dựng không có trang nguồn.</summary>
     public const string TeamSource = "Nhóm thực hiện";

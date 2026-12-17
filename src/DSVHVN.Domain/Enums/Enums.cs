@@ -32,10 +32,11 @@ public enum LessonSampleStatus
     REJECTED,
 }
 
-/// <summary><c>heritage_models.file_format</c>: chỉ nhận <c>.glb</c> (glTF 2.0 nhị phân một tệp), không nhận <c>.gltf</c> nhiều tệp.</summary>
+/// <summary><c>heritage_models.file_format</c>: tệp <c>.glb</c> (glTF 2.0 nhị phân một tệp) hoặc mô hình dựng trực tiếp bằng <c>THREEJS</c> (Template + JSON).</summary>
 public enum ModelFormat
 {
     GLB,
+    THREEJS,
 }
 
 /// <summary><c>heritages.heritage_type</c>: vật thể, phi vật thể, thiên nhiên, hỗn hợp, tư liệu.</summary>

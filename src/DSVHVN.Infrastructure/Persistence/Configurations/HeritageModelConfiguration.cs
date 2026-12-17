@@ -22,6 +22,7 @@ internal sealed class HeritageModelConfiguration : IEntityTypeConfiguration<Heri
         b.Property(x => x.Title).HasMaxLength(255);
         b.Property(x => x.FileUrl).HasMaxLength(500).IsRequired();
         b.Property(x => x.FileFormat).AsEnumText();
+        b.Property(x => x.SceneConfigJson);
         b.Property(x => x.PosterUrl).HasMaxLength(500);
         b.Property(x => x.LicenseName).HasMaxLength(100).IsRequired();
         b.Property(x => x.LicenseUrl).HasMaxLength(500);

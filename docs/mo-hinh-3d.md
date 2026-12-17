@@ -57,16 +57,17 @@ Migration `ThemMoHinh3DCuaDiSan` chỉ **thêm** bảng nên chạy được tr�
 | GET | `/heritages/{heritageId}/models` | mô hình chưa gỡ của di sản, đang hiển thị trước | 200 `HeritageModelDto[]` | 404 |
 | POST | `/heritages/{heritageId}/models` | JSON: `title`, `fileUrl` (tệp đã có trong kho), `posterUrl`, `author`, `license`, `licenseUrl`, `sourceUrl`, `sortOrder`, `show`; mô hình Three.js gửi `fileFormat` `THREEJS` và `sceneConfigJson` thay cho `fileUrl` | 201 `HeritageModelDto` | 400 · 404 · 422 |
 | POST | `/heritages/{heritageId}/models/upload` | multipart: `file` (`.glb`) và các trường trên (trừ `fileUrl`) | 201 | 400 · 404 · 413 · 422 · 503 |
-| PUT | `/models/{modelId}` | JSON như trên, **thay toàn bộ**; có `fileUrl` thì thay tệp bằng tệp khác trong kho, bỏ trống thì giữ tệp (không có `show`: dùng hiện/ẩn) | 200 | 400 · 404 |
-| PUT | `/models/{modelId}/file` | multipart: `file`; thay tệp, giữ ghi công; tệp cũ vẫn nằm trong kho | 200 | 400 · 404 · 413 · 503 |
+| PUT | `/models/{modelId}` | JSON như trên, **thay toàn bộ**; có `fileUrl` thì thay tệp bằng tệp khác trong kho, bỏ trống thì giữ tệp (không có `show`: dùng hiện/ẩn) | 200 | 400 · 404 · 422 |
+| PUT | `/models/{modelId}/file` | multipart: `file`; thay tệp, giữ ghi công; tệp cũ vẫn nằm trong kho | 200 | 400 · 404 · 413 · 422 · 503 |
 | POST | `/models/{modelId}/show` | hiện (từ nháp hoặc đã ẩn) | 200 | 404 · 422 |
 | POST | `/models/{modelId}/hide` | ẩn mô hình đang hiển thị | 200 | 404 · 422 |
-| DELETE | `/models/{modelId}` | gỡ (xóa mềm) | 200 | 404 |
+| DELETE | `/models/{modelId}` | gỡ (xóa mềm) | 200 | 404 · 422 |
 | POST | `/files/models` | (đã có) tải riêng một tệp `.glb` vào kho, trả `url`, `size`; sau đó khai báo bằng `fileUrl` | 201 | 400 · 413 |
 | GET | `/heritages?hasModel=true\|false` | danh sách di sản có thêm `hasModel` mỗi dòng và bộ lọc `hasModel` (mô hình đang hiển thị) | 200 | |
 
 `HeritageModelDto`: `id`, `heritageId`, `title`, `fileUrl`, `fileFormat`, `fileSizeBytes`, `posterUrl`, `license`, `licenseUrl`, `author`, `sourceUrl`, `credit`, `status`,
-`statusLabel` (Nháp, Đang hiển thị, Đã ẩn), **`isVisibleToPublic`** (mô hình đang hiển thị **và** di sản đã xuất bản), `sortOrder`, `createdAt`, `updatedAt`, `reconstructionId`, `sceneConfigJson` (null với `.glb`).
+`statusLabel` (Nháp, Đang hiển thị, Đã ẩn), **`isVisibleToPublic`** (mô hình đang hiển thị **và** di sản đã xuất bản), `sortOrder`, `createdAt`, `updatedAt`, `reconstructionId` (chỉ có sau khi hồ sơ xuất bản), `sceneConfigJson` (null với `.glb`),
+`dossier` (`id`, `title`, `status` của hồ sơ dựng 3D đang có mô hình này là kết quả, kể cả chưa xuất bản; null khi không có hoặc hồ sơ đã hủy, đã xóa).
 
 Lỗi: dữ liệu sai (giấy phép hạn chế, thiếu tác giả hoặc nguồn, đường dẫn ngoài kho, tệp không phải `.glb`, quá 15 MB) → 400 `INVALID` hoặc `REQUIRED` kèm lỗi theo trường (`file`, `fileUrl`, `author`,
 `license`, `licenseUrl`, `sourceUrl`, `posterUrl`); hiện mô hình khi di sản đã có mô hình khác hiển thị, hiện mô hình đang hiện, ẩn mô hình không hiển thị → 422 `BLOCKED`; kho tệp (Cloudinary) lỗi →
@@ -140,7 +141,16 @@ quản trị hệ thống. Không có màn hình tạo quản trị hệ thống
 | Chờ duyệt (`REVIEWING`) | chỉ xem | `publish`: hiện mô hình kết quả theo quy tắc một mô hình hiển thị mỗi di sản (di sản đang có mô hình khác hiển thị thì 422), ghi `heritage_models.reconstruction_id`. `return` (bắt buộc lý do) về đang dựng. Cả hai do quản trị khác người lập làm |
 | Đã xuất bản, đã hủy | chỉ xem; hồ sơ đã xuất bản không xóa, không hủy | `cancel` được từ mọi giai đoạn chưa xuất bản; xóa mềm được khi chưa xuất bản |
 
-Mô hình đang là kết quả của một hồ sơ chưa xuất bản không hiện trực tiếp được ở tab Mô hình 3D (422). Sự kiện căn cứ bị thẩm định lại khác "Đã xác nhận" sau khi hồ sơ
+Mô hình là kết quả của hồ sơ cũng bị khóa ở tab Mô hình 3D, để nội dung chưa duyệt không tới được khách (422 `BLOCKED`):
+
+| Giai đoạn của hồ sơ | Sửa thông tin, ghi công, ảnh xem trước, thứ tự | Đổi cấu hình Three.js, đổi hoặc thay tệp `.glb` | Gỡ | Hiện | Ẩn |
+|---|---|---|---|---|---|
+| Thu thập, đang dựng | được | được | được | không | được |
+| Chờ duyệt | không | không | không | không | được |
+| Đã xuất bản | được | không, phải lập hồ sơ mới | được | được | được |
+| Đã hủy, đã xóa, không có hồ sơ | được | được | được | được | được |
+
+`PUT /models/{id}` gửi lại đúng cấu hình hoặc đúng tệp đang có thì không tính là đổi. Sự kiện căn cứ bị thẩm định lại khác "Đã xác nhận" sau khi hồ sơ
 đã qua thu thập: hồ sơ không tự gỡ xuất bản, chỉ báo (`attentionCount`, `needsAttention`). Sự kiện "Không xác nhận" bị ẩn khỏi trang công khai và khỏi nguồn dùng cho việc mới:
 [kham-pha-di-san.md](kham-pha-di-san.md) mục 1. Chi tiết endpoint: đặc tả nội bộ của nhóm và Swagger.
 Kiểm thử: `Integration/ReconstructionApiTests`, `Integration/ReconstructionMigrationTests`, `Integration/ReconstructionReviewMigrationTests`, `Integration/EventVisibilityApiTests`.

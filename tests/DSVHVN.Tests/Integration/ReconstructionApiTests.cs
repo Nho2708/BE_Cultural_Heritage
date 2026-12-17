@@ -281,6 +281,120 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         Assert.Equal((first.Id, ModelFormat.THREEJS, d.Model.SceneConfigJson), (shown.Id, shown.FileFormat, shown.SceneConfigJson));
     }
 
+    // ---- Khóa mô hình theo giai đoạn hồ sơ ----
+
+    private const string WaitingForReview = "Mô hình đang chờ duyệt trong hồ sơ dựng 3D. Trả lại hồ sơ rồi mới sửa.";
+
+    /// <summary>Hồ sơ đang dựng, đủ điều kiện gửi duyệt, có mô hình kết quả.</summary>
+    private async Task<ReconstructionDetailDto> ReadyDossierAsync(Setup s, ReconstructionMethod method)
+    {
+        var d = await CreateAsync(s.Admin, s.Heritage.Id, method, [s.Event.Id]);
+        await VerifyAsync(s.Admin, s.Event.Id, VerificationResult.CONFIRMED, [s.ReferenceId]);
+        await Expect(Http.PostAsync<ReconstructionDetailDto>($"{R}/{d.Id}/materials",
+            new { materialType = "DRAWING", title = "Bản vẽ", sourceUrl = "https://example.org/ban-ve" }, s.Admin), HttpStatusCode.Created);
+        d = await Post(s.Admin, d.Id, "start-modeling");
+        await DoneAllStepsAsync(s.Admin, d);
+        return method == ReconstructionMethod.FROM_TEMPLATE
+            ? await Expect(Http.PutAsync<ReconstructionDetailDto>($"{R}/{d.Id}/template",
+                new { sceneConfigJson = "{\"template\":\"pagoda-tower\",\"tiers\":5}", author = "Nhóm DiViet", license = "Mô hình nhóm tự dựng" }, s.Admin))
+            : await Expect(Http.PutAsync<ReconstructionDetailDto>($"{R}/{d.Id}/model",
+                new { heritageModelId = (await _k.UploadModelAsync(s.Admin, s.Heritage.Id)).Id }, s.Admin));
+    }
+
+    private static object Edit(string title, string? scene = null, string? file = null) => new
+    {
+        title, author = "Nhóm DiViet", license = "Mô hình nhóm tự dựng", sourceUrl = "https://example.org/nguon", posterUrl = "https://example.org/anh.jpg", sortOrder = 3,
+        fileFormat = scene is null ? "GLB" : "THREEJS", sceneConfigJson = scene, fileUrl = file,
+    };
+
+    private async Task RefuseEdit(string token, long modelId, object body, string message) =>
+        Assert.Contains(message, (await Fail(Http.PutAsync<object>($"{AdminRoot}/models/{modelId}", body, token), HttpStatusCode.UnprocessableEntity, "BLOCKED")).Message);
+
+    [Fact]
+    public async Task A_threejs_model_is_locked_while_its_dossier_waits_and_keeps_its_approved_content_afterwards()
+    {
+        var s = await SetupAsync();
+        var reviewer = await _k.Discovery.Api.ReviewerTokenAsync();
+        var d = await ReadyDossierAsync(s, ReconstructionMethod.FROM_TEMPLATE);
+        var id = d.Model!.Id;
+        var url = $"{AdminRoot}/models/{id}";
+        const string Seven = "{\"template\":\"pagoda-tower\",\"tiers\":7}";
+
+        // Đang dựng: sửa ở tab Mô hình 3D được; danh sách cho biết hồ sơ dù hồ sơ chưa xuất bản.
+        await Expect(Http.PutAsync<HeritageModelDto>(url, Edit("Tháp sáu tầng", "{\"template\":\"pagoda-tower\",\"tiers\":6}"), s.Admin));
+        var listed = Assert.Single(await _k.ListAsync(s.Admin, s.Heritage.Id));
+        Assert.Equal((new ModelDossierDto(d.Id, d.Title, ReconstructionStatus.MODELING), (long?)null), (listed.Dossier, listed.ReconstructionId));
+
+        // Chờ duyệt: không ai sửa, gỡ được, kể cả người duyệt; tuyến của hồ sơ cũng khóa.
+        d = await Post(s.Admin, d.Id, "submit");
+        Assert.Equal(ReconstructionStatus.REVIEWING, d.Model!.Dossier!.Status);
+        foreach (var token in new[] { s.Admin, reviewer })
+        {
+            await RefuseEdit(token, id, Edit("Tên khác"), WaitingForReview);
+            await RefuseEdit(token, id, Edit("Tháp bảy tầng", Seven), WaitingForReview);
+            Assert.Equal(WaitingForReview, (await Fail(Http.DeleteAsync<object>(url, token), HttpStatusCode.UnprocessableEntity, "BLOCKED")).Message);
+            await Fail(Http.PutAsync<object>($"{R}/{d.Id}/template", new { sceneConfigJson = Seven, author = "Nhóm", license = "Mô hình nhóm tự dựng" }, token),
+                HttpStatusCode.UnprocessableEntity, "BLOCKED");
+            await Fail(Http.PutAsync<object>($"{R}/{d.Id}/model", new { heritageModelId = (long?)null }, token), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        }
+
+        // Trả lại thì sửa được, gửi lại rồi xuất bản.
+        await Post(reviewer, d.Id, "return", new { note = "Cần năm tầng" });
+        await Expect(Http.PutAsync<HeritageModelDto>(url, Edit("Tháp năm tầng", "{\"template\":\"pagoda-tower\",\"tiers\":5}"), s.Admin));
+        await Post(s.Admin, d.Id, "submit");
+        d = await Post(reviewer, d.Id, "publish");
+
+        // Đã xuất bản: nội dung 3D giữ nguyên bản đã duyệt; thông tin, ghi công, thứ tự vẫn sửa được, gửi kèm đúng cấu hình cũ cũng được.
+        await RefuseEdit(s.Admin, id, Edit("Tháp bảy tầng", Seven), "hồ sơ dựng 3D mới");
+        Assert.Contains("\"tiers\":5", (await _k.VisibleModelAsync(s.Heritage.Slug!)).SceneConfigJson);
+        foreach (var scene in new[] { null, "{ \"tiers\": 5, \"template\": \"pagoda-tower\" }" })
+        {
+            var edited = await Expect(Http.PutAsync<HeritageModelDto>(url, Edit("Tháp Bảo Nghiêm", scene), s.Admin));
+            Assert.Equal(("Tháp Bảo Nghiêm", 3, "https://example.org/anh.jpg", d.Model!.SceneConfigJson, ReconstructionStatus.PUBLISHED),
+                (edited.Title, edited.SortOrder, edited.PosterUrl, edited.SceneConfigJson, edited.Dossier!.Status));
+        }
+        foreach (var path in new[] { "template", "model" })
+            await Fail(Http.PutAsync<object>($"{R}/{d.Id}/{path}", new { sceneConfigJson = Seven, author = "Nhóm", license = "Mô hình nhóm tự dựng" }, s.Admin),
+                HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        Assert.Equal(ContentStatus.ARCHIVED, (await _k.HideAsync(s.Admin, id)).Status);
+        await RefuseEdit(s.Admin, id, Edit("Tháp bảy tầng", Seven), "hồ sơ dựng 3D mới");   // ẩn rồi vẫn khóa, vì hiện lại không qua duyệt
+        Assert.Equal(ContentStatus.PUBLISHED, (await _k.ShowAsync(s.Admin, id)).Status);
+    }
+
+    [Fact]
+    public async Task A_glb_model_of_a_dossier_keeps_its_file_while_waiting_and_after_publishing()
+    {
+        var s = await SetupAsync();
+        var reviewer = await _k.Discovery.Api.ReviewerTokenAsync();
+        var d = await ReadyDossierAsync(s, ReconstructionMethod.FROM_PHOTOS);
+        var (id, file) = (d.Model!.Id, d.Model.FileUrl);
+        var other = (await _k.StoreAsync(s.Admin)).Url;
+        Task<Envelope<object>> Replace() => Fail(_k.UploadAsync<object>(HttpMethod.Put, $"{AdminRoot}/models/{id}/file", s.Admin, FileSamples.Glb()),
+            HttpStatusCode.UnprocessableEntity, "BLOCKED");
+
+        await Post(s.Admin, d.Id, "submit");
+        await RefuseEdit(s.Admin, id, Edit("Tên khác", file: other), WaitingForReview);
+        Assert.Equal(WaitingForReview, (await Replace()).Message);
+
+        await Post(reviewer, d.Id, "publish");
+        await RefuseEdit(s.Admin, id, Edit("Tên khác", file: other), "hồ sơ dựng 3D mới");
+        Assert.Contains("hồ sơ dựng 3D mới", (await Replace()).Message);
+        var edited = await Expect(Http.PutAsync<HeritageModelDto>($"{AdminRoot}/models/{id}", Edit("Chùa Một Cột", file: file), s.Admin));
+        Assert.Equal(("Chùa Một Cột", file), (edited.Title, edited.FileUrl));
+        Assert.Equal(file, (await _k.VisibleModelAsync(s.Heritage.Slug!)).FileUrl);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_dossier_unlocks_its_draft_model()
+    {
+        var s = await SetupAsync();
+        var d = await ReadyDossierAsync(s, ReconstructionMethod.FROM_PHOTOS);
+        await Post(s.Admin, d.Id, "submit");
+        d = await Post(s.Admin, d.Id, "cancel", new { note = "Không làm nữa" });
+        Assert.Null(Assert.Single(await _k.ListAsync(s.Admin, s.Heritage.Id)).Dossier);
+        await Expect(Http.PutAsync<HeritageModelDto>($"{AdminRoot}/models/{d.Model!.Id}", Edit("Bản nháp dùng lại"), s.Admin));
+    }
+
     [Fact]
     public async Task An_existing_model_can_be_attached_only_when_its_format_fits_the_method()
     {

@@ -40,6 +40,7 @@ public sealed record UpdateHeritageModelRequest(
 /// <summary>
 /// Mô hình 3D trong tab Mô hình 3D của màn hình Biên tập di sản. <c>IsVisibleToPublic</c> true khi mô hình đang hiển thị <b>và</b> di sản đã xuất bản
 /// (khi đó trang công khai có nút "Xem 3D"). <c>StatusLabel</c> là chữ hiển thị sẵn: Nháp, Đang hiển thị, Đã ẩn.
+/// <c>Dossier</c> là hồ sơ dựng 3D (chưa xóa, chưa hủy) có mô hình này là kết quả, kể cả khi hồ sơ chưa xuất bản; <c>ReconstructionId</c> chỉ có sau khi xuất bản.
 /// </summary>
 public sealed record HeritageModelDto(
     long Id,
@@ -61,7 +62,14 @@ public sealed record HeritageModelDto(
     DateTime? CreatedAt,
     DateTime? UpdatedAt,
     long? ReconstructionId = null,
-    string? SceneConfigJson = null);
+    string? SceneConfigJson = null,
+    ModelDossierDto? Dossier = null);
+
+/// <summary>
+/// Hồ sơ dựng 3D của mô hình. <c>REVIEWING</c>: không sửa, không thay tệp, không gỡ được mô hình. <c>PUBLISHED</c>: chỉ sửa được thông tin và ghi công,
+/// không đổi được tệp hoặc cấu hình 3D.
+/// </summary>
+public sealed record ModelDossierDto(long Id, string Title, ReconstructionStatus Status);
 
 /// <summary>
 /// Dữ liệu cho trình xem 3D dùng chung của web học tập và app: tệp <c>.glb</c> (<c>ContentType</c> model/gltf-binary) hoặc cấu hình Three.js (<c>SceneConfigJson</c>),

@@ -96,14 +96,17 @@ public sealed class AdminHeritageModelsController(HeritageModelService models) :
             await models.UploadAsync(CurrentActor, heritageId, form.ToRequest(), await FormFiles.ReadAsync(form.File, StoredFileRules.MaxModelBytes, ct), ct),
             Messages.Success("Tải mô hình 3D lên").Text);
 
-    /// <summary>Sửa thông tin và ghi công của mô hình (thay toàn bộ). Có <c>fileUrl</c> thì thay tệp bằng tệp khác đã có trong kho; bỏ trống thì giữ tệp.</summary>
+    /// <summary>Sửa thông tin và ghi công của mô hình (thay toàn bộ). Có <c>fileUrl</c> thì thay tệp bằng tệp khác đã có trong kho; bỏ trống thì giữ tệp.
+    /// 422 khi mô hình đang chờ duyệt trong hồ sơ dựng 3D, hoặc khi đổi nội dung 3D của mô hình đã duyệt qua hồ sơ.</summary>
     [HttpPut("models/{modelId:long}")]
     [ProducesResponseType<ApiResponse<HeritageModelDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<ApiResponse<HeritageModelDto>>> Update(long modelId, UpdateHeritageModelRequest request, CancellationToken ct)
         => OkEnvelope(await models.UpdateAsync(CurrentActor, modelId, request, ct), Messages.Success("Lưu mô hình 3D").Text);
 
-    /// <summary>Thay tệp của mô hình bằng tệp <c>.glb</c> tải lên (cùng quy tắc tệp); thông tin và ghi công giữ nguyên, tệp cũ vẫn nằm trong kho.</summary>
+    /// <summary>Thay tệp của mô hình bằng tệp <c>.glb</c> tải lên (cùng quy tắc tệp); thông tin và ghi công giữ nguyên, tệp cũ vẫn nằm trong kho.
+    /// 422 khi mô hình đang chờ duyệt hoặc đã duyệt qua hồ sơ dựng 3D.</summary>
     [HttpPut("models/{modelId:long}/file")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(ModelRequestLimit)]
@@ -112,6 +115,7 @@ public sealed class AdminHeritageModelsController(HeritageModelService models) :
     [ProducesResponseType<ApiResponse<HeritageModelDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<ApiResponse<HeritageModelDto>>> ReplaceFile(long modelId, [FromForm] ReplaceModelFileForm form, CancellationToken ct)
         => OkEnvelope(
             await models.ReplaceFileAsync(CurrentActor, modelId, await FormFiles.ReadAsync(form.File, StoredFileRules.MaxModelBytes, ct), ct),
@@ -131,9 +135,10 @@ public sealed class AdminHeritageModelsController(HeritageModelService models) :
     public async Task<ActionResult<ApiResponse<HeritageModelDto>>> Hide(long modelId, CancellationToken ct)
         => OkEnvelope(await models.HideAsync(CurrentActor, modelId, ct), Messages.Success("Ẩn mô hình 3D").Text);
 
-    /// <summary>Gỡ mô hình khỏi di sản (xóa mềm); tệp trong kho được giữ lại.</summary>
+    /// <summary>Gỡ mô hình khỏi di sản (xóa mềm); tệp trong kho được giữ lại. 422 khi mô hình đang chờ duyệt trong hồ sơ dựng 3D.</summary>
     [HttpDelete("models/{modelId:long}")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<ApiResponse<object>>> Remove(long modelId, CancellationToken ct)
     {
         await models.RemoveAsync(CurrentActor, modelId, ct);

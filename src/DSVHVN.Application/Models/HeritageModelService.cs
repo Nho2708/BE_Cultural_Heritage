@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using DSVHVN.Application.Audit;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Files;
@@ -19,6 +20,8 @@ namespace DSVHVN.Application.Models;
 /// <item>Ghi công bắt buộc: tác giả, giấy phép mở (CC0, CC BY, CC BY-SA, phạm vi công cộng, mô hình nhóm tự dựng) và đường dẫn nguồn; dòng ghi công "tác giả · giấy phép · nguồn" do hệ thống ghép.</item>
 /// <item>Hiển thị: DRAFT (nháp) sang PUBLISHED (hiện), PUBLISHED sang ARCHIVED (ẩn) và ngược lại. Mỗi di sản chỉ một mô hình đang hiển thị (chỉ mục duy nhất có lọc bảo vệ cả khi hai người cùng bấm).
 /// Mô hình chỉ tới khách khi di sản cũng đã xuất bản; di sản bị ẩn thì mô hình ẩn theo mà trạng thái của mô hình không đổi.</item>
+/// <item>Mô hình là kết quả của hồ sơ dựng 3D: hồ sơ đang chờ duyệt thì không sửa, không thay tệp, không gỡ; hồ sơ đã xuất bản thì không đổi tệp hoặc cấu hình 3D
+/// (nội dung đã duyệt), chỉ sửa thông tin, ghi công, ảnh xem trước, thứ tự và hiện, ẩn. Nhờ vậy nội dung chưa duyệt không tới được khách.</item>
 /// <item>Gỡ: xóa mềm, giải phóng chỗ "đang hiển thị".</item>
 /// <item>Thêm, thay tệp, sửa thông tin, hiện, ẩn, gỡ đều ghi nhật ký thao tác <c>HERITAGE_MODEL_CHANGED</c> kèm việc đã làm, giấy phép, dung lượng (không ghi đường dẫn tệp).</item>
 /// </list>
@@ -45,9 +48,11 @@ public sealed class HeritageModelService(
                            .Select(h => new { h.Status }).SingleOrDefaultAsync(ct)
                        ?? throw AppException.NotFound(Messages.NotFound("xem mô hình 3D", "di sản"));
         var models = await db.HeritageModels.AsNoTracking().Where(m => m.HeritageId == heritageId && m.DeletedAt == null).ToListAsync(ct);
+        var ids = models.Select(m => m.Id).ToList();
+        var dossiers = (await LiveDossiers(db).Where(r => ids.Contains(r.HeritageModelId!.Value)).ToListAsync(ct)).ToLookup(r => r.HeritageModelId, DossierOf);
         return models
             .OrderByDescending(m => m.Status == ContentStatus.PUBLISHED).ThenBy(m => m.SortOrder ?? int.MaxValue).ThenByDescending(m => m.Id)
-            .Select(m => ToDto(m, heritage.Status)).ToList();
+            .Select(m => ToDto(m, heritage.Status, dossiers[m.Id].FirstOrDefault())).ToList();
     }
 
     // ---- Khai báo ----
@@ -130,11 +135,19 @@ public sealed class HeritageModelService(
         EnsureAdmin(actor);
         await validator.EnsureValidAsync(request, ct);
         var model = await FindAsync(modelId, "sửa mô hình 3D", ct);
+        var dossier = await EditableDossierAsync(modelId, ct);
+        var approved = dossier?.Status == ReconstructionStatus.PUBLISHED;
 
         var replaced = false;
         if (model.FileFormat == ModelFormat.THREEJS)
         {
-            if (!string.IsNullOrWhiteSpace(request.SceneConfigJson))
+            if (approved)
+            {
+                // Gửi lại đúng cấu hình đang có (khác khoảng trắng, thứ tự trường) không phải là đổi nội dung.
+                if (!string.IsNullOrWhiteSpace(request.SceneConfigJson) && !SameJson(request.SceneConfigJson, model.SceneConfigJson))
+                    throw AppException.BusinessRule(ModelMessages.DossierPublished);
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SceneConfigJson))
             {
                 var configJson = request.SceneConfigJson.Trim();
                 var template = HeritageModelRules.ExtractThreeJsTemplate(configJson)!;
@@ -148,6 +161,7 @@ public sealed class HeritageModelService(
         {
             var stored = await ResolveStoredAsync(request.FileUrl, ct);
             replaced = stored.Url != model.FileUrl;
+            if (replaced && approved) throw AppException.BusinessRule(ModelMessages.DossierPublished);
             model.FileUrl = stored.Url;
             model.FileSizeBytes = stored.Size;
         }
@@ -156,7 +170,7 @@ public sealed class HeritageModelService(
 
         Record(actor, model, replaced ? Replaced : Updated);
         await db.SaveChangesAsync(ct);
-        return ToDto(model, model.Heritage!.Status);
+        return ToDto(model, model.Heritage!.Status, dossier);
     }
 
     /// <summary>Thay tệp của mô hình bằng tệp <c>.glb</c> tải lên (thông tin và ghi công giữ nguyên). Tệp cũ vẫn nằm trong kho.</summary>
@@ -166,6 +180,8 @@ public sealed class HeritageModelService(
         var model = await FindAsync(modelId, "thay tệp mô hình 3D", ct);
         if (model.FileFormat == ModelFormat.THREEJS)
             throw AppException.BusinessRule(Messages.Blocked("thay tệp mô hình 3D", "Mô hình Three.js không dùng tệp .glb; hãy dùng chức năng Sửa để cập nhật cấu hình JSON."));
+        var dossier = await EditableDossierAsync(modelId, ct);
+        if (dossier?.Status == ReconstructionStatus.PUBLISHED) throw AppException.BusinessRule(ModelMessages.DossierPublished);
         var stored = await files.UploadAsync(file, ct);
         try
         {
@@ -173,7 +189,7 @@ public sealed class HeritageModelService(
             model.FileSizeBytes = stored.Size;
             Record(actor, model, Replaced);
             await db.SaveChangesAsync(ct);
-            return ToDto(model, model.Heritage!.Status);
+            return ToDto(model, model.Heritage!.Status, dossier);
         }
         catch
         {
@@ -197,8 +213,8 @@ public sealed class HeritageModelService(
         var model = await FindAsync(modelId, action, ct);
         if (model.Status == ContentStatus.PUBLISHED)
             throw AppException.BusinessRule(Messages.Blocked(action, "Mô hình đang được hiển thị."));
-        if (!viaReconstruction && await db.Reconstructions.AnyAsync(r => r.HeritageModelId == modelId && r.DeletedAt == null
-                && r.Status != ReconstructionStatus.PUBLISHED && r.Status != ReconstructionStatus.CANCELLED, ct))
+        var dossier = await DossierAsync(modelId, ct);
+        if (!viaReconstruction && dossier is not null && dossier.Status != ReconstructionStatus.PUBLISHED)
             throw AppException.BusinessRule(Messages.Blocked(action,
                 "Mô hình là kết quả của một hồ sơ dựng 3D chưa xuất bản. Hãy gửi duyệt và xuất bản hồ sơ đó."));
         await EnsureNoOtherVisibleAsync(model.HeritageId, model.Id, ct);
@@ -206,7 +222,7 @@ public sealed class HeritageModelService(
         model.Status = ContentStatus.PUBLISHED;
         Record(actor, model, Shown);
         await SaveAsync(model, becomesVisible: true, ct);
-        return ToDto(model, model.Heritage!.Status);
+        return ToDto(model, model.Heritage!.Status, dossier);
     }
 
     /// <summary>Ẩn mô hình đang hiển thị: không còn nút "Xem 3D" ở trang công khai; tệp và thông tin vẫn lưu.</summary>
@@ -221,14 +237,15 @@ public sealed class HeritageModelService(
         model.Status = ContentStatus.ARCHIVED;
         Record(actor, model, Hidden);
         await db.SaveChangesAsync(ct);
-        return ToDto(model, model.Heritage!.Status);
+        return ToDto(model, model.Heritage!.Status, await DossierAsync(modelId, ct));
     }
 
-    /// <summary>Gỡ mô hình khỏi di sản (xóa mềm). Tệp trong kho được giữ lại.</summary>
+    /// <summary>Gỡ mô hình khỏi di sản (xóa mềm). Tệp trong kho được giữ lại. Mô hình của hồ sơ đang chờ duyệt không gỡ được.</summary>
     public async Task RemoveAsync(Actor actor, long modelId, CancellationToken ct)
     {
         EnsureAdmin(actor);
         var model = await FindAsync(modelId, "gỡ mô hình 3D", ct);
+        await EditableDossierAsync(modelId, ct);
         model.DeletedAt = Now;
         Record(actor, model, Removed);
         await db.SaveChangesAsync(ct);
@@ -245,6 +262,30 @@ public sealed class HeritageModelService(
     {
         var model = await db.HeritageModels.Include(m => m.Heritage).SingleOrDefaultAsync(m => m.Id == id && m.DeletedAt == null, ct);
         return model is { Heritage.DeletedAt: null } ? model : throw AppException.NotFound(ModelMessages.NotFound(action));
+    }
+
+    /// <summary>Hồ sơ dựng 3D còn hiệu lực (chưa xóa, chưa hủy) đã có mô hình làm kết quả.</summary>
+    private static IQueryable<Reconstruction> LiveDossiers(IAppDbContext db) => db.Reconstructions.AsNoTracking()
+        .Where(r => r.HeritageModelId != null && r.DeletedAt == null && r.Status != ReconstructionStatus.CANCELLED);
+
+    private static ModelDossierDto DossierOf(Reconstruction r) => new(r.Id, r.Title, r.Status);
+
+    private async Task<ModelDossierDto?> DossierAsync(long modelId, CancellationToken ct) =>
+        await LiveDossiers(db).OrderBy(r => r.Id).FirstOrDefaultAsync(r => r.HeritageModelId == modelId, ct) is { } item ? DossierOf(item) : null;
+
+    /// <summary>Hồ sơ của mô hình sắp sửa hoặc gỡ; đang chờ duyệt thì từ chối, vì người duyệt phải duyệt đúng bản đã gửi.</summary>
+    private async Task<ModelDossierDto?> EditableDossierAsync(long modelId, CancellationToken ct)
+    {
+        var dossier = await DossierAsync(modelId, ct);
+        return dossier?.Status == ReconstructionStatus.REVIEWING ? throw AppException.BusinessRule(ModelMessages.DossierUnderReview) : dossier;
+    }
+
+    private static bool SameJson(string a, string? b)
+    {
+        if (b is null) return false;
+        using var left = JsonDocument.Parse(a);
+        using var right = JsonDocument.Parse(b);
+        return JsonElement.DeepEquals(left.RootElement, right.RootElement);
     }
 
     /// <summary>Đường dẫn tạm chỉ để chạy luật kiểm thông tin khi tệp còn chưa tải lên.</summary>
@@ -327,10 +368,10 @@ public sealed class HeritageModelService(
         }
     }
 
-    internal static HeritageModelDto ToDto(HeritageModel m, ContentStatus? heritageStatus) => new(
+    internal static HeritageModelDto ToDto(HeritageModel m, ContentStatus? heritageStatus, ModelDossierDto? dossier = null) => new(
         m.Id, m.HeritageId, m.Title, m.FileUrl, m.FileFormat, m.FileSizeBytes, m.PosterUrl, m.LicenseName, m.LicenseUrl, m.Author, m.SourceUrl, m.Credit,
         m.Status, StatusLabel(m.Status), m.Status == ContentStatus.PUBLISHED && heritageStatus == ContentStatus.PUBLISHED, m.SortOrder, m.CreatedAt, m.UpdatedAt,
-        m.ReconstructionId, m.SceneConfigJson);
+        m.ReconstructionId, m.SceneConfigJson, dossier);
 
     public static string StatusLabel(ContentStatus status) => status switch
     {

@@ -15,5 +15,13 @@ public static class ModelMessages
     public static readonly AppMessage AnotherVisible = new(MessageCodes.Blocked,
         "Không thể hiện mô hình 3D. Di sản đã có một mô hình đang hiển thị, hãy ẩn mô hình đó trước.");
 
+    /// <summary>Sửa, thay tệp hoặc gỡ mô hình của hồ sơ đang chờ duyệt.</summary>
+    public static readonly AppMessage DossierUnderReview = new(MessageCodes.Blocked,
+        "Mô hình đang chờ duyệt trong hồ sơ dựng 3D. Trả lại hồ sơ rồi mới sửa.");
+
+    /// <summary>Đổi tệp hoặc cấu hình 3D của mô hình đã được duyệt qua hồ sơ.</summary>
+    public static readonly AppMessage DossierPublished = new(MessageCodes.Blocked,
+        "Nội dung 3D của mô hình đã được duyệt qua hồ sơ dựng 3D nên không đổi được. Hãy lập hồ sơ dựng 3D mới; tên, ghi công và ảnh xem trước vẫn sửa được.");
+
     public static AppMessage NotFound(string action) => Messages.NotFound(action, "mô hình 3D");
 }

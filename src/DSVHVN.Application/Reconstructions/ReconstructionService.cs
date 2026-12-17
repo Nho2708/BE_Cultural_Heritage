@@ -594,7 +594,8 @@ public sealed class ReconstructionService(
             m.SourceUrl, m.SourceName, m.LicenseName, m.Note, m.CreatedAt)).ToList();
         var steps = item.Steps.OrderBy(s => s.SortOrder).Select(s => new ReconstructionStepDto(
             s.Id, s.SortOrder, s.Name, s.Status, ReconstructionRules.Label(s.Status), s.ResultImageUrl, s.Note, s.CompletedAt)).ToList();
-        var model = item.HeritageModel is { DeletedAt: null } attached ? HeritageModelService.ToDto(attached, item.Heritage!.Status) : null;
+        var model = item.HeritageModel is { DeletedAt: null } attached ? HeritageModelService.ToDto(attached, item.Heritage!.Status,
+            item.Status == ReconstructionStatus.CANCELLED ? null : new ModelDossierDto(item.Id, item.Title, item.Status)) : null;
 
         return new ReconstructionDetailDto(
             item.Id, item.HeritageId, item.Heritage!.Name, item.Heritage.Slug, item.Title, item.TargetPeriod, item.Method, ReconstructionRules.Label(item.Method),

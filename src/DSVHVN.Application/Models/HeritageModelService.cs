@@ -1,3 +1,4 @@
+using System.Text;
 using DSVHVN.Application.Audit;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Files;
@@ -51,14 +52,21 @@ public sealed class HeritageModelService(
 
     // ---- Khai báo ----
 
-    /// <summary>Khai báo mô hình bằng đường dẫn của tệp <c>.glb</c> đã có trong kho tệp.</summary>
+    /// <summary>Khai báo mô hình bằng đường dẫn tệp <c>.glb</c> đã có trong kho tệp hoặc bằng cấu hình JSON Three.js (<see cref="ModelFormat.THREEJS"/>).</summary>
     public async Task<HeritageModelDto> CreateAsync(Actor actor, long heritageId, HeritageModelRequest request, CancellationToken ct)
     {
         EnsureAdmin(actor);
         await validator.EnsureValidAsync(request, ct);
         var heritage = await db.FindHeritageAsync(heritageId, "thêm mô hình 3D", ct);
+        if (request.FileFormat == ModelFormat.THREEJS)
+        {
+            var configJson = request.SceneConfigJson!.Trim();
+            var template = HeritageModelRules.ExtractThreeJsTemplate(configJson)!;
+            var size = Encoding.UTF8.GetByteCount(configJson);
+            return await AttachAsync(actor, heritage, request, $"threejs://{template}", size, ModelFormat.THREEJS, configJson, ct);
+        }
         var stored = await ResolveStoredAsync(request.FileUrl!, ct);
-        return await AttachAsync(actor, heritage, request, stored.Url, stored.Size, ct);
+        return await AttachAsync(actor, heritage, request, stored.Url, stored.Size, ModelFormat.GLB, null, ct);
     }
 
     /// <summary>
@@ -74,7 +82,7 @@ public sealed class HeritageModelService(
 
         try
         {
-            return await AttachAsync(actor, heritage, request, stored.Url, stored.Size, ct);
+            return await AttachAsync(actor, heritage, request, stored.Url, stored.Size, ModelFormat.GLB, null, ct);
         }
         catch
         {
@@ -84,7 +92,7 @@ public sealed class HeritageModelService(
     }
 
     private async Task<HeritageModelDto> AttachAsync(
-        Actor actor, Heritage heritage, HeritageModelRequest request, string fileUrl, long size, CancellationToken ct)
+        Actor actor, Heritage heritage, HeritageModelRequest request, string fileUrl, long size, ModelFormat format, string? sceneConfigJson, CancellationToken ct)
     {
         var show = request.Show == true;
         if (show) await EnsureNoOtherVisibleAsync(heritage.Id, exceptId: 0, ct);
@@ -93,7 +101,8 @@ public sealed class HeritageModelService(
         {
             HeritageId = heritage.Id,
             FileUrl = fileUrl,
-            FileFormat = ModelFormat.GLB,
+            FileFormat = format,
+            SceneConfigJson = sceneConfigJson,
             FileSizeBytes = size,
             Status = show ? ContentStatus.PUBLISHED : ContentStatus.DRAFT,
             SortOrder = request.SortOrder,
@@ -122,7 +131,19 @@ public sealed class HeritageModelService(
         var model = await FindAsync(modelId, "sửa mô hình 3D", ct);
 
         var replaced = false;
-        if (!string.IsNullOrWhiteSpace(request.FileUrl))
+        if (model.FileFormat == ModelFormat.THREEJS)
+        {
+            if (!string.IsNullOrWhiteSpace(request.SceneConfigJson))
+            {
+                var configJson = request.SceneConfigJson.Trim();
+                var template = HeritageModelRules.ExtractThreeJsTemplate(configJson)!;
+                replaced = configJson != model.SceneConfigJson;
+                model.SceneConfigJson = configJson;
+                model.FileUrl = $"threejs://{template}";
+                model.FileSizeBytes = Encoding.UTF8.GetByteCount(configJson);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(request.FileUrl))
         {
             var stored = await ResolveStoredAsync(request.FileUrl, ct);
             replaced = stored.Url != model.FileUrl;
@@ -142,6 +163,8 @@ public sealed class HeritageModelService(
     {
         EnsureAdmin(actor);
         var model = await FindAsync(modelId, "thay tệp mô hình 3D", ct);
+        if (model.FileFormat == ModelFormat.THREEJS)
+            throw AppException.BusinessRule(Messages.Blocked("thay tệp mô hình 3D", "Mô hình Three.js không dùng tệp .glb; hãy dùng chức năng Sửa để cập nhật cấu hình JSON."));
         var stored = await files.UploadAsync(file, ct);
         try
         {
@@ -296,7 +319,8 @@ public sealed class HeritageModelService(
 
     internal static HeritageModelDto ToDto(HeritageModel m, ContentStatus? heritageStatus) => new(
         m.Id, m.HeritageId, m.Title, m.FileUrl, m.FileFormat, m.FileSizeBytes, m.PosterUrl, m.LicenseName, m.LicenseUrl, m.Author, m.SourceUrl, m.Credit,
-        m.Status, StatusLabel(m.Status), m.Status == ContentStatus.PUBLISHED && heritageStatus == ContentStatus.PUBLISHED, m.SortOrder, m.CreatedAt, m.UpdatedAt);
+        m.Status, StatusLabel(m.Status), m.Status == ContentStatus.PUBLISHED && heritageStatus == ContentStatus.PUBLISHED, m.SortOrder, m.CreatedAt, m.UpdatedAt,
+        m.SceneConfigJson);
 
     public static string StatusLabel(ContentStatus status) => status switch
     {

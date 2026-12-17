@@ -23,6 +23,9 @@ public class HeritageModel : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     public ModelFormat FileFormat { get; set; } = ModelFormat.GLB;
 
+    /// <summary>Cấu hình JSON cho mô hình Three.js (template, màu sắc, góc camera); null với mô hình <c>.glb</c>.</summary>
+    public string? SceneConfigJson { get; set; }
+
     /// <summary>Dung lượng tệp (byte) do máy chủ đo, để cảnh báo trước khi tải trên mạng di động.</summary>
     public long FileSizeBytes { get; set; }
 

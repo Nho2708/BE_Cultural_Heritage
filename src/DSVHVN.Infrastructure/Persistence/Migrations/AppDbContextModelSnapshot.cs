@@ -1021,6 +1021,10 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(500)")
                         .HasColumnName("poster_url");
 
+                    b.Property<string>("SceneConfigJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("scene_config_json");
+
                     b.Property<int?>("SortOrder")
                         .HasColumnType("int")
                         .HasColumnName("sort_order");
@@ -1060,7 +1064,7 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
                     b.ToTable("heritage_models", null, t =>
                         {
-                            t.HasCheckConstraint("CK_heritage_models_file_format", "[file_format] IN ('GLB')");
+                            t.HasCheckConstraint("CK_heritage_models_file_format", "[file_format] IN ('GLB', 'THREEJS')");
 
                             t.HasCheckConstraint("CK_heritage_models_file_size", "[file_size_bytes] > 0");
 

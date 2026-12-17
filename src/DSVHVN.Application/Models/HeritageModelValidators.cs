@@ -1,5 +1,6 @@
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Heritages;
+using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Rules;
 using System.Linq.Expressions;
 using FluentValidation;
@@ -15,6 +16,11 @@ internal static class HeritageModelValidation
         rule.Must(v => v!.Trim().Length <= HeritageModelRules.UrlMaxLength && HeritageModelRules.StoredModelKey(v) is not null)
             .WithAppMessage(Messages.Invalid(FileUrlLabel,
                 "phải là đường dẫn tệp .glb đã tải lên kho tệp của nền tảng, không dùng đường dẫn tới trang ngoài"));
+
+    public static IRuleBuilderOptions<T, string?> ValidThreeJsConfig<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.Must(v => HeritageModelRules.ExtractThreeJsTemplate(v) is not null)
+            .WithAppMessage(Messages.Invalid("Cấu hình Three.js",
+                $"phải là chuỗi JSON hợp lệ (tối đa {HeritageModelRules.SceneConfigMaxLength} ký tự) có trường template thuộc danh sách khuôn mẫu được hỗ trợ"));
 
     public static void ApplyCommonRules<T>(AbstractValidator<T> validator,
         Expression<Func<T, string?>> titleOf, Expression<Func<T, string?>> posterOf, Expression<Func<T, string?>> authorOf,
@@ -80,7 +86,12 @@ public sealed class HeritageModelRequestValidator : AbstractValidator<HeritageMo
     {
         RuleFor(x => x.FileUrl).Cascade(CascadeMode.Stop)
             .RequiredField("đường dẫn tệp mô hình (.glb đã tải lên kho tệp)")
-            .StoredModelUrl();
+            .StoredModelUrl()
+            .When(x => x.FileFormat != ModelFormat.THREEJS);
+        RuleFor(x => x.SceneConfigJson).Cascade(CascadeMode.Stop)
+            .RequiredField("cấu hình JSON của mô hình Three.js")
+            .ValidThreeJsConfig()
+            .When(x => x.FileFormat == ModelFormat.THREEJS);
         HeritageModelValidation.ApplyCommonRules(this, x => x.Title, x => x.PosterUrl, x => x.Author, x => x.License, x => x.LicenseUrl,
             x => x.SourceUrl, x => x.SortOrder);
     }
@@ -90,7 +101,8 @@ public sealed class UpdateHeritageModelRequestValidator : AbstractValidator<Upda
 {
     public UpdateHeritageModelRequestValidator()
     {
-        RuleFor(x => x.FileUrl).StoredModelUrl().When(x => !string.IsNullOrWhiteSpace(x.FileUrl));
+        RuleFor(x => x.FileUrl).StoredModelUrl().When(x => x.FileFormat != ModelFormat.THREEJS && !string.IsNullOrWhiteSpace(x.FileUrl));
+        RuleFor(x => x.SceneConfigJson).ValidThreeJsConfig().When(x => !string.IsNullOrWhiteSpace(x.SceneConfigJson));
         HeritageModelValidation.ApplyCommonRules(this, x => x.Title, x => x.PosterUrl, x => x.Author, x => x.License, x => x.LicenseUrl,
             x => x.SourceUrl, x => x.SortOrder);
     }

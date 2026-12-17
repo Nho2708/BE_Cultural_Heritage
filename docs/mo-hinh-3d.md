@@ -17,7 +17,8 @@ ghi công); việc xoay, phóng to, đặt lại góc nhìn và thanh tiến tr�
 
 | Quy tắc | Nội dung |
 |---|---|
-| Định dạng | Chỉ **`.glb`** (glTF 2.0 đóng gói một tệp); `.gltf` nhiều tệp và mọi định dạng khác bị từ chối. Kiểm **bằng nội dung** (đúng dấu đầu tệp, độ dài khớp, phiên bản 2.0), không tin đuôi tệp hay loại nội dung khai báo. Cột `file_format` chỉ nhận `GLB` (CHECK) |
+| Định dạng | **Tệp `.glb`** (glTF 2.0 đóng gói một tệp) hoặc **mô hình Three.js** (cấu hình JSON, xem dòng dưới); `.gltf` nhiều tệp và mọi định dạng khác bị từ chối. Kiểm **bằng nội dung** (đúng dấu đầu tệp, độ dài khớp, phiên bản 2.0), không tin đuôi tệp hay loại nội dung khai báo. Cột `file_format` nhận `GLB`, `THREEJS` (CHECK) |
+| Mô hình Three.js | Không có tệp: web dựng hình từ khuôn mẫu kiến trúc theo `scene_config_json`, một đối tượng JSON tối đa 32.768 ký tự có `template` thuộc danh sách `HeritageModelRules.ThreeJsTemplates` (`stele-pavilion`, `citadel-gate`, `ancient-tower`, `lake-tower`, `pagoda-tower`, `communal-house`). Đây là danh sách khuôn mẫu **duy nhất**, dùng chung với hồ sơ dựng từ khuôn mẫu (mục 8). `file_url` là `threejs://{khuôn mẫu}`, không tải được, nên nơi nhận phải rẽ theo `fileFormat`; `file_size_bytes` là số byte UTF-8 của cấu hình. Ghi công, hiện, ẩn, gỡ như tệp `.glb`; không thay bằng tệp `.glb` được |
 | Dung lượng | Tối đa **15 MB** mỗi mô hình; `file_size_bytes > 0` (CHECK). Dung lượng do **máy chủ đo** (từ tệp vừa tải, hoặc hỏi kho tệp khi khai báo bằng đường dẫn), không nhận số do người gửi khai |
 | Không tham chiếu ngoài | Kết cấu và dữ liệu phải nằm trong tệp: `.glb` có `uri` trỏ ra ngoài (trừ `data:` nhúng) bị từ chối. glTF không chứa mã chạy |
 | Chỉ tệp trong kho | Dán đường dẫn thì phải là đường dẫn của một tệp `.glb` **đang có trong chính kho tệp này** (`/files/models/{mã}.glb`, hoặc địa chỉ đủ của kho: `Storage:PublicBaseUrl`, hoặc `https://res.cloudinary.com/{tên}/raw/upload/{thư mục}/models/{mã}.glb` của đúng tài khoản và thư mục đang cấu hình). Trang ngoài, kho khác, tệp không tồn tại bị từ chối, để mô hình không biến mất hay đổi giấy phép. Địa chỉ lưu vào CSDL là **địa chỉ chuẩn của kho** |
@@ -31,14 +32,14 @@ ghi công); việc xoay, phóng to, đặt lại góc nhìn và thanh tiến tr�
 
 ## 2. Dữ liệu
 
-Bảng `heritage_models` (17 cột; tên cột, kiểu, CHECK theo `dsvhvn-v4.dbml`, thêm hai chỉ mục):
+Bảng `heritage_models` (17 cột lúc tạo, nay thêm `reconstruction_id`, `scene_config_json`; tên cột, kiểu, CHECK theo `dsvhvn-v4.dbml`, thêm hai chỉ mục):
 
 | Cột | Ghi chú |
 |---|---|
 | `id`, `heritage_id` | khóa ngoại tới `heritages`, **Restrict** (di sản có mô hình không xóa cứng được) |
 | `title` | tên mô hình (tiếng Việt, không dịch), tối đa 255 |
 | `file_url` | `nvarchar(500)`, địa chỉ chuẩn của tệp trong kho |
-| `file_format` | `GLB` (CHECK `CK_heritage_models_file_format`) |
+| `file_format`, `scene_config_json` | `GLB` hoặc `THREEJS` (CHECK `CK_heritage_models_file_format`); cấu hình JSON chỉ có với `THREEJS` (migration `AddThreeJsHeritageModels`) |
 | `file_size_bytes` | `bigint`, `> 0` (CHECK `CK_heritage_models_file_size`) |
 | `poster_url` | ảnh xem trước trong lúc tải: đường dẫn http, https hoặc ảnh đã tải lên kho |
 | `license_name`, `license_url`, `author`, `source_url`, `credit` | ghi công; `credit` ≤ 500 ký tự |
@@ -54,7 +55,7 @@ Migration `ThemMoHinh3DCuaDiSan` chỉ **thêm** bảng nên chạy được tr�
 | Method | Đường dẫn | Nội dung | Thành công | Lỗi |
 |---|---|---|---|---|
 | GET | `/heritages/{heritageId}/models` | mô hình chưa gỡ của di sản, đang hiển thị trước | 200 `HeritageModelDto[]` | 404 |
-| POST | `/heritages/{heritageId}/models` | JSON: `title`, `fileUrl` (tệp đã có trong kho), `posterUrl`, `author`, `license`, `licenseUrl`, `sourceUrl`, `sortOrder`, `show` | 201 `HeritageModelDto` | 400 · 404 · 422 |
+| POST | `/heritages/{heritageId}/models` | JSON: `title`, `fileUrl` (tệp đã có trong kho), `posterUrl`, `author`, `license`, `licenseUrl`, `sourceUrl`, `sortOrder`, `show`; mô hình Three.js gửi `fileFormat` `THREEJS` và `sceneConfigJson` thay cho `fileUrl` | 201 `HeritageModelDto` | 400 · 404 · 422 |
 | POST | `/heritages/{heritageId}/models/upload` | multipart: `file` (`.glb`) và các trường trên (trừ `fileUrl`) | 201 | 400 · 404 · 413 · 422 · 503 |
 | PUT | `/models/{modelId}` | JSON như trên, **thay toàn bộ**; có `fileUrl` thì thay tệp bằng tệp khác trong kho, bỏ trống thì giữ tệp (không có `show`: dùng hiện/ẩn) | 200 | 400 · 404 |
 | PUT | `/models/{modelId}/file` | multipart: `file`; thay tệp, giữ ghi công; tệp cũ vẫn nằm trong kho | 200 | 400 · 404 · 413 · 503 |
@@ -65,7 +66,7 @@ Migration `ThemMoHinh3DCuaDiSan` chỉ **thêm** bảng nên chạy được tr�
 | GET | `/heritages?hasModel=true\|false` | danh sách di sản có thêm `hasModel` mỗi dòng và bộ lọc `hasModel` (mô hình đang hiển thị) | 200 | |
 
 `HeritageModelDto`: `id`, `heritageId`, `title`, `fileUrl`, `fileFormat`, `fileSizeBytes`, `posterUrl`, `license`, `licenseUrl`, `author`, `sourceUrl`, `credit`, `status`,
-`statusLabel` (Nháp, Đang hiển thị, Đã ẩn), **`isVisibleToPublic`** (mô hình đang hiển thị **và** di sản đã xuất bản), `sortOrder`, `createdAt`, `updatedAt`.
+`statusLabel` (Nháp, Đang hiển thị, Đã ẩn), **`isVisibleToPublic`** (mô hình đang hiển thị **và** di sản đã xuất bản), `sortOrder`, `createdAt`, `updatedAt`, `reconstructionId`, `sceneConfigJson` (null với `.glb`).
 
 Lỗi: dữ liệu sai (giấy phép hạn chế, thiếu tác giả hoặc nguồn, đường dẫn ngoài kho, tệp không phải `.glb`, quá 15 MB) → 400 `INVALID` hoặc `REQUIRED` kèm lỗi theo trường (`file`, `fileUrl`, `author`,
 `license`, `licenseUrl`, `sourceUrl`, `posterUrl`); hiện mô hình khi di sản đã có mô hình khác hiển thị, hiện mô hình đang hiện, ẩn mô hình không hiển thị → 422 `BLOCKED`; kho tệp (Cloudinary) lỗi →
@@ -77,7 +78,7 @@ không được thì tệp vừa lưu bị gỡ lại.
 | Method | Đường dẫn | Nội dung |
 |---|---|---|
 | GET | `/api/v1/public/heritages/{slug}` | chi tiết di sản có thêm cờ **`hasModel`** để bật nút "Xem 3D" |
-| GET | `/api/v1/public/heritages/{slug}/model` | dữ liệu trình xem: `id`, `title`, `fileUrl`, `contentType` (`model/gltf-binary`), `fileSizeBytes` (để cảnh báo trước khi tải trên mạng di động), `posterUrl`, `author`, `license`, `licenseUrl`, `sourceUrl`, `credit` |
+| GET | `/api/v1/public/heritages/{slug}/model` | dữ liệu trình xem: `id`, `title`, `fileUrl`, `contentType` (`model/gltf-binary`, hoặc `application/vnd.diviet.threejs+json` với Three.js), `fileFormat`, `sceneConfigJson` (chỉ với Three.js), `fileSizeBytes` (để cảnh báo trước khi tải trên mạng di động), `posterUrl`, `author`, `license`, `licenseUrl`, `sourceUrl`, `credit` |
 | GET | `/api/v1/preview/heritages/{mã}/model` | như trên cho bản nháp (trang xem trước; chỉ quản trị hệ thống đang đăng nhập kèm mã còn hạn, cùng điều kiện và cùng 404 với trang xem trước); chi tiết xem trước có `hasModel` |
 | GET | `/files/models/{mã}.glb` | tệp (bản `Local`): `model/gltf-binary`, không cần đăng nhập, lưu đệm dài hạn |
 
@@ -122,16 +123,24 @@ cần thêm nguồn), ghi chú (bắt buộc khi không xác nhận), ngày th�
 một khi xác nhận. Không sửa, không xóa; lần mới nhất là trạng thái của sự kiện. Xóa sự kiện xóa luôn lịch sử thẩm định; sự kiện đang là căn cứ của một hồ sơ chưa xóa thì không xóa được.
 
 **Hồ sơ dựng 3D.** Cách dựng: chụp ảnh quanh công trình rồi ghép ảnh, dựng tay từ bản đồ, bản vẽ, mô tả (kết quả là mô hình `.glb` đã khai báo ở tab Mô hình 3D, bản nháp),
-hoặc dựng từ khuôn mẫu kiến trúc của trình dựng 3D trên web học tập (`stele-pavilion`, `citadel-gate`, `ancient-tower`, `lake-tower`, `pagoda-tower`, `communal-house`;
-kết quả là khóa khuôn mẫu cùng tham số JSON, không cần tệp). Lập hồ sơ thì có sẵn các bước theo cách dựng.
+hoặc dựng từ khuôn mẫu kiến trúc (kết quả là mô hình Three.js của di sản, mục 1). Lập hồ sơ thì có sẵn các bước theo cách dựng.
+
+Kết quả của cả ba cách là một dòng `heritage_models` (`heritage_model_id`): `PUT /reconstructions/{id}/model` gắn mô hình bản nháp có sẵn đúng định dạng (Three.js chỉ với khuôn mẫu,
+`.glb` chỉ với hai cách còn lại, sai thì 400 tại `heritageModelId`); với khuôn mẫu còn có `PUT /reconstructions/{id}/template` nhận `{ sceneConfigJson, title, author, license, licenseUrl, sourceUrl }`,
+kiểm như tab Mô hình 3D, tạo mô hình bản nháp rồi gắn, hoặc sửa mô hình đang gắn (tên trống thì lấy tên hồ sơ).
+
+**Người duyệt.** Người lập hồ sơ không xuất bản hay trả lại được hồ sơ của mình (422, "Người lập hồ sơ không được tự duyệt. Cần một quản trị hệ thống khác duyệt."), nên cần ít nhất hai tài khoản
+quản trị hệ thống. Không có màn hình tạo quản trị hệ thống: khai thêm ở cấu hình `Seed:Admins` (tệp `deploy/quan-tri-he-thong.json`), API tự tạo lúc khởi động. Người và thời điểm của quyết định gần nhất
+(xuất bản hoặc trả lại) ghi ở `reviewed_by`, `reviewed_at`; chi tiết hồ sơ có `canReview` (người đang xem không phải người lập).
 
 | Giai đoạn | Làm được | Sang giai đoạn sau |
 |---|---|---|
 | Thu thập (`COLLECTING`) | gắn, gỡ sự kiện của chính di sản; thêm, gỡ tư liệu (đường dẫn nguồn, ảnh JPG/PNG/WEBP ≤ 5 MB, PDF ≤ 10 MB — nhận dạng bằng nội dung); thêm, sửa tên, xóa bước | `start-modeling`: ≥ 1 sự kiện, mọi sự kiện có lần thẩm định mới nhất "Đã xác nhận", ≥ 1 tư liệu |
-| Dựng (`MODELING`) | như trên trừ gắn sự kiện mới; đổi trạng thái bước; gắn mô hình bản nháp hoặc chọn khuôn mẫu; phải còn ≥ 1 sự kiện, ≥ 1 tư liệu | `submit`: mọi bước "Đã xong", có kết quả, sự kiện vẫn được xác nhận |
-| Chờ duyệt (`REVIEWING`) | chỉ xem | `publish`: hiện mô hình kết quả theo quy tắc một mô hình hiển thị mỗi di sản (di sản đang có mô hình khác hiển thị thì 422), ghi `heritage_models.reconstruction_id`; khuôn mẫu thì chỉ ghi kết quả. `return` (bắt buộc lý do) về đang dựng |
+| Dựng (`MODELING`) | như trên trừ gắn sự kiện mới; đổi trạng thái bước; gắn mô hình bản nháp hoặc đặt khuôn mẫu; phải còn ≥ 1 sự kiện, ≥ 1 tư liệu | `submit`: mọi bước "Đã xong", có kết quả, sự kiện vẫn được xác nhận |
+| Chờ duyệt (`REVIEWING`) | chỉ xem | `publish`: hiện mô hình kết quả theo quy tắc một mô hình hiển thị mỗi di sản (di sản đang có mô hình khác hiển thị thì 422), ghi `heritage_models.reconstruction_id`. `return` (bắt buộc lý do) về đang dựng. Cả hai do quản trị khác người lập làm |
 | Đã xuất bản, đã hủy | chỉ xem; hồ sơ đã xuất bản không xóa, không hủy | `cancel` được từ mọi giai đoạn chưa xuất bản; xóa mềm được khi chưa xuất bản |
 
 Mô hình đang là kết quả của một hồ sơ chưa xuất bản không hiện trực tiếp được ở tab Mô hình 3D (422). Sự kiện căn cứ bị thẩm định lại khác "Đã xác nhận" sau khi hồ sơ
-đã qua thu thập: hồ sơ không tự gỡ xuất bản, chỉ báo (`attentionCount`, `needsAttention`). Chi tiết endpoint: đặc tả nội bộ của nhóm và Swagger.
-Kiểm thử: `Integration/ReconstructionApiTests`, `Integration/ReconstructionMigrationTests`.
+đã qua thu thập: hồ sơ không tự gỡ xuất bản, chỉ báo (`attentionCount`, `needsAttention`). Sự kiện "Không xác nhận" bị ẩn khỏi trang công khai và khỏi nguồn dùng cho việc mới:
+[kham-pha-di-san.md](kham-pha-di-san.md) mục 1. Chi tiết endpoint: đặc tả nội bộ của nhóm và Swagger.
+Kiểm thử: `Integration/ReconstructionApiTests`, `Integration/ReconstructionMigrationTests`, `Integration/ReconstructionReviewMigrationTests`, `Integration/EventVisibilityApiTests`.

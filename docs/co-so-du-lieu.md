@@ -434,3 +434,20 @@ các bước chuyển giai đoạn xem `docs/mo-hinh-3d.md` mục 8. Tệp PDF t
 Kiểm thử migration trên SQL Server: `Integration/ReconstructionMigrationTests`.
 
 Số liệu sau migration: 64 bảng, 541 cột, 118 khóa ngoại, 83 CHECK, 12 UNIQUE có lọc, 34 UNIQUE thường, 24 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 24. Phần CSDL của luồng "Người duyệt hồ sơ dựng 3D và khuôn mẫu thành mô hình Three.js"
+
+Migration `NguoiDuyetHoSoVaMoHinhKhuonMau` (17/12/2026), sau `AddThreeJsHeritageModels` (thêm `heritage_models.scene_config_json` và giá trị `THREEJS` của `file_format`). Chỉ đổi bảng `reconstructions`:
+
+| Cột | Thay đổi |
+|---|---|
+| `template_key`, `template_params` | **Bỏ** (cùng CHECK `CK_reconstructions_template`): khuôn mẫu và tham số nằm ở `heritage_models.scene_config_json` của mô hình kết quả |
+| `reviewed_by` (bigint NULL), `reviewed_at` (datetime2(3) NULL) | **Thêm**: người và thời điểm của quyết định duyệt gần nhất. Khóa ngoại tới `users` (NO ACTION), chỉ mục `IX_reconstructions_reviewed_by`, CHECK `CK_reconstructions_review` (cùng có hoặc cùng trống). Quy tắc khác người lập do dịch vụ kiểm |
+
+Chuyển dữ liệu (Up): mỗi hồ sơ đã chọn khuôn mẫu mà chưa có mô hình nhận một mô hình Three.js **bản nháp** cùng khuôn mẫu, tham số; ghi công theo người lập, giấy phép "Mô hình nhóm tự dựng"; không mô hình nào tự hiện công khai.
+Hồ sơ đã xóa mềm thì mô hình cũng xóa mềm; chỉ mô hình của hồ sơ đã xuất bản có `reconstruction_id`. Down dựng lại hai cột từ mô hình Three.js đang gắn, giữ các mô hình đã tạo, bỏ người duyệt; áp lại không tạo thêm mô hình.
+
+**Thứ tự trên máy chủ.** Máy chủ đã chạy `20261217105821_AddThreeJsHeritageModels` trước năm migration của đợt góp ý hội đồng (`20261216144336` đến `20261216172113`) dù mã của chúng nhỏ hơn. EF Core áp mọi migration còn thiếu
+theo thứ tự mã, nên năm migration đó rồi migration này chạy tiếp được; `Integration/ReconstructionReviewMigrationTests` dựng đúng tình huống đó với dữ liệu cũ và một mô hình Three.js đang hiển thị.
+
+Số liệu sau migration: 64 bảng, 542 cột, 119 khóa ngoại, 83 CHECK, 12 UNIQUE có lọc, 34 UNIQUE thường, 26 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.

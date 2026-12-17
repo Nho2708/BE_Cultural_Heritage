@@ -263,6 +263,8 @@ Theo góp ý của hội đồng (16/12/2026). Bảng ở `co-so-du-lieu.md` m�
 
 - Học liệu có **đúng một nguồn**: ảnh, âm thanh, video trong thư viện của di sản hay của sự kiện (`mediaId`; loại theo loại của nguồn), mô hình 3D **đang xuất bản** của di sản
   (`heritageModelId`), hoặc tệp tải lên. Di sản của nguồn phải đang xuất bản. Mô hình 3D không tải lên được.
+  Học liệu 3D có `fileFormat` (`GLB`, `THREEJS`; loại khác null) và `sceneConfigJson` (chỉ với `THREEJS`, dựng từ cấu hình chứ không tải tệp ở `url`), ở cả DTO giáo viên lẫn học sinh.
+  Ảnh của sự kiện bị thẩm định "Không xác nhận" không chọn mới được; học liệu đã tạo vẫn dùng được.
 - Ảnh và mô hình 3D bắt buộc **chữ thay thế** (`altText`). Âm thanh, video chọn được **đoạn phát** (`startSecond`, `endSecond`; bắt đầu < kết thúc, tối đa 21600 giây).
   Mô hình 3D có **góc nhìn** `cameraOrbit` theo cú pháp `camera-orbit` của trình xem 3D web và app: `"<ngang>deg <nghiêng>deg <khoảng cách>%"` (vd `45deg 75deg 105%`; đơn vị góc `deg`/`rad`,
   khoảng cách `m`/`cm`/`mm`/`%`, phần nào để máy tự chọn ghi `auto`).

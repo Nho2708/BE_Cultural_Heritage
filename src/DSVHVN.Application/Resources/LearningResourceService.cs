@@ -302,28 +302,9 @@ public sealed class LearningResourceService(IAppDbContext db, IFileStorage stora
     /// <summary>DTO của các học liệu theo đúng thứ tự mã, kèm số câu hỏi, phần bài học đang dùng và quyền sửa của người xem.</summary>
     private async Task<List<LearningResourceDto>> DtosAsync(Actor actor, IReadOnlyList<long> ids, CancellationToken ct)
     {
-        var resources = await db.LearningResources.AsNoTracking().WithSources().Where(r => ids.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
-        var names = await LearningResourceReader.HeritageNamesAsync(db, resources.Values, ct);
-        var questionCounts = await db.QuestionResources.Where(x => ids.Contains(x.ResourceId) && x.Question!.DeletedAt == null)
-            .GroupBy(x => x.ResourceId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
-        var sectionCounts = await db.LessonSectionResources.Where(x => ids.Contains(x.ResourceId) && x.Section!.Lesson!.DeletedAt == null)
-            .GroupBy(x => x.ResourceId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
-        var inQuiz = await db.QuestionResources
-            .Where(x => ids.Contains(x.ResourceId) && db.QuizQuestions.Any(qq => qq.QuestionId == x.QuestionId && qq.Quiz!.DeletedAt == null))
-            .Select(x => x.ResourceId).Distinct().ToListAsync(ct);
-
-        return ids.Where(resources.ContainsKey).Select(id =>
-        {
-            var r = resources[id];
-            var locked = inQuiz.Contains(id);
-            return LearningResourceReader.ToDto(r, names, actor.UserId) with
-            {
-                QuestionCount = questionCounts.GetValueOrDefault(id),
-                SectionCount = sectionCounts.GetValueOrDefault(id),
-                InQuiz = locked,
-                CanEdit = r.CreatedBy == actor.UserId && r.DeletedAt is null && !locked,
-            };
-        }).ToList();
+        var resources = await db.LearningResources.AsNoTracking().WithSources().Where(r => ids.Contains(r.Id)).ToListAsync(ct);
+        var dtos = await LearningResourceReader.ToDtosAsync(db, resources, actor.UserId, ct);
+        return ids.Where(dtos.ContainsKey).Select(id => dtos[id]).ToList();
     }
 
     /// <summary>

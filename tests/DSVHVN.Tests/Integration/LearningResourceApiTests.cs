@@ -260,6 +260,7 @@ public sealed class LearningResourceApiTests(ApiFactory factory) : IClassFixture
 
         var created = await Q.Questions.CreateAsync(s.Token, WithResources(s, r3.Id, r1.Id));
         Assert.Equal([r3.Id, r1.Id], created.Resources.Select(r => r.Id));
+        Assert.All(created.Resources, r => Assert.Equal((true, 1, false), (r.CanEdit, r.QuestionCount, r.InQuiz)));
 
         var tooMany = await Http.PostAsync<QuestionDetailDto>(QuestionTestKit.Teacher, WithResources(s, r1.Id, r2.Id, r3.Id, r4.Id), s.Token);
         Assert.Contains("tối đa 3 học liệu", tooMany.Body.Errors!["resourceIds"]);
@@ -338,6 +339,8 @@ public sealed class LearningResourceApiTests(ApiFactory factory) : IClassFixture
         await Q.AddQuestionsAsync(s.Token, quiz.Id, [question.Id, plain.Id], 2m);
         var detail = (await Q.PublishAsync(s.Token, quiz.Id)).Quiz;
         Assert.Equal(2, detail.Questions.Single(x => x.QuestionId == question.Id).Resources.Count);
+        var locked = await Expect(Http.GetAsync<QuestionDetailDto>($"{QuestionTestKit.Teacher}/{question.Id}", s.Token));
+        Assert.All(locked.Resources, r => Assert.Equal((false, true), (r.CanEdit, r.InQuiz)));
         await Q.SetQuizTimesAsync(quiz.Id, DateTime.UtcNow.AddHours(-1), DateTime.UtcNow.AddHours(3));
         var student = await Q.Questions.Lesson.StudentTokenAsync(s.Token, s.ClassId);
 
@@ -381,6 +384,7 @@ public sealed class LearningResourceApiTests(ApiFactory factory) : IClassFixture
         };
         var saved = await Expect(Http.PutAsync<DSVHVN.Application.Lessons.LessonDetailDto>($"{LessonTestKit.Teacher}/{s.LessonId}", new { sections }, s.Token));
         Assert.Equal([video.Id, image.Id], saved.Sections[0].Resources.Select(r => r.Id));
+        Assert.All(saved.Sections[0].Resources, r => Assert.Equal((true, 1), (r.CanEdit, r.SectionCount)));
 
         // Học liệu của di sản không thuộc bài: lỗi đúng ở phần đó.
         var other = await Q.Questions.HeritageAsync("Thánh địa Mỹ Sơn", extraImages: 1);

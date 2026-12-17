@@ -41,7 +41,7 @@ public static class LearningResourceReader
         r.ResourceType != LearningResourceType.MODEL_3D
         || r.HeritageModel is { DeletedAt: null, Status: ContentStatus.PUBLISHED, Heritage: { DeletedAt: null, Status: ContentStatus.PUBLISHED } };
 
-    public static LearningResourceDto ToDto(LearningResource r, IReadOnlyDictionary<long, string?> heritageNames, long? viewerId)
+    private static LearningResourceDto ToDto(LearningResource r, IReadOnlyDictionary<long, string?> heritageNames, long? viewerId)
     {
         var (url, poster, credit) = Resolve(r);
         var heritageId = HeritageIdOf(r);
@@ -74,6 +74,35 @@ public static class LearningResourceReader
         return await db.Heritages.AsNoTracking().Where(h => ids.Contains(h.Id)).ToDictionaryAsync(h => h.Id, h => h.Name, ct);
     }
 
+    /// <summary>DTO của các học liệu theo mã, kèm số câu hỏi, phần bài học đang dùng và quyền sửa của người xem.</summary>
+    public static async Task<Dictionary<long, LearningResourceDto>> ToDtosAsync(IAppDbContext db, IEnumerable<LearningResource> source, long? viewerId,
+        CancellationToken ct)
+    {
+        var resources = source.DistinctBy(r => r.Id).ToList();
+        if (resources.Count == 0) return [];
+        var ids = resources.Select(r => r.Id).ToList();
+        var names = await HeritageNamesAsync(db, resources, ct);
+        var questionCounts = await db.QuestionResources.Where(x => ids.Contains(x.ResourceId) && x.Question!.DeletedAt == null)
+            .GroupBy(x => x.ResourceId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var sectionCounts = await db.LessonSectionResources.Where(x => ids.Contains(x.ResourceId) && x.Section!.Lesson!.DeletedAt == null)
+            .GroupBy(x => x.ResourceId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var inQuiz = await db.QuestionResources
+            .Where(x => ids.Contains(x.ResourceId) && db.QuizQuestions.Any(qq => qq.QuestionId == x.QuestionId && qq.Quiz!.DeletedAt == null))
+            .Select(x => x.ResourceId).Distinct().ToListAsync(ct);
+
+        return resources.ToDictionary(r => r.Id, r =>
+        {
+            var locked = inQuiz.Contains(r.Id);
+            return ToDto(r, names, viewerId) with
+            {
+                QuestionCount = questionCounts.GetValueOrDefault(r.Id),
+                SectionCount = sectionCounts.GetValueOrDefault(r.Id),
+                InQuiz = locked,
+                CanEdit = r.CreatedBy == viewerId && r.DeletedAt is null && !locked,
+            };
+        });
+    }
+
     // ---- Theo câu hỏi ----
 
     private static async Task<List<(long Owner, LearningResource Resource)>> QuestionLinksAsync(IAppDbContext db, IReadOnlyCollection<long> questionIds,
@@ -93,8 +122,8 @@ public static class LearningResourceReader
         long? viewerId, CancellationToken ct)
     {
         var links = await QuestionLinksAsync(db, questionIds, ct);
-        var names = await HeritageNamesAsync(db, links.Select(l => l.Resource), ct);
-        return links.GroupBy(l => l.Owner).ToDictionary(g => g.Key, g => g.Select(l => ToDto(l.Resource, names, viewerId)).ToList());
+        var dtos = await ToDtosAsync(db, links.Select(l => l.Resource), viewerId, ct);
+        return links.GroupBy(l => l.Owner).ToDictionary(g => g.Key, g => g.Select(l => dtos[l.Resource.Id]).ToList());
     }
 
     /// <summary>Học liệu của các câu như học sinh thấy, theo thứ tự.</summary>
@@ -124,8 +153,8 @@ public static class LearningResourceReader
         long? viewerId, CancellationToken ct)
     {
         var links = await SectionLinksAsync(db, sectionIds, ct);
-        var names = await HeritageNamesAsync(db, links.Select(l => l.Resource), ct);
-        return links.GroupBy(l => l.Owner).ToDictionary(g => g.Key, g => g.Select(l => ToDto(l.Resource, names, viewerId)).ToList());
+        var dtos = await ToDtosAsync(db, links.Select(l => l.Resource), viewerId, ct);
+        return links.GroupBy(l => l.Owner).ToDictionary(g => g.Key, g => g.Select(l => dtos[l.Resource.Id]).ToList());
     }
 
     /// <summary>Học liệu của các phần bài học như học sinh thấy, theo thứ tự.</summary>

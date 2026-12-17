@@ -8,7 +8,7 @@ namespace DSVHVN.Application.Resources;
 
 /// <summary>
 /// Đọc học liệu kèm nguồn và đổi sang DTO cho giáo viên, quản trị hệ thống (<see cref="LearningResourceDto"/>) và học sinh (<see cref="StudentResourceDto"/>).
-/// Đường dẫn, ảnh xem trước, ghi công lấy theo nguồn: dòng media (đường dẫn, ảnh thu nhỏ của ảnh trong kho, ghi công của ảnh), mô hình 3D (tệp .glb,
+/// Đường dẫn, ảnh xem trước, ghi công lấy theo nguồn: dòng media (đường dẫn, ảnh thu nhỏ của ảnh trong kho, ghi công của ảnh), mô hình 3D (tệp .glb hoặc cấu hình Three.js,
 /// ảnh xem trước, ghi công của mô hình) hoặc tệp tải lên (đường dẫn trong kho, ảnh thu nhỏ của ảnh, ghi công giáo viên nhập).
 /// Học liệu đã xóa mềm vẫn hiện ở câu hỏi và phần bài học đã gắn. Học sinh không thấy mô hình 3D đã bị gỡ, bị ẩn hoặc của di sản không còn xuất bản.
 /// </summary>
@@ -49,7 +49,11 @@ public static class LearningResourceReader
             r.Id, r.ResourceType, LearningResourceRules.NameOf(r.ResourceType), SourceOf(r), r.MediaId, r.HeritageModelId, heritageId,
             heritageId is { } h ? heritageNames.GetValueOrDefault(h) : null, r.Title, r.AltText, credit, url, poster,
             LearningResourceRules.IsEmbedPage(r.ResourceType, url), r.StartSecond, r.EndSecond, r.CameraOrbit, r.OrganizationId, r.OrganizationId is null,
-            r.CreatedBy, r.Creator?.FullName, viewerId == r.CreatedBy, r.DeletedAt is not null, IsAvailable(r), r.CreatedAt, r.UpdatedAt);
+            r.CreatedBy, r.Creator?.FullName, viewerId == r.CreatedBy, r.DeletedAt is not null, IsAvailable(r), r.CreatedAt, r.UpdatedAt)
+        {
+            FileFormat = r.HeritageModel?.FileFormat,
+            SceneConfigJson = r.HeritageModel?.SceneConfigJson,
+        };
     }
 
     /// <summary>Học liệu như học sinh thấy; null khi học sinh không được thấy (mô hình 3D đã gỡ hoặc ẩn, nguồn không còn đường dẫn).</summary>
@@ -59,7 +63,7 @@ public static class LearningResourceReader
         var (url, poster, credit) = Resolve(r);
         if (string.IsNullOrEmpty(url)) return null;
         return new StudentResourceDto(r.Id, r.ResourceType, url, poster, r.AltText, r.StartSecond, r.EndSecond, r.CameraOrbit, r.Title, credit,
-            LearningResourceRules.IsEmbedPage(r.ResourceType, url));
+            LearningResourceRules.IsEmbedPage(r.ResourceType, url), r.HeritageModel?.FileFormat, r.HeritageModel?.SceneConfigJson);
     }
 
     /// <summary>Tên các di sản của nguồn của các học liệu.</summary>

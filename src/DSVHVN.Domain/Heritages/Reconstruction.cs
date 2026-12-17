@@ -48,8 +48,8 @@ public class EventVerificationReference
 
 /// <summary>
 /// Bảng <c>reconstructions</c>: hồ sơ dựng mô hình 3D của một di sản tại một thời điểm (<see cref="TargetPeriod"/>). Đi qua ba giai đoạn: thu thập (sự kiện đã xác nhận,
-/// tư liệu), dựng (các bước theo cách dựng), duyệt rồi xuất bản. Kết quả là mô hình 3D (<see cref="HeritageModelId"/>) với cách chụp ảnh và dựng tay,
-/// hoặc khuôn mẫu kiến trúc (<see cref="TemplateKey"/>) với cách dựng từ khuôn mẫu.
+/// tư liệu), dựng (các bước theo cách dựng), duyệt rồi xuất bản. Kết quả luôn là một mô hình 3D của di sản (<see cref="HeritageModelId"/>): tệp <c>.glb</c> với cách
+/// chụp ảnh và dựng tay, mô hình Three.js (khuôn mẫu kiến trúc cùng tham số) với cách dựng từ khuôn mẫu.
 /// </summary>
 public class Reconstruction : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 {
@@ -71,12 +71,6 @@ public class Reconstruction : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
     public long? HeritageModelId { get; set; }
     public HeritageModel? HeritageModel { get; set; }
 
-    /// <summary>Khuôn mẫu kiến trúc của web học tập (chỉ với cách dựng từ khuôn mẫu).</summary>
-    public string? TemplateKey { get; set; }
-
-    /// <summary>Tham số của khuôn mẫu (đối tượng JSON), đặt theo tư liệu.</summary>
-    public string? TemplateParams { get; set; }
-
     public string? Note { get; set; }
 
     /// <summary>Ghi chú của lần chuyển giai đoạn gần nhất có lý do: trả lại từ chờ duyệt về đang dựng, hoặc hủy hồ sơ.</summary>
@@ -84,6 +78,13 @@ public class Reconstruction : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     public long CreatedBy { get; set; }
     public User? Creator { get; set; }
+
+    /// <summary>Người quyết định duyệt gần nhất (xuất bản hoặc trả lại); phải khác người lập hồ sơ. Null khi chưa ai duyệt.</summary>
+    public long? ReviewedBy { get; set; }
+    public User? Reviewer { get; set; }
+
+    /// <summary>Thời điểm của quyết định duyệt gần nhất; có cùng <see cref="ReviewedBy"/>.</summary>
+    public DateTime? ReviewedAt { get; set; }
 
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }

@@ -2087,6 +2087,15 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("published_at");
 
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<long?>("ReviewedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reviewed_by");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -2104,15 +2113,6 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("target_period");
-
-                    b.Property<string>("TemplateKey")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)")
-                        .HasColumnName("template_key");
-
-                    b.Property<string>("TemplateParams")
-                        .HasColumnType("nvarchar(max)")
-                        .HasColumnName("template_params");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -2133,6 +2133,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasIndex("HeritageModelId")
                         .HasDatabaseName("IX_reconstructions_heritage_model_id");
 
+                    b.HasIndex("ReviewedBy");
+
                     b.HasIndex("HeritageId", "Status")
                         .HasDatabaseName("IX_reconstructions_heritage_status");
 
@@ -2142,9 +2144,9 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_reconstructions_published_at", "[status] <> 'PUBLISHED' OR [published_at] IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_reconstructions_status", "[status] IN ('COLLECTING', 'MODELING', 'REVIEWING', 'PUBLISHED', 'CANCELLED')");
+                            t.HasCheckConstraint("CK_reconstructions_review", "([reviewed_by] IS NULL AND [reviewed_at] IS NULL) OR ([reviewed_by] IS NOT NULL AND [reviewed_at] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_reconstructions_template", "([template_key] IS NULL AND [template_params] IS NULL) OR [method] = 'FROM_TEMPLATE'");
+                            t.HasCheckConstraint("CK_reconstructions_status", "[status] IN ('COLLECTING', 'MODELING', 'REVIEWING', 'PUBLISHED', 'CANCELLED')");
                         });
                 });
 
@@ -4424,7 +4426,7 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("DSVHVN.Domain.Heritages.EventVerification", b =>
                 {
                     b.HasOne("DSVHVN.Domain.Heritages.TimelineEvent", "Event")
-                        .WithMany()
+                        .WithMany("Verifications")
                         .HasForeignKey("EventId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
@@ -4627,11 +4629,19 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_reconstructions_heritage_model_id");
 
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Reviewer")
+                        .WithMany()
+                        .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_reconstructions_reviewed_by");
+
                     b.Navigation("Creator");
 
                     b.Navigation("Heritage");
 
                     b.Navigation("HeritageModel");
+
+                    b.Navigation("Reviewer");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Heritages.ReconstructionEvent", b =>
@@ -5374,6 +5384,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("DSVHVN.Domain.Heritages.TimelineEvent", b =>
                 {
                     b.Navigation("Media");
+
+                    b.Navigation("Verifications");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Lessons.Lesson", b =>

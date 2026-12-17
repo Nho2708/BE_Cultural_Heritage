@@ -2,7 +2,7 @@ using DSVHVN.Domain.Enums;
 
 namespace DSVHVN.Domain.Rules;
 
-/// <summary>Quy tắc thuần của thẩm định sự kiện và hồ sơ dựng mô hình 3D: độ dài, khuôn mẫu kiến trúc, các bước tạo sẵn theo cách dựng, nhãn tiếng Việt.</summary>
+/// <summary>Quy tắc thuần của thẩm định sự kiện và hồ sơ dựng mô hình 3D: độ dài, các bước tạo sẵn theo cách dựng, nhãn tiếng Việt.</summary>
 public static class ReconstructionRules
 {
     public const int ReviewerNameMaxLength = 255;
@@ -13,8 +13,6 @@ public static class ReconstructionRules
     public const int SourceNameMaxLength = 255;
     public const int LicenseNameMaxLength = 100;
     public const int StepNameMaxLength = 255;
-    public const int TemplateKeyMaxLength = 50;
-    public const int TemplateParamsMaxLength = 8000;
 
     /// <summary>Số nguồn đối chiếu tối đa của một lần thẩm định.</summary>
     public const int MaxReferencesPerVerification = 20;
@@ -24,22 +22,6 @@ public static class ReconstructionRules
 
     /// <summary>Tệp tư liệu PDF tối đa 10 MB (ảnh theo quy tắc ảnh chung, tối đa 5 MB).</summary>
     public const int MaxPdfBytes = 10 * 1024 * 1024;
-
-    /// <summary>
-    /// Khuôn mẫu kiến trúc có trong trình dựng 3D theo tham số của web học tập: nhà bia, cổng thành, tháp cổ, tháp giữa hồ, tháp chùa, đình làng.
-    /// Thêm khuôn mẫu mới ở web thì thêm khóa ở đây.
-    /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> Templates = new Dictionary<string, string>
-    {
-        ["stele-pavilion"] = "Nhà bia",
-        ["citadel-gate"] = "Cổng thành",
-        ["ancient-tower"] = "Tháp cổ",
-        ["lake-tower"] = "Tháp giữa hồ",
-        ["pagoda-tower"] = "Tháp chùa",
-        ["communal-house"] = "Đình làng",
-    };
-
-    public static bool IsTemplate(string? key) => key is not null && Templates.ContainsKey(key);
 
     /// <summary>Các bước tạo sẵn khi lập hồ sơ, theo cách dựng.</summary>
     public static IReadOnlyList<string> DefaultSteps(ReconstructionMethod method) => method switch
@@ -69,8 +51,9 @@ public static class ReconstructionRules
         ],
     };
 
-    /// <summary>Cách dựng cho ra mô hình 3D (tệp .glb); cách dựng từ khuôn mẫu cho ra khuôn mẫu cùng tham số.</summary>
-    public static bool ProducesModel(ReconstructionMethod method) => method != ReconstructionMethod.FROM_TEMPLATE;
+    /// <summary>Định dạng mô hình kết quả theo cách dựng: khuôn mẫu cho ra mô hình Three.js, hai cách còn lại cho ra tệp <c>.glb</c>.</summary>
+    public static ModelFormat ResultFormat(ReconstructionMethod method) =>
+        method == ReconstructionMethod.FROM_TEMPLATE ? ModelFormat.THREEJS : ModelFormat.GLB;
 
     /// <summary>Hồ sơ còn sửa được phần căn cứ (tư liệu, bước, kết quả): đang thu thập hoặc đang dựng.</summary>
     public static bool IsOpen(ReconstructionStatus status) => status is ReconstructionStatus.COLLECTING or ReconstructionStatus.MODELING;

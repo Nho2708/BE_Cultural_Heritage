@@ -1,5 +1,6 @@
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Heritages;
+using DSVHVN.Application.Reconstructions;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Heritages;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,18 @@ public sealed record HeritageSource(
     IReadOnlyList<TimelineEvent> Events,
     IReadOnlyList<Media> Media)
 {
+    /// <summary>Sự kiện bị thẩm định "Không xác nhận": không gửi AI (kể cả chú thích ảnh của sự kiện), bản dịch đã có thì giữ nguyên.</summary>
+    public IReadOnlySet<long> HiddenEventIds { get; init; } = new HashSet<long>();
+
+    /// <summary>Sự kiện có tên, được gửi AI.</summary>
+    public IEnumerable<TimelineEvent> EventsForAi => Events.Where(e => !string.IsNullOrWhiteSpace(e.Name) && !HiddenEventIds.Contains(e.Id));
+
+    /// <summary>Ảnh có chú thích, được gửi AI.</summary>
+    public IEnumerable<Media> MediaForAi => Media.Where(m => !string.IsNullOrWhiteSpace(m.Caption) && !IsHidden(m));
+
+    /// <summary>Ảnh của sự kiện bị thẩm định "Không xác nhận".</summary>
+    public bool IsHidden(Media media) => media.EventId is { } e && HiddenEventIds.Contains(e);
+
     /// <summary>Có chữ tiếng Việt để dịch: tên và ít nhất mô tả ngắn hoặc nội dung.</summary>
     public bool HasContent =>
         !string.IsNullOrWhiteSpace(Heritage.Name)
@@ -27,8 +40,8 @@ public sealed record HeritageSource(
         Heritage.ShortDescription,
         Heritage.Content,
         Timelines.Where(t => !string.IsNullOrWhiteSpace(t.Name)).Select(t => new AiTimelineText(t.Id, t.Name!, t.Description)).ToList(),
-        Events.Where(e => !string.IsNullOrWhiteSpace(e.Name)).Select(e => new AiEventText(e.Id, e.TimelineId, e.Name!, e.Description)).ToList(),
-        Media.Where(m => !string.IsNullOrWhiteSpace(m.Caption)).Select(m => new AiMediaText(m.Id, m.Caption!)).ToList());
+        EventsForAi.Select(e => new AiEventText(e.Id, e.TimelineId, e.Name!, e.Description)).ToList(),
+        MediaForAi.Select(m => new AiMediaText(m.Id, m.Caption!)).ToList());
 
     /// <summary>Cùng phần chữ ở dạng trả ra cho màn hình duyệt (bản gốc, kèm địa chỉ và chú thích của mọi ảnh).</summary>
     public TranslationTextDto ToTextDto() => new(
@@ -67,12 +80,12 @@ public sealed record TranslationRows(
             var row = Timelines.FirstOrDefault(x => x.TimelineId == t.Id);
             return new AiTimelineText(t.Id, row?.Name ?? t.Name!, row is null ? t.Description : row.Description);
         }).ToList(),
-        source.Events.Where(e => !string.IsNullOrWhiteSpace(e.Name)).Select(e =>
+        source.EventsForAi.Select(e =>
         {
             var row = Events.FirstOrDefault(x => x.EventId == e.Id);
             return new AiEventText(e.Id, e.TimelineId, row?.Name ?? e.Name!, row is null ? e.Description : row.Description);
         }).ToList(),
-        source.Media.Where(m => !string.IsNullOrWhiteSpace(m.Caption)).Select(m =>
+        source.MediaForAi.Select(m =>
             new AiMediaText(m.Id, Media.FirstOrDefault(x => x.MediaId == m.Id)?.Caption ?? m.Caption!)).ToList());
 }
 
@@ -94,7 +107,10 @@ public sealed class HeritageSourceLoader(IAppDbContext db)
             .Where(m => m.HeritageId == heritageId || (m.EventId != null && m.Event!.Timeline!.HeritageId == heritageId))
             .OrderBy(m => m.EventId == null ? 0 : 1).ThenBy(m => m.EventId).ThenBy(m => m.SortOrder ?? int.MaxValue).ThenBy(m => m.Id)
             .ToListAsync(ct);
-        return new HeritageSource(heritage, timelines, events, media);
+        return new HeritageSource(heritage, timelines, events, media)
+        {
+            HiddenEventIds = await EventVisibility.HiddenIdsAsync(db, [heritageId], ct),
+        };
     }
 
     /// <summary>Các dòng bản dịch của di sản ở một ngôn ngữ; null nếu chưa có dòng chính.</summary>

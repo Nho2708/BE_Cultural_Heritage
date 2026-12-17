@@ -7,7 +7,7 @@ namespace DSVHVN.Tests.Integration;
 
 /// <summary>
 /// Migration thẩm định sự kiện và hồ sơ dựng 3D trên SQL Server: sáu bảng mới và cột <c>heritage_models.reconstruction_id</c>, các CHECK (kết quả thẩm định, cách dựng,
-/// trạng thái, khuôn mẫu chỉ ở cách dựng từ khuôn mẫu, tư liệu có tệp hoặc nguồn, bước đã xong có thời điểm xong), xóa sự kiện thì xóa lịch sử thẩm định,
+/// trạng thái, người duyệt và thời điểm duyệt cùng có hoặc cùng trống, tư liệu có tệp hoặc nguồn, bước đã xong có thời điểm xong), xóa sự kiện thì xóa lịch sử thẩm định,
 /// xóa nguồn thì gỡ dòng nối; sự kiện của hồ sơ không xóa được; hoàn tác xóa sạch và áp lại được, dữ liệu cũ giữ nguyên.
 /// </summary>
 public sealed class ReconstructionMigrationTests
@@ -79,7 +79,8 @@ public sealed class ReconstructionMigrationTests
                 $"INSERT INTO event_verifications (event_id, reviewer_name, recorded_by, result, verified_at, created_at) VALUES ((SELECT MIN(id) FROM events), N'A', {user}, N'MAYBE', SYSUTCDATETIME(), SYSUTCDATETIME())",
                 $"INSERT INTO reconstructions (heritage_id, title, target_period, method, status, created_by, created_at) VALUES ({heritage}, N'X', N'Y', N'FROM_AIR', N'COLLECTING', {user}, SYSUTCDATETIME())",
                 $"INSERT INTO reconstructions (heritage_id, title, target_period, method, status, created_by, created_at) VALUES ({heritage}, N'X', N'Y', N'FROM_PHOTOS', N'DONE', {user}, SYSUTCDATETIME())",
-                $"INSERT INTO reconstructions (heritage_id, title, target_period, method, status, template_key, created_by, created_at) VALUES ({heritage}, N'X', N'Y', N'FROM_PHOTOS', N'COLLECTING', N'pagoda-tower', {user}, SYSUTCDATETIME())",
+                $"INSERT INTO reconstructions (heritage_id, title, target_period, method, status, reviewed_by, created_by, created_at) VALUES ({heritage}, N'X', N'Y', N'FROM_PHOTOS', N'MODELING', {user}, {user}, SYSUTCDATETIME())",
+                $"INSERT INTO reconstructions (heritage_id, title, target_period, method, status, reviewed_at, created_by, created_at) VALUES ({heritage}, N'X', N'Y', N'FROM_PHOTOS', N'MODELING', SYSUTCDATETIME(), {user}, SYSUTCDATETIME())",
                 $"INSERT INTO reconstructions (heritage_id, title, target_period, method, status, created_by, created_at) VALUES ({heritage}, N'X', N'Y', N'FROM_TEMPLATE', N'PUBLISHED', {user}, SYSUTCDATETIME())",
                 $"INSERT INTO reconstruction_materials (reconstruction_id, material_type, title, created_at) VALUES ({dossier}, N'MAP', N'Không nguồn', SYSUTCDATETIME())",
                 $"INSERT INTO reconstruction_materials (reconstruction_id, material_type, title, source_url, created_at) VALUES ({dossier}, N'VIDEO', N'X', N'https://x', SYSUTCDATETIME())",

@@ -299,7 +299,7 @@ public sealed class LessonService(
             var loadedResources = await LearningResourceLinks.LoadAsync(db, request.Sections.SelectMany(s => s.ResourceIds ?? []), ct);
             var resourceRules = new SectionResourceRules(loadedResources, actor.RequireOrganizationId(), publishedIds.ToHashSet(),
                 lesson.Sections.SelectMany(s => s.Resources).Select(x => x.ResourceId).ToHashSet());
-            var sections = BuildSections(request.Sections, frame, level, materials, now: Now, resourceRules);
+            var sections = BuildSections(request.Sections, frame, level, materials, lesson.Sections, now: Now, resourceRules);
             rebuilt = sections;
             db.LessonSections.RemoveRange(lesson.Sections);
             lesson.Sections = [];
@@ -535,7 +535,8 @@ public sealed class LessonService(
                 Body = s.Body,
                 ImageUrl = imageOk ? s.ImageUrl : null,
                 MilestoneYear = s.MilestoneYear,
-                EventId = s.EventId is { } e && materials.EventsById.ContainsKey(e) ? e : null,
+                // Bài mới không nối tới sự kiện bị thẩm định "Không xác nhận"; chữ và năm của mốc vẫn giữ.
+                EventId = s.EventId is { } e && materials.CanPickEvent(e) ? e : null,
                 SourceCitation = s.SourceCitation,
                 SortOrder = ++order,
             };
@@ -651,11 +652,13 @@ public sealed class LessonService(
 
     /// <summary>
     /// Đổi các phần gửi lên thành thực thể theo thứ tự gửi, kiểm loại theo cấp, hình và sự kiện theo thư viện của các di sản của bài,
-    /// học liệu theo quy tắc gắn học liệu (<see cref="LearningResourceLinks.Problem"/>).
+    /// sự kiện bị thẩm định "Không xác nhận" và hình của nó chỉ giữ được khi đã có trong bài (<paramref name="saved"/>), học liệu theo quy tắc gắn học liệu (<see cref="LearningResourceLinks.Problem"/>).
     /// </summary>
     private static List<LessonSection> BuildSections(IReadOnlyList<LessonSectionRequest> requests, LevelFrame frame, int level,
-        LessonMaterials materials, DateTime now, SectionResourceRules resourceRules)
+        LessonMaterials materials, IReadOnlyCollection<LessonSection> saved, DateTime now, SectionResourceRules resourceRules)
     {
+        var savedEvents = saved.Select(s => s.EventId).OfType<long>().ToHashSet();
+        var savedImages = saved.Select(s => s.ImageUrl).OfType<string>().ToHashSet();
         var sections = new List<LessonSection>(requests.Count);
         var errors = new Dictionary<string, string>();
         for (var i = 0; i < requests.Count; i++)
@@ -672,11 +675,15 @@ public sealed class LessonService(
             var imageUrl = ValidationRules.TrimToNull(r.ImageUrl);
             if (imageUrl is not null && !materials.ImagesByUrl.ContainsKey(imageUrl))
                 errors[$"{at}.imageUrl"] = Messages.Invalid("Hình", "phải chọn từ thư viện ảnh của các di sản của bài").Text;
+            else if (imageUrl is not null && !savedImages.Contains(imageUrl) && !materials.CanPickImage(imageUrl))
+                errors[$"{at}.imageUrl"] = Messages.Invalid("Hình", "sự kiện của hình này đã được thẩm định là không xác nhận, hãy chọn hình khác").Text;
 
             long? eventId = null;
             if (type == LessonSectionType.MILESTONE && r.EventId is { } e)
             {
-                if (materials.EventsById.ContainsKey(e)) eventId = e;
+                if (materials.CanPickEvent(e) || (savedEvents.Contains(e) && materials.EventsById.ContainsKey(e))) eventId = e;
+                else if (materials.EventsById.ContainsKey(e))
+                    errors[$"{at}.eventId"] = Messages.Invalid("Sự kiện", "sự kiện này đã được thẩm định là không xác nhận, hãy chọn sự kiện khác").Text;
                 else errors[$"{at}.eventId"] = Messages.Invalid("Sự kiện", "phải là sự kiện trên dòng thời gian của các di sản của bài").Text;
             }
 

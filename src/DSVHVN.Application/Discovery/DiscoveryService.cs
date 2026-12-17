@@ -4,6 +4,7 @@ using DSVHVN.Application.Common;
 using DSVHVN.Application.Heritages;
 using DSVHVN.Application.Models;
 using DSVHVN.Application.Narrations;
+using DSVHVN.Application.Reconstructions;
 using DSVHVN.Application.Translations;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Heritages;
@@ -188,7 +189,7 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
             .Where(r => r.HeritageId == heritage.Id).OrderBy(r => r.Id).ToListAsync(ct);
         var timelines = HeritageMapper.OrderTimelines(
             await db.Timelines.AsNoTracking().Where(t => t.HeritageId == heritage.Id).ToListAsync(ct)).ToList();
-        var eventCounts = await db.Events.AsNoTracking().Where(e => e.Timeline!.HeritageId == heritage.Id)
+        var eventCounts = await db.Events.AsNoTracking().Where(EventVisibility.Shown).Where(e => e.Timeline!.HeritageId == heritage.Id)
             .GroupBy(e => e.TimelineId).Select(g => new { TimelineId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.TimelineId, x => x.Count, ct);
 
@@ -225,7 +226,8 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
 
     /// <summary>
     /// Timeline đầy đủ của một di sản: giai đoạn theo thứ tự hiển thị, sự kiện trong từng giai đoạn xếp theo năm-tháng-ngày rồi thứ tự,
-    /// kèm ảnh của sự kiện. Không có trục thời gian chung nhiều di sản.
+    /// kèm ảnh của sự kiện và nguồn đã thẩm định. Sự kiện có lần thẩm định mới nhất "Không xác nhận" bị ẩn; giai đoạn chỉ còn sự kiện bị ẩn vẫn hiện như giai đoạn
+    /// không có sự kiện. Không có trục thời gian chung nhiều di sản.
     /// </summary>
     public async Task<PublicTimelineDto> GetTimelineAsync(string? slug, LanguageCode language, CancellationToken ct)
     {
@@ -242,14 +244,16 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
         var eventMedia = (await db.Media.AsNoTracking()
                 .Where(m => m.EventId != null && m.Event!.Timeline!.HeritageId == heritage.Id).ToListAsync(ct))
             .ToLookup(m => m.EventId!.Value);
+        var latest = await EventVisibility.LatestForHeritageAsync(db, heritage.Id, ct);
 
         var phases = HeritageMapper.OrderTimelines(timelines).Select(t => new PublicPhaseDto(
             t.Id, parts.TimelineName(t.Id, t.Name), parts.TimelineDescription(t.Id, t.Description), t.StartYear, t.EndYear,
             HeritageTimeText.PhaseRange(t.StartYear, t.EndYear),
-            HeritageMapper.OrderEvents(t.Events).Select(e => new PublicEventDto(
+            HeritageMapper.OrderEvents(t.Events.Where(e => latest.GetValueOrDefault(e.Id)?.Result != VerificationResult.REJECTED)).Select(e => new PublicEventDto(
                 e.Id, parts.EventName(e.Id, e.Name), parts.EventDescription(e.Id, e.Description), e.StartYear, e.StartMonth, e.StartDay, e.EndYear, e.EndMonth, e.EndDay,
                 HeritageTimeText.EventRange(e.StartYear, e.StartMonth, e.StartDay, e.EndYear, e.EndMonth, e.EndDay),
-                HeritageMapper.OrderMedia(eventMedia[e.Id]).Select(m => ToPublic(m, null, parts)).ToList())).ToList())).ToList();
+                HeritageMapper.OrderMedia(eventMedia[e.Id]).Select(m => ToPublic(m, null, parts)).ToList(),
+                ToPublic(latest.GetValueOrDefault(e.Id)))).ToList())).ToList();
 
         return new PublicTimelineDto(heritage.Id, heritage.Slug!, parts.Name(heritage.Name), heritage.ThumbnailUrl, heritage.Province?.Name, phases,
             HeritageLocalizer.Describe(language, parts.Row));
@@ -274,6 +278,11 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
             ? c with { Name = row.Name, ShortDescription = row.ShortDescription ?? c.ShortDescription, IsMachineTranslated = row.Status == TranslationStatus.MACHINE }
             : c with { IsFallback = true }).ToList();
     }
+
+    private static PublicVerificationDto? ToPublic(EventVerification? latest) => latest is not { Result: VerificationResult.CONFIRMED }
+        ? null
+        : new PublicVerificationDto(latest.VerifiedAt, latest.References.Where(r => r.Reference is not null).OrderBy(r => r.ReferenceId)
+            .Select(r => new PublicVerificationSourceDto(r.Reference!.Title, r.Reference.Url)).ToList());
 
     private static PublicMediaDto ToPublic(Media m, string? thumbnailUrl, LocalizedParts localized)
     {
@@ -372,18 +381,19 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
     }
 
     /// <summary>
-    /// Di sản thuộc thời kỳ khi có ít nhất một giai đoạn hoặc sự kiện giao với khoảng năm của thời kỳ; di sản chưa có timeline thì không hiện.
+    /// Di sản thuộc thời kỳ khi có ít nhất một giai đoạn hoặc sự kiện đang hiện giao với khoảng năm của thời kỳ; di sản chưa có timeline thì không hiện.
     /// Giai đoạn chưa có năm kết thúc là còn kéo dài đến nay; giai đoạn chỉ có năm kết thúc tính như một mốc; sự kiện chưa có
     /// thời điểm kết thúc là một mốc tại năm bắt đầu.
     /// </summary>
-    private static IQueryable<Heritage> InPeriod(IQueryable<Heritage> heritages, PeriodRange range)
+    private IQueryable<Heritage> InPeriod(IQueryable<Heritage> heritages, PeriodRange range)
     {
         var from = range.FromYear ?? int.MinValue;
         var to = range.ToYear ?? int.MaxValue;
+        var shown = db.Events.Where(EventVisibility.Shown);
         return heritages.Where(h => h.Timelines.Any(t =>
             (t.StartYear != null && t.StartYear <= to && (t.EndYear == null || t.EndYear >= from))
             || (t.StartYear == null && t.EndYear != null && t.EndYear >= from && t.EndYear <= to)
-            || t.Events.Any(e => e.StartYear <= to && (e.EndYear ?? e.StartYear) >= from)));
+            || shown.Any(e => e.TimelineId == t.Id && e.StartYear <= to && (e.EndYear ?? e.StartYear) >= from)));
     }
 
     private IOrderedQueryable<Heritage> Ordered(IQueryable<Heritage> heritages, Prepared prepared, LanguageCode language)

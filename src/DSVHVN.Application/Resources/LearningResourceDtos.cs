@@ -54,11 +54,18 @@ public sealed record LearningResourceDto(
     public bool InQuiz { get; init; }
 
     public bool CanEdit { get; init; }
+
+    /// <summary>Định dạng của mô hình 3D nguồn (GLB, THREEJS); null với loại khác.</summary>
+    public ModelFormat? FileFormat { get; init; }
+
+    /// <summary>Cấu hình của mô hình Three.js để dựng trực tiếp (khi đó <see cref="Url"/> không phải tệp tải được); null với mô hình <c>.glb</c> và loại khác.</summary>
+    public string? SceneConfigJson { get; init; }
 }
 
 /// <summary>
 /// Học liệu như học sinh thấy trong câu hỏi (lúc làm bài, lúc xem lại) và trong phần bài học: loại, đường dẫn (cùng cách phục vụ như ảnh và mô hình 3D khác),
 /// ảnh xem trước, chữ thay thế, đoạn phát (giây), góc nhìn 3D theo cú pháp <c>camera-orbit</c>, tiêu đề, ghi công. <see cref="Embed"/> true khi đường dẫn là trang nhúng.
+/// Mô hình 3D có <see cref="FileFormat"/>; mô hình Three.js dựng từ <see cref="SceneConfigJson"/>, không tải tệp ở <see cref="Url"/>.
 /// </summary>
 public sealed record StudentResourceDto(
     long Id,
@@ -71,7 +78,9 @@ public sealed record StudentResourceDto(
     string? CameraOrbit,
     string Title,
     string? Credit,
-    bool Embed);
+    bool Embed,
+    ModelFormat? FileFormat = null,
+    string? SceneConfigJson = null);
 
 /// <summary>
 /// Tạo học liệu từ một nguồn của di sản: đúng một trong <see cref="MediaId"/> (ảnh, âm thanh, video của di sản hoặc sự kiện; loại học liệu theo loại của nguồn)
@@ -134,7 +143,9 @@ public sealed record ResourceModelSourceDto(
     string FileUrl,
     long FileSizeBytes,
     string? PosterUrl,
-    string Credit);
+    string Credit,
+    ModelFormat FileFormat,
+    string? SceneConfigJson);
 
 /// <summary>Các nguồn học liệu của một di sản đã xuất bản: ảnh, âm thanh, video (của di sản và các sự kiện) và mô hình 3D đang xuất bản (nếu có).</summary>
 public sealed record ResourceSourcesDto(

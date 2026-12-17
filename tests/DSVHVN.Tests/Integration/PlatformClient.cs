@@ -24,6 +24,9 @@ public sealed class PlatformClient(ApiFactory factory)
 
     public Task<string> AdminTokenAsync() => LoginAsync(ApiFactory.AdminUsername, ApiFactory.AdminPassword);
 
+    /// <summary>Quản trị hệ thống thứ hai, duyệt được hồ sơ do người thứ nhất lập.</summary>
+    public Task<string> ReviewerTokenAsync() => LoginAsync(ApiFactory.ReviewerUsername, ApiFactory.AdminPassword);
+
     /// <summary>Đặt mật khẩu lần đầu bằng token trong thư mới nhất gửi tới <paramref name="email"/>.</summary>
     public async Task ActivateAsync(string email, string password = Password)
     {

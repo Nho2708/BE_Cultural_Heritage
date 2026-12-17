@@ -237,7 +237,7 @@ public sealed class HeritageTranslationService(
 
     /// <summary>
     /// Thay (hoặc thêm) bản dịch của một ngôn ngữ: dòng chính, giai đoạn, sự kiện, chú thích ảnh. Dòng có sẵn được cập nhật tại chỗ (mỗi di sản và ngôn ngữ một dòng),
-    /// phần con không còn trong kết quả thì xóa. Không lưu; người gọi lưu trong giao dịch của mình.
+    /// phần con không còn trong kết quả thì xóa, trừ bản dịch của sự kiện bị thẩm định "Không xác nhận" và ảnh của nó (không gửi AI nên giữ bản cũ). Không lưu; người gọi lưu trong giao dịch của mình.
     /// </summary>
     private async Task UpsertTranslationAsync(HeritageSource source, LanguageCode language, AiHeritageText text, long generationId,
         TranslationStatus status, bool outdated, CancellationToken ct)
@@ -264,12 +264,15 @@ public sealed class HeritageTranslationService(
             (x, item) => { x.Name = item.Name; x.Description = item.Description; });
 
         var events = await db.EventTranslations.Where(t => t.LanguageCode == language && t.Event!.Timeline!.HeritageId == id).ToListAsync(ct);
+        events.RemoveAll(t => source.HiddenEventIds.Contains(t.EventId));
         Sync(db.EventTranslations, events, text.Events, x => x.EventId, x => x.Id,
             item => new EventTranslation { EventId = item.Id, LanguageCode = language, Name = item.Name, Description = item.Description },
             (x, item) => { x.Name = item.Name; x.Description = item.Description; });
 
         var media = await db.MediaTranslations.Where(t => t.LanguageCode == language
                 && (t.Media!.HeritageId == id || (t.Media.EventId != null && t.Media.Event!.Timeline!.HeritageId == id))).ToListAsync(ct);
+        var hiddenMedia = source.Media.Where(source.IsHidden).Select(m => m.Id).ToHashSet();
+        media.RemoveAll(t => hiddenMedia.Contains(t.MediaId));
         Sync(db.MediaTranslations, media, text.Media, x => x.MediaId, x => x.Id,
             item => new MediaTranslation { MediaId = item.Id, LanguageCode = language, Caption = item.Caption },
             (x, item) => x.Caption = item.Caption);

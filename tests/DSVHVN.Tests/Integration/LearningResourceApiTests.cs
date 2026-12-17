@@ -90,6 +90,7 @@ public sealed class LearningResourceApiTests(ApiFactory factory) : IClassFixture
         });
         Assert.Equal((LearningResourceType.MODEL_3D, "45deg 75deg 105%"), (model3d.Type, model3d.CameraOrbit));
         Assert.Equal(model.FileUrl, model3d.Url);
+        Assert.Equal((ModelFormat.GLB, (string?)null), (model3d.FileFormat!.Value, model3d.SceneConfigJson));
 
         // Nguồn không hợp lệ: không chọn nguồn, hai nguồn, thiếu chữ thay thế, góc nhìn sai cú pháp, đoạn phát ở ảnh.
         var mediaId = (await ImageMediaAsync(s.Heritage.Id))[0];
@@ -123,6 +124,35 @@ public sealed class LearningResourceApiTests(ApiFactory factory) : IClassFixture
             .SingleAsync(r => r.Id == resource.Id));
         Assert.Null(LearningResourceReader.ToStudentDto(stored));
         Assert.False((await Expect(Http.GetAsync<LearningResourceDto>($"{Root}/{resource.Id}", s.Token))).Available);
+    }
+
+    [Fact]
+    public async Task A_threejs_model_carries_its_format_and_scene_to_teachers_and_students()
+    {
+        var s = await Q.SetupAsync();
+        var admin = await Q.Questions.Lesson.Discovery.Api.AdminTokenAsync();
+        const string scene = "{\"template\":\"stele-pavilion\",\"mai\":2}";
+        var model = await Expect(Http.PostAsync<DSVHVN.Application.Models.HeritageModelDto>($"{DiscoveryTestKit.Admin}/heritages/{s.Heritage.Id}/models", new
+        {
+            title = "Nhà bia", fileFormat = "THREEJS", sceneConfigJson = scene, author = "Nhóm DiViet", license = "Mô hình nhóm tự dựng", show = true,
+        }, admin), HttpStatusCode.Created);
+
+        var source = (await Expect(Http.GetAsync<ResourceSourcesDto>($"/api/v1/teacher/heritages/{s.Heritage.Id}/resource-sources", s.Token))).Model!;
+        Assert.Equal((model.Id, ModelFormat.THREEJS, scene), (source.HeritageModelId, source.FileFormat, source.SceneConfigJson));
+        var resource = await CreateAsync(s.Token, new { heritageModelId = model.Id, altText = "Nhà bia hai tầng mái" });
+        Assert.Equal((ModelFormat.THREEJS, scene), (resource.FileFormat!.Value, resource.SceneConfigJson));
+        var image = await ImageResourceAsync(s);
+        Assert.Equal(((ModelFormat?)null, (string?)null), (image.FileFormat, image.SceneConfigJson));
+
+        var lesson = await Q.Questions.Lesson.GetAsync(s.Token, s.LessonId);
+        var sections = lesson.Sections.Select(LessonTestKit.ToSection).ToList<object>();
+        var first = lesson.Sections[0];
+        sections[0] = new { type = first.Type, title = first.Title, body = first.Body, imageUrl = first.ImageUrl, resourceIds = new[] { resource.Id, image.Id } };
+        await Expect(Http.PutAsync<DSVHVN.Application.Lessons.LessonDetailDto>($"{LessonTestKit.Teacher}/{s.LessonId}", new { sections }, s.Token));
+        var student = await Q.Questions.Lesson.StudentTokenAsync(s.Token, s.ClassId);
+        var seen = (await Expect(Q.Questions.Lesson.OpenAsync(student, s.AccessCode!))).Sections.Single(x => x.Resources.Count > 0).Resources;
+        Assert.Equal((ModelFormat.THREEJS, scene), (seen[0].FileFormat!.Value, seen[0].SceneConfigJson));
+        Assert.Equal(((ModelFormat?)null, (string?)null), (seen[1].FileFormat, seen[1].SceneConfigJson));
     }
 
     // ---- Tải tệp lên ----

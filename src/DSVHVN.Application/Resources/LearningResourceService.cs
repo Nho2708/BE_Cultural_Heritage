@@ -1,5 +1,6 @@
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Files;
+using DSVHVN.Application.Reconstructions;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Identity;
 using DSVHVN.Domain.Resources;
@@ -36,7 +37,9 @@ public sealed class LearningResourceService(IAppDbContext db, IFileStorage stora
         var own = await db.Media.AsNoTracking().Where(m => m.HeritageId == heritageId)
             .OrderBy(m => m.SortOrder ?? int.MaxValue).ThenBy(m => m.Id)
             .Select(m => new { Media = m, EventName = (string?)null }).ToListAsync(ct);
-        var onEvents = await db.Media.AsNoTracking().Where(m => m.EventId != null && m.Event!.Timeline!.HeritageId == heritageId)
+        var shownEvents = db.Events.Where(EventVisibility.Shown);   // sự kiện bị thẩm định "Không xác nhận" không làm nguồn cho học liệu mới
+        var onEvents = await db.Media.AsNoTracking()
+            .Where(m => m.EventId != null && m.Event!.Timeline!.HeritageId == heritageId && shownEvents.Any(e => e.Id == m.EventId))
             .OrderBy(m => m.Event!.StartYear).ThenBy(m => m.EventId).ThenBy(m => m.SortOrder ?? int.MaxValue).ThenBy(m => m.Id)
             .Select(m => new { Media = m, EventName = m.Event!.Name }).ToListAsync(ct);
 
@@ -51,7 +54,7 @@ public sealed class LearningResourceService(IAppDbContext db, IFileStorage stora
         var model = await db.HeritageModels.AsNoTracking()
             .Where(m => m.HeritageId == heritageId && m.DeletedAt == null && m.Status == ContentStatus.PUBLISHED)
             .OrderBy(m => m.Id)
-            .Select(m => new ResourceModelSourceDto(m.Id, m.Title, m.FileUrl, m.FileSizeBytes, m.PosterUrl, m.Credit))
+            .Select(m => new ResourceModelSourceDto(m.Id, m.Title, m.FileUrl, m.FileSizeBytes, m.PosterUrl, m.Credit, m.FileFormat, m.SceneConfigJson))
             .FirstOrDefaultAsync(ct);
 
         return new ResourceSourcesDto(heritage.Id, heritage.Name,
@@ -115,7 +118,7 @@ public sealed class LearningResourceService(IAppDbContext db, IFileStorage stora
         {
             var media = await db.Media.AsNoTracking()
                 .Where(m => m.Id == mediaId)
-                .Select(m => new { m.Id, m.MediaType, m.Url, m.Caption, HeritageId = m.HeritageId ?? m.Event!.Timeline!.HeritageId })
+                .Select(m => new { m.Id, m.MediaType, m.Url, m.Caption, m.EventId, HeritageId = m.HeritageId ?? m.Event!.Timeline!.HeritageId })
                 .SingleOrDefaultAsync(ct);
             var heritage = media is null
                 ? null
@@ -123,6 +126,9 @@ public sealed class LearningResourceService(IAppDbContext db, IFileStorage stora
                     .Select(h => new { h.Name }).SingleOrDefaultAsync(ct);
             if (media is null || heritage is null || string.IsNullOrEmpty(media.Url))
                 throw AppException.Validation("mediaId", Messages.Invalid("Nguồn học liệu", "phải là ảnh, âm thanh hoặc video của một di sản đã xuất bản"));
+            if (media.EventId is { } eventId && !await db.Events.Where(EventVisibility.Shown).AnyAsync(e => e.Id == eventId, ct))
+                throw AppException.Validation("mediaId", Messages.Invalid("Nguồn học liệu",
+                    "sự kiện của nguồn này đã được thẩm định là không xác nhận, hãy chọn nguồn khác"));
             resource.ResourceType = LearningResourceRules.FromMediaType(media.MediaType)
                 ?? throw AppException.Validation("mediaId", Messages.Invalid("Nguồn học liệu", "loại của nguồn phải là ảnh, âm thanh hoặc video"));
             resource.MediaId = media.Id;

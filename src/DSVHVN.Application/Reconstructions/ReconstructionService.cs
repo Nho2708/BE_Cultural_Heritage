@@ -1,4 +1,3 @@
-using System.Text.Json;
 using DSVHVN.Application.Audit;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Files;
@@ -17,9 +16,10 @@ namespace DSVHVN.Application.Reconstructions;
 /// <list type="bullet">
 /// <item>Thu thập: gắn sự kiện của chính di sản (chỉ khi đang thu thập), thêm tư liệu (bản đồ, bản vẽ, ảnh, văn bản: tệp ảnh, PDF hoặc đường dẫn nguồn).
 /// Sang giai đoạn dựng khi có ít nhất một sự kiện, mọi sự kiện có lần thẩm định mới nhất là "Đã xác nhận", và có ít nhất một tư liệu.</item>
-/// <item>Dựng: các bước tạo sẵn theo cách dựng (sửa, thêm, xóa được), gắn kết quả — mô hình 3D bản nháp của cùng di sản, hoặc khuôn mẫu kiến trúc với cách dựng từ khuôn mẫu.
+/// <item>Dựng: các bước tạo sẵn theo cách dựng (sửa, thêm, xóa được), gắn kết quả — mô hình 3D bản nháp của cùng di sản: tệp .glb, hoặc mô hình Three.js với cách dựng từ khuôn mẫu.
 /// Gửi duyệt khi mọi bước đã xong, có kết quả và các sự kiện vẫn được xác nhận.</item>
 /// <item>Duyệt: xuất bản (hiện mô hình theo quy tắc một mô hình hiển thị mỗi di sản, ghi mô hình dựng từ hồ sơ nào) hoặc trả lại kèm lý do.
+/// Người lập hồ sơ không tự duyệt hồ sơ của mình; người và thời điểm của quyết định gần nhất được ghi lại.
 /// Hủy được khi chưa xuất bản; xóa (mềm) được khi chưa xuất bản.</item>
 /// <item>Sự kiện căn cứ bị thẩm định lại khác "Đã xác nhận" sau khi hồ sơ đã qua thu thập: hồ sơ không tự gỡ, chỉ báo (<c>AttentionCount</c>, <c>NeedsAttention</c>).</item>
 /// <item>Mọi thay đổi ghi nhật ký thao tác.</item>
@@ -36,7 +36,7 @@ public sealed class ReconstructionService(
     // ---- Đọc ----
 
     public static IReadOnlyList<ReconstructionTemplateDto> Templates() =>
-        ReconstructionRules.Templates.Select(t => new ReconstructionTemplateDto(t.Key, t.Value)).ToList();
+        HeritageModelRules.ThreeJsTemplates.Select(t => new ReconstructionTemplateDto(t.Key, t.Value)).ToList();
 
     public async Task<PagedResult<ReconstructionListItemDto>> ListAsync(Actor actor, ReconstructionListQuery query, CancellationToken ct)
     {
@@ -54,10 +54,10 @@ public sealed class ReconstructionService(
             .Select(r => new
             {
                 r.Id, r.HeritageId, HeritageName = r.Heritage!.Name, HeritageSlug = r.Heritage.Slug, r.Title, r.TargetPeriod, r.Method, r.Status,
-                r.HeritageModelId, ModelAlive = r.HeritageModel != null && r.HeritageModel.DeletedAt == null, r.TemplateKey,
+                ModelAlive = r.HeritageModel != null && r.HeritageModel.DeletedAt == null,
                 EventIds = r.Events.Select(e => e.EventId).ToList(),
                 MaterialCount = r.Materials.Count, StepCount = r.Steps.Count, StepsDone = r.Steps.Count(s => s.Status == StepStatus.DONE),
-                r.CreatedAt, r.UpdatedAt, r.PublishedAt,
+                r.CreatedAt, r.UpdatedAt, r.PublishedAt, r.ReviewedBy, ReviewerName = r.Reviewer == null ? null : r.Reviewer.FullName, r.ReviewedAt,
             })
             .ToPagedAsync(query.Page, query.PageSize, ct);
 
@@ -65,9 +65,9 @@ public sealed class ReconstructionService(
         var rows = page.Items.Select(r => new ReconstructionListItemDto(
             r.Id, r.HeritageId, r.HeritageName, r.HeritageSlug, r.Title, r.TargetPeriod, r.Method, ReconstructionRules.Label(r.Method), r.Status,
             ReconstructionRules.Label(r.Status), r.EventIds.Count, r.MaterialCount, r.StepCount, r.StepsDone,
-            ReconstructionRules.ProducesModel(r.Method) ? r.HeritageModelId is not null && r.ModelAlive : r.TemplateKey is not null,
+            r.ModelAlive,
             PastCollecting(r.Status) ? r.EventIds.Count(id => !IsConfirmed(latest, id)) : 0,
-            r.CreatedAt, r.UpdatedAt, r.PublishedAt)).ToList();
+            r.CreatedAt, r.UpdatedAt, r.PublishedAt, r.ReviewedBy, r.ReviewerName, r.ReviewedAt)).ToList();
         return new PagedResult<ReconstructionListItemDto>(rows, page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
 
@@ -75,7 +75,7 @@ public sealed class ReconstructionService(
     {
         EnsureAdmin(actor);
         await FindAsync(id, "xem hồ sơ dựng 3D", ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     // ---- Lập, sửa, xóa ----
@@ -89,11 +89,6 @@ public sealed class ReconstructionService(
             requiredLabel: "thời điểm dựng (ví dụ: Thời Lý, thế kỷ XI)")!;
         if (request.Method is not { } method) throw AppException.Validation("method", Messages.Required("cách dựng"));
         var note = Text(request.Note, "note", "Ghi chú", ReconstructionRules.NoteMaxLength);
-        string? templateKey = null, templateParams = null;
-        if (method == ReconstructionMethod.FROM_TEMPLATE)
-            (templateKey, templateParams) = ValidateTemplate(request.TemplateKey, request.TemplateParams, requireKey: false);
-        else if (!string.IsNullOrWhiteSpace(request.TemplateKey) || !string.IsNullOrWhiteSpace(request.TemplateParams))
-            throw AppException.Validation("templateKey", Messages.Invalid("Khuôn mẫu", "chỉ dùng với cách dựng từ khuôn mẫu kiến trúc"));
 
         var heritage = await db.Heritages.AsNoTracking().SingleOrDefaultAsync(h => h.Id == heritageId && h.DeletedAt == null, ct)
                        ?? throw AppException.Validation("heritageId", Messages.Invalid("Di sản", "không tồn tại"));
@@ -106,8 +101,6 @@ public sealed class ReconstructionService(
             TargetPeriod = period,
             Method = method,
             Status = ReconstructionStatus.COLLECTING,
-            TemplateKey = templateKey,
-            TemplateParams = templateParams,
             Note = note,
             CreatedBy = actor.UserId,
             CreatedAt = Now,
@@ -119,10 +112,10 @@ public sealed class ReconstructionService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         db.Reconstructions.Add(item);
         await db.SaveChangesAsync(ct);
-        Record(AuditAction.RECONSTRUCTION_CREATED, item, actor, "created", new { method, events = eventIds, templateKey });
+        Record(AuditAction.RECONSTRUCTION_CREATED, item, actor, "created", new { method, events = eventIds });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await DetailAsync(item.Id, ct);
+        return await DetailAsync(actor, item.Id, ct);
     }
 
     /// <summary>Sửa tên, thời điểm dựng, ghi chú. Hồ sơ đã hủy chỉ xem.</summary>
@@ -139,7 +132,7 @@ public sealed class ReconstructionService(
         Touch(item);
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "updated");
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     /// <summary>Xóa mềm hồ sơ chưa xuất bản. Sự kiện được giải phóng (xóa được), mô hình bản nháp và tư liệu trong kho được giữ.</summary>
@@ -173,7 +166,7 @@ public sealed class ReconstructionService(
         Touch(item);
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "events-linked", new { events = added });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     /// <summary>Gỡ sự kiện khỏi hồ sơ: khi đang thu thập, hoặc đang dựng mà vẫn còn ít nhất một sự kiện.</summary>
@@ -191,7 +184,7 @@ public sealed class ReconstructionService(
         Touch(item);
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "event-unlinked", new { eventId });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     // ---- Tư liệu ----
@@ -213,7 +206,7 @@ public sealed class ReconstructionService(
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "material-added", new { materialId = material.Id, material.MaterialType });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     /// <summary>
@@ -273,7 +266,7 @@ public sealed class ReconstructionService(
             }
             throw;
         }
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     /// <summary>Gỡ tư liệu (tệp vẫn giữ trong kho). Hồ sơ đang dựng phải còn ít nhất một tư liệu.</summary>
@@ -291,7 +284,7 @@ public sealed class ReconstructionService(
         Touch(item);
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "material-removed", new { materialId });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     // ---- Bước dựng ----
@@ -319,7 +312,7 @@ public sealed class ReconstructionService(
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "step-added", new { stepId = step.Id, name });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     /// <summary>Sửa bước (thay cả). Trạng thái chỉ đổi khi hồ sơ đang dựng; bước đã xong ghi thời điểm xong.</summary>
@@ -352,7 +345,7 @@ public sealed class ReconstructionService(
         Touch(item);
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "step-updated", new { stepId, from = before, to = status });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     public async Task<ReconstructionDetailDto> RemoveStepAsync(Actor actor, long id, long stepId, CancellationToken ct)
@@ -367,14 +360,14 @@ public sealed class ReconstructionService(
         Touch(item);
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "step-removed", new { stepId, step.Name });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     // ---- Kết quả ----
 
     /// <summary>
-    /// Gắn mô hình 3D làm kết quả (cách chụp ảnh và dựng tay): mô hình của cùng di sản, chưa gỡ, chưa hiển thị, chưa là kết quả của hồ sơ khác.
-    /// <c>HeritageModelId</c> null là gỡ kết quả.
+    /// Gắn mô hình 3D có sẵn làm kết quả: mô hình của cùng di sản, đúng định dạng của cách dựng (Three.js với khuôn mẫu, <c>.glb</c> với hai cách còn lại), chưa gỡ,
+    /// chưa hiển thị, chưa là kết quả của hồ sơ khác. <c>HeritageModelId</c> null là gỡ kết quả.
     /// </summary>
     public async Task<ReconstructionDetailDto> AttachModelAsync(Actor actor, long id, AttachModelRequest request, CancellationToken ct)
     {
@@ -382,14 +375,15 @@ public sealed class ReconstructionService(
         const string action = "gắn mô hình 3D vào hồ sơ";
         var item = await FindAsync(id, action, ct);
         EnsureOpen(item, action);
-        if (!ReconstructionRules.ProducesModel(item.Method))
-            throw AppException.BusinessRule(Messages.Blocked(action, "Hồ sơ dựng từ khuôn mẫu ghi kết quả bằng khuôn mẫu, không cần tệp .glb."));
 
         if (request.HeritageModelId is { } modelId)
         {
             var model = await db.HeritageModels.AsNoTracking().SingleOrDefaultAsync(m => m.Id == modelId && m.DeletedAt == null, ct);
             if (model is null || model.HeritageId != item.HeritageId)
                 throw AppException.Validation("heritageModelId", Messages.Invalid("Mô hình 3D", "chỉ chọn mô hình 3D chưa gỡ của chính di sản này"));
+            if (model.FileFormat != ReconstructionRules.ResultFormat(item.Method))
+                throw AppException.Validation("heritageModelId", Messages.Invalid("Mô hình 3D", item.Method == ReconstructionMethod.FROM_TEMPLATE
+                    ? "hồ sơ dựng từ khuôn mẫu chỉ nhận mô hình Three.js" : "cách dựng này chỉ nhận mô hình từ tệp .glb"));
             if (model.Status == ContentStatus.PUBLISHED)
                 throw AppException.Validation("heritageModelId", Messages.Invalid("Mô hình 3D",
                     "mô hình đang hiển thị, hãy chọn bản nháp (mô hình chỉ hiện khi hồ sơ được xuất bản)"));
@@ -404,10 +398,13 @@ public sealed class ReconstructionService(
         Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, request.HeritageModelId is null ? "model-detached" : "model-attached",
             new { heritageModelId = request.HeritageModelId });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        return await DetailAsync(actor, id, ct);
     }
 
-    /// <summary>Chọn khuôn mẫu kiến trúc và tham số (cách dựng từ khuôn mẫu). Khuôn mẫu phải có trong trình dựng 3D của web học tập; tham số là một đối tượng JSON.</summary>
+    /// <summary>
+    /// Lưu kết quả của cách dựng từ khuôn mẫu: tạo mô hình Three.js bản nháp của di sản rồi gắn vào hồ sơ, hoặc sửa mô hình đang gắn (giữ ảnh xem trước, thứ tự).
+    /// Cấu hình và ghi công kiểm theo đúng quy tắc của tab Mô hình 3D; tên để trống thì lấy tên hồ sơ.
+    /// </summary>
     public async Task<ReconstructionDetailDto> SetTemplateAsync(Actor actor, long id, TemplateRequest request, CancellationToken ct)
     {
         EnsureAdmin(actor);
@@ -416,11 +413,32 @@ public sealed class ReconstructionService(
         EnsureOpen(item, action);
         if (item.Method != ReconstructionMethod.FROM_TEMPLATE)
             throw AppException.BusinessRule(Messages.Blocked(action, "Chỉ hồ sơ dựng từ khuôn mẫu kiến trúc mới chọn khuôn mẫu."));
-        (item.TemplateKey, item.TemplateParams) = ValidateTemplate(request.TemplateKey, request.TemplateParams, requireKey: true);
+        if (string.IsNullOrWhiteSpace(request.SceneConfigJson))
+            throw AppException.Validation("sceneConfigJson", Messages.Required("cấu hình JSON của mô hình Three.js"));
+        var title = ValidationRules.TrimToNull(request.Title) ?? item.Title;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var current = item.HeritageModelId is { } currentId
+            ? await db.HeritageModels.AsNoTracking().SingleOrDefaultAsync(m => m.Id == currentId && m.DeletedAt == null
+                && m.FileFormat == ModelFormat.THREEJS && m.Status != ContentStatus.PUBLISHED, ct)
+            : null;
+        if (current is null)
+        {
+            var created = await models.CreateAsync(actor, item.HeritageId, new HeritageModelRequest(title, null, null, request.Author, request.License,
+                request.LicenseUrl, request.SourceUrl, null, false, ModelFormat.THREEJS, request.SceneConfigJson), ct);
+            item.HeritageModelId = created.Id;
+        }
+        else
+        {
+            await models.UpdateAsync(actor, current.Id, new UpdateHeritageModelRequest(title, null, current.PosterUrl, request.Author, request.License,
+                request.LicenseUrl, request.SourceUrl, null, ModelFormat.THREEJS, request.SceneConfigJson), ct);
+        }
         Touch(item);
-        Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "template-set", new { templateKey = item.TemplateKey });
+        Record(AuditAction.RECONSTRUCTION_UPDATED, item, actor, "template-set",
+            new { heritageModelId = item.HeritageModelId, template = HeritageModelRules.ExtractThreeJsTemplate(request.SceneConfigJson) });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(id, ct);
+        await tx.CommitAsync(ct);
+        return await DetailAsync(actor, id, ct);
     }
 
     // ---- Chuyển giai đoạn ----
@@ -447,14 +465,16 @@ public sealed class ReconstructionService(
         return await ChangeStatusAsync(actor, item, ReconstructionStatus.REVIEWING, null, ct);
     }
 
-    /// <summary>Trả hồ sơ chờ duyệt về giai đoạn dựng; bắt buộc ghi lý do.</summary>
+    /// <summary>Trả hồ sơ chờ duyệt về giai đoạn dựng; bắt buộc ghi lý do, người lập hồ sơ không tự làm được. Ghi người và thời điểm quyết định.</summary>
     public async Task<ReconstructionDetailDto> ReturnAsync(Actor actor, long id, TransitionRequest request, CancellationToken ct)
     {
         EnsureAdmin(actor);
         const string action = "trả lại hồ sơ";
         var item = await FindAsync(id, action, ct);
         EnsureStatus(item, ReconstructionStatus.REVIEWING, action, "Chỉ trả lại hồ sơ đang chờ duyệt.");
+        EnsureReviewer(item, actor);
         var note = Text(request.Note, "note", "Lý do trả lại", ReconstructionRules.NoteMaxLength, required: true, requiredLabel: "lý do trả lại")!;
+        MarkReviewed(item, actor);
         return await ChangeStatusAsync(actor, item, ReconstructionStatus.MODELING, note, ct);
     }
 
@@ -471,8 +491,8 @@ public sealed class ReconstructionService(
     }
 
     /// <summary>
-    /// Xuất bản hồ sơ chờ duyệt. Cách chụp ảnh, dựng tay: hiện mô hình kết quả theo quy tắc mô hình hiện có (mỗi di sản một mô hình hiển thị) và ghi mô hình dựng từ hồ sơ này.
-    /// Cách dựng từ khuôn mẫu: kết quả là khuôn mẫu đã chọn, không có tệp .glb.
+    /// Xuất bản hồ sơ chờ duyệt: hiện mô hình kết quả theo quy tắc mô hình hiện có (mỗi di sản một mô hình hiển thị), ghi mô hình dựng từ hồ sơ này và người duyệt.
+    /// Người lập hồ sơ không tự xuất bản được.
     /// </summary>
     public async Task<ReconstructionDetailDto> PublishAsync(Actor actor, long id, CancellationToken ct)
     {
@@ -480,18 +500,17 @@ public sealed class ReconstructionService(
         const string action = "xuất bản hồ sơ";
         var item = await FindAsync(id, action, ct);
         EnsureStatus(item, ReconstructionStatus.REVIEWING, action, "Chỉ xuất bản hồ sơ đang chờ duyệt.");
+        EnsureReviewer(item, actor);
         var readiness = await ReadinessAsync(item, ct);
         if (readiness.Publish.Count > 0) throw AppException.BusinessRule(Messages.Blocked(action, string.Join(" ", readiness.Publish)));
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (ReconstructionRules.ProducesModel(item.Method))
-        {
-            var modelId = item.HeritageModelId!.Value;
-            await models.ShowAsync(actor, modelId, viaReconstruction: true, ct);
-            var model = await db.HeritageModels.SingleAsync(m => m.Id == modelId, ct);
-            model.ReconstructionId = item.Id;
-        }
-        item.PublishedAt = Now;
+        var modelId = item.HeritageModelId!.Value;
+        await models.ShowAsync(actor, modelId, viaReconstruction: true, ct);
+        var model = await db.HeritageModels.SingleAsync(m => m.Id == modelId, ct);
+        model.ReconstructionId = item.Id;
+        MarkReviewed(item, actor);
+        item.PublishedAt = item.ReviewedAt;
         var result = await ChangeStatusAsync(actor, item, ReconstructionStatus.PUBLISHED, null, ct);
         await tx.CommitAsync(ct);
         return result;
@@ -507,9 +526,9 @@ public sealed class ReconstructionService(
             item.StatusNote = note;
         Touch(item);
         Record(AuditAction.RECONSTRUCTION_STATUS_CHANGED, item, actor, "status-changed",
-            new { from, to, note, heritageModelId = item.HeritageModelId, templateKey = item.TemplateKey });
+            new { from, to, note, heritageModelId = item.HeritageModelId });
         await db.SaveChangesAsync(ct);
-        return await DetailAsync(item.Id, ct);
+        return await DetailAsync(actor, item.Id, ct);
     }
 
     /// <summary>Lý do còn thiếu của từng bước chuyển (câu tiếng Việt, rỗng là chuyển được).</summary>
@@ -535,7 +554,7 @@ public sealed class ReconstructionService(
 
         var publish = new List<string>(basis);
         publish.AddRange(result);
-        if (ReconstructionRules.ProducesModel(item.Method) && item.HeritageModelId is { } modelId
+        if (item.HeritageModelId is { } modelId
             && await db.HeritageModels.AnyAsync(m => m.HeritageId == item.HeritageId && m.Id != modelId && m.DeletedAt == null
                 && m.Status == ContentStatus.PUBLISHED, ct))
             publish.Add("Di sản đã có một mô hình 3D đang hiển thị, hãy ẩn mô hình đó ở tab Mô hình 3D trước.");
@@ -545,17 +564,16 @@ public sealed class ReconstructionService(
 
     private async Task<IReadOnlyList<string>> ResultProblemsAsync(Reconstruction item, CancellationToken ct)
     {
-        if (!ReconstructionRules.ProducesModel(item.Method))
-            return item.TemplateKey is null ? ["Hãy chọn khuôn mẫu kiến trúc làm kết quả."] : [];
-        if (item.HeritageModelId is not { } modelId) return ["Hãy gắn mô hình 3D (bản nháp) làm kết quả."];
+        if (item.HeritageModelId is not { } modelId)
+            return [item.Method == ReconstructionMethod.FROM_TEMPLATE ? "Hãy chọn khuôn mẫu kiến trúc làm kết quả." : "Hãy gắn mô hình 3D (bản nháp) làm kết quả."];
         var alive = await db.HeritageModels.AnyAsync(m => m.Id == modelId && m.DeletedAt == null && m.HeritageId == item.HeritageId, ct);
         return alive ? [] : ["Mô hình 3D kết quả đã bị gỡ, hãy gắn mô hình khác."];
     }
 
-    private async Task<ReconstructionDetailDto> DetailAsync(long id, CancellationToken ct)
+    private async Task<ReconstructionDetailDto> DetailAsync(Actor actor, long id, CancellationToken ct)
     {
         var item = await db.Reconstructions.AsNoTracking()
-            .Include(r => r.Heritage).Include(r => r.Creator).Include(r => r.HeritageModel)
+            .Include(r => r.Heritage).Include(r => r.Creator).Include(r => r.Reviewer).Include(r => r.HeritageModel)
             .Include(r => r.Events).ThenInclude(e => e.Event!).ThenInclude(e => e.Timeline)
             .Include(r => r.Materials).Include(r => r.Steps)
             .SingleAsync(r => r.Id == id, ct);
@@ -580,9 +598,9 @@ public sealed class ReconstructionService(
 
         return new ReconstructionDetailDto(
             item.Id, item.HeritageId, item.Heritage!.Name, item.Heritage.Slug, item.Title, item.TargetPeriod, item.Method, ReconstructionRules.Label(item.Method),
-            item.Status, ReconstructionRules.Label(item.Status), item.Note, item.StatusNote, item.TemplateKey,
-            item.TemplateKey is null ? null : ReconstructionRules.Templates.GetValueOrDefault(item.TemplateKey), item.TemplateParams, model,
+            item.Status, ReconstructionRules.Label(item.Status), item.Note, item.StatusNote, model,
             item.CreatedBy, item.Creator?.FullName, item.CreatedAt, item.UpdatedAt, item.PublishedAt,
+            item.ReviewedBy, item.Reviewer?.FullName, item.ReviewedAt, CanReview(item, actor),
             events.Count(e => e.NeedsAttention), events, materials, steps, await ReadinessAsync(item, ct));
     }
 
@@ -605,37 +623,6 @@ public sealed class ReconstructionService(
         if (found != ids.Count)
             throw AppException.Validation("eventIds", Messages.Invalid("Sự kiện", "chỉ chọn sự kiện thuộc dòng thời gian của chính di sản này"));
         return ids;
-    }
-
-    private static (string? Key, string? Params) ValidateTemplate(string? key, string? parameters, bool requireKey)
-    {
-        var k = ValidationRules.TrimToNull(key);
-        if (k is null)
-        {
-            if (requireKey) throw AppException.Validation("templateKey", Messages.Required("khuôn mẫu kiến trúc"));
-            if (!string.IsNullOrWhiteSpace(parameters))
-                throw AppException.Validation("templateKey", Messages.Required("khuôn mẫu kiến trúc trước khi đặt tham số"));
-            return (null, null);
-        }
-        if (!ReconstructionRules.IsTemplate(k))
-            throw AppException.Validation("templateKey", Messages.Invalid("Khuôn mẫu",
-                "chỉ chọn một trong: " + string.Join(", ", ReconstructionRules.Templates.Keys)));
-        var p = ValidationRules.TrimToNull(parameters);
-        if (p is null) return (k, null);
-        if (p.Length > ReconstructionRules.TemplateParamsMaxLength)
-            throw AppException.Validation("templateParams", Messages.Invalid("Tham số khuôn mẫu", $"tối đa {ReconstructionRules.TemplateParamsMaxLength} ký tự"));
-        bool isObject;
-        try
-        {
-            using var doc = JsonDocument.Parse(p);
-            isObject = doc.RootElement.ValueKind == JsonValueKind.Object;
-        }
-        catch (JsonException)
-        {
-            isObject = false;
-        }
-        if (!isObject) throw AppException.Validation("templateParams", Messages.Invalid("Tham số khuôn mẫu", "phải là một đối tượng JSON"));
-        return (k, p);
     }
 
     private static ReconstructionMaterial BuildMaterial(MaterialRequest request, bool sourceRequired)
@@ -678,6 +665,22 @@ public sealed class ReconstructionService(
     private static void EnsureStatus(Reconstruction item, ReconstructionStatus expected, string action, string reason)
     {
         if (item.Status != expected) throw AppException.BusinessRule(Messages.Blocked(action, reason));
+    }
+
+    /// <summary>Người được duyệt (xuất bản, trả lại) hồ sơ: quản trị hệ thống khác người lập.</summary>
+    private static bool CanReview(Reconstruction item, Actor actor) => item.CreatedBy != actor.UserId;
+
+    private static void EnsureReviewer(Reconstruction item, Actor actor)
+    {
+        if (!CanReview(item, actor))
+            throw AppException.BusinessRule(new AppMessage(MessageCodes.Blocked,
+                "Người lập hồ sơ không được tự duyệt. Cần một quản trị hệ thống khác duyệt."));
+    }
+
+    private void MarkReviewed(Reconstruction item, Actor actor)
+    {
+        item.ReviewedBy = actor.UserId;
+        item.ReviewedAt = Now;
     }
 
     private void Touch(Reconstruction item) => item.UpdatedAt = Now;

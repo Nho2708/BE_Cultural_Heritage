@@ -23,7 +23,7 @@ internal sealed class EventVerificationConfiguration : IEntityTypeConfiguration<
 
         b.HasIndex(x => new { x.EventId, x.VerifiedAt }).HasDatabaseName("IX_event_verifications_event_verified_at");
 
-        b.HasOne(x => x.Event).WithMany().HasForeignKey(x => x.EventId).IsRequired().OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Event).WithMany(e => e.Verifications).HasForeignKey(x => x.EventId).IsRequired().OnDelete(DeleteBehavior.Cascade);
         b.HasOne(x => x.Recorder).WithMany().HasForeignKey(x => x.RecordedBy).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
 }
@@ -43,7 +43,8 @@ internal sealed class EventVerificationReferenceConfiguration : IEntityTypeConfi
 }
 
 /// <summary>
-/// Bảng <c>reconstructions</c>. CHECK: cách dựng, trạng thái; khuôn mẫu chỉ ở cách dựng từ khuôn mẫu; hồ sơ đã xuất bản có thời điểm xuất bản.
+/// Bảng <c>reconstructions</c>. CHECK: cách dựng, trạng thái; hồ sơ đã xuất bản có thời điểm xuất bản; người duyệt và thời điểm duyệt cùng có hoặc cùng trống.
+/// Người duyệt khác người lập do dịch vụ kiểm (hồ sơ xuất bản trước khi có quy tắc này không có người duyệt).
 /// </summary>
 internal sealed class ReconstructionConfiguration : IEntityTypeConfiguration<Reconstruction>
 {
@@ -53,8 +54,8 @@ internal sealed class ReconstructionConfiguration : IEntityTypeConfiguration<Rec
         {
             t.HasEnumCheck<Reconstruction, ReconstructionMethod>("reconstructions", "method");
             t.HasEnumCheck<Reconstruction, ReconstructionStatus>("reconstructions", "status");
-            t.HasCheckConstraint("CK_reconstructions_template",
-                "([template_key] IS NULL AND [template_params] IS NULL) OR [method] = 'FROM_TEMPLATE'");
+            t.HasCheckConstraint("CK_reconstructions_review",
+                "([reviewed_by] IS NULL AND [reviewed_at] IS NULL) OR ([reviewed_by] IS NOT NULL AND [reviewed_at] IS NOT NULL)");
             t.HasCheckConstraint("CK_reconstructions_published_at",
                 "[status] <> 'PUBLISHED' OR [published_at] IS NOT NULL");
         });
@@ -62,8 +63,6 @@ internal sealed class ReconstructionConfiguration : IEntityTypeConfiguration<Rec
         b.Property(x => x.TargetPeriod).HasMaxLength(ReconstructionRules.TargetPeriodMaxLength).IsRequired();
         b.Property(x => x.Method).AsEnumText().IsRequired();
         b.Property(x => x.Status).AsEnumText().IsRequired();
-        b.Property(x => x.TemplateKey).HasMaxLength(ReconstructionRules.TemplateKeyMaxLength);
-        b.Property(x => x.TemplateParams);
         b.Property(x => x.Note).HasMaxLength(ReconstructionRules.NoteMaxLength);
         b.Property(x => x.StatusNote).HasMaxLength(ReconstructionRules.NoteMaxLength);
         b.Property(x => x.CreatedAt).IsRequired();
@@ -74,6 +73,7 @@ internal sealed class ReconstructionConfiguration : IEntityTypeConfiguration<Rec
         b.HasOne(x => x.Heritage).WithMany().HasForeignKey(x => x.HeritageId).IsRequired().OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.HeritageModel).WithMany().HasForeignKey(x => x.HeritageModelId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Creator).WithMany().HasForeignKey(x => x.CreatedBy).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Reviewer).WithMany().HasForeignKey(x => x.ReviewedBy).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

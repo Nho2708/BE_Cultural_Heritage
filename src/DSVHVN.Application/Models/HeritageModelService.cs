@@ -109,12 +109,13 @@ public sealed class HeritageModelService(
         };
         Apply(model, request.Title, request.PosterUrl, request.Author, request.License, request.LicenseUrl, request.SourceUrl);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Hồ sơ dựng 3D tạo mô hình trong giao dịch của mình; khai báo trực tiếp thì mở giao dịch riêng.
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         db.HeritageModels.Add(model);
         await SaveAsync(model, becomesVisible: show, ct);
         Record(actor, model, Added);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return ToDto(model, heritage.Status);
     }
 

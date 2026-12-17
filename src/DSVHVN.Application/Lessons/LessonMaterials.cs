@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Heritages;
+using DSVHVN.Application.Reconstructions;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Lessons;
@@ -46,11 +47,25 @@ internal static class LessonJson
 /// <summary>
 /// Thư viện ảnh và dòng thời gian của các di sản của bài: nguồn để giáo viên chọn hình cho bước câu chuyện, hình, mốc thời gian,
 /// để kiểm hình và sự kiện giáo viên gửi lên có thuộc di sản của bài, và để AI chọn hình (AI không tạo ảnh mới).
+/// <see cref="Images"/>, <see cref="Events"/> đủ mọi mục để bài cũ vẫn hiện đúng; <see cref="OfferedImages"/>, <see cref="OfferedEvents"/> là phần đưa ra để chọn mới và
+/// gửi AI, bỏ sự kiện có lần thẩm định mới nhất "Không xác nhận" và ảnh của sự kiện đó.
 /// </summary>
 public sealed class LessonMaterials
 {
     public required IReadOnlyList<LessonImageOptionDto> Images { get; init; }
     public required IReadOnlyList<LessonEventOptionDto> Events { get; init; }
+
+    /// <summary>Sự kiện bị thẩm định "Không xác nhận": không chọn mới được, mốc đã có trong bài thì giữ.</summary>
+    public IReadOnlySet<long> HiddenEventIds { get; init; } = new HashSet<long>();
+
+    public IEnumerable<LessonImageOptionDto> OfferedImages => Images.Where(i => i.EventId is not { } e || !HiddenEventIds.Contains(e));
+    public IEnumerable<LessonEventOptionDto> OfferedEvents => Events.Where(e => !HiddenEventIds.Contains(e.EventId));
+
+    /// <summary>Sự kiện thuộc di sản của bài và còn chọn mới được làm mốc.</summary>
+    public bool CanPickEvent(long eventId) => EventsById.ContainsKey(eventId) && !HiddenEventIds.Contains(eventId);
+
+    /// <summary>Hình thuộc thư viện của các di sản của bài và còn chọn mới được.</summary>
+    public bool CanPickImage(string url) => OfferedImages.Any(i => i.Url == url);
 
     public IReadOnlyDictionary<string, LessonImageOptionDto> ImagesByUrl =>
         _byUrl ??= Images.Where(i => !string.IsNullOrEmpty(i.Url)).GroupBy(i => i.Url!).ToDictionary(g => g.Key, g => g.First());
@@ -65,7 +80,7 @@ public sealed class LessonMaterials
             ? new LessonImageCreditDto(i.Caption, i.Credit, i.Author, i.License, i.Source)
             : null;
 
-    public LessonMaterialsDto ToDto() => new(Images, Events);
+    public LessonMaterialsDto ToDto() => new(OfferedImages.ToList(), OfferedEvents.ToList());
 }
 
 /// <summary>Đọc <see cref="LessonMaterials"/> từ CSDL cho một tập di sản.</summary>
@@ -106,7 +121,12 @@ public sealed class LessonMaterialService(IAppDbContext db)
                 HeritageTimeText.EventRange(e.StartYear, e.StartMonth, e.StartDay, e.EndYear, e.EndMonth, e.EndDay)))
             .ToList();
 
-        return new LessonMaterials { Images = images, Events = eventOptions };
+        return new LessonMaterials
+        {
+            Images = images,
+            Events = eventOptions,
+            HiddenEventIds = await EventVisibility.HiddenIdsAsync(db, heritageIds, ct),
+        };
     }
 
     private static LessonImageOptionDto ToImage(Media m, long heritageId, long? eventId, Dictionary<long, string?> names)

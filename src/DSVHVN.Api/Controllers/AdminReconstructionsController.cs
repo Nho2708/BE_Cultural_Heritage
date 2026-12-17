@@ -195,7 +195,7 @@ public sealed class AdminReconstructionsController(ReconstructionService reconst
     public async Task<ActionResult<ApiResponse<ReconstructionDetailDto>>> RemoveStep(long id, long stepId, CancellationToken ct)
         => OkEnvelope(await reconstructions.RemoveStepAsync(CurrentActor, id, stepId, ct), Messages.Success("Xóa bước dựng").Text);
 
-    /// <summary>Gắn mô hình 3D bản nháp của cùng di sản làm kết quả (<c>heritageModelId</c> null là gỡ). Không dùng với cách dựng từ khuôn mẫu.</summary>
+    /// <summary>Gắn mô hình 3D bản nháp của cùng di sản làm kết quả (<c>heritageModelId</c> null là gỡ): mô hình Three.js với cách dựng từ khuôn mẫu, tệp <c>.glb</c> với hai cách còn lại.</summary>
     [HttpPut("{id:long}/model")]
     [ProducesResponseType<ApiResponse<ReconstructionDetailDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
@@ -204,7 +204,7 @@ public sealed class AdminReconstructionsController(ReconstructionService reconst
     public async Task<ActionResult<ApiResponse<ReconstructionDetailDto>>> AttachModel(long id, AttachModelRequest request, CancellationToken ct)
         => OkEnvelope(await reconstructions.AttachModelAsync(CurrentActor, id, request, ct), Messages.Success("Lưu kết quả của hồ sơ").Text);
 
-    /// <summary>Chọn khuôn mẫu kiến trúc và tham số (đối tượng JSON) cho cách dựng từ khuôn mẫu.</summary>
+    /// <summary>Kết quả của cách dựng từ khuôn mẫu: cấu hình Three.js và ghi công; tạo mô hình bản nháp của di sản rồi gắn, hoặc sửa mô hình đang gắn.</summary>
     [HttpPut("{id:long}/template")]
     [ProducesResponseType<ApiResponse<ReconstructionDetailDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
@@ -229,7 +229,7 @@ public sealed class AdminReconstructionsController(ReconstructionService reconst
     public async Task<ActionResult<ApiResponse<ReconstructionDetailDto>>> Submit(long id, CancellationToken ct)
         => OkEnvelope(await reconstructions.SubmitAsync(CurrentActor, id, ct), Messages.Success("Gửi duyệt hồ sơ").Text);
 
-    /// <summary>Chờ duyệt → đã xuất bản: hiện mô hình kết quả (mỗi di sản một mô hình hiển thị) hoặc ghi khuôn mẫu làm kết quả.</summary>
+    /// <summary>Chờ duyệt → đã xuất bản: hiện mô hình kết quả (mỗi di sản một mô hình hiển thị). Người lập hồ sơ không tự xuất bản được (422).</summary>
     [HttpPost("{id:long}/publish")]
     [ProducesResponseType<ApiResponse<ReconstructionDetailDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
@@ -237,7 +237,7 @@ public sealed class AdminReconstructionsController(ReconstructionService reconst
     public async Task<ActionResult<ApiResponse<ReconstructionDetailDto>>> Publish(long id, CancellationToken ct)
         => OkEnvelope(await reconstructions.PublishAsync(CurrentActor, id, ct), Messages.Success("Xuất bản hồ sơ").Text);
 
-    /// <summary>Chờ duyệt → đang dựng, bắt buộc <c>note</c> (lý do trả lại).</summary>
+    /// <summary>Chờ duyệt → đang dựng, bắt buộc <c>note</c> (lý do trả lại). Người lập hồ sơ không tự trả lại được (422).</summary>
     [HttpPost("{id:long}/return")]
     [ProducesResponseType<ApiResponse<ReconstructionDetailDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]

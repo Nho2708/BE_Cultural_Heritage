@@ -51,16 +51,14 @@ public sealed record HeritageEventVerificationDto(
 
 public sealed record ReconstructionListQuery(long? HeritageId, ReconstructionStatus? Status, string? Keyword, int? Page, int? PageSize);
 
-/// <summary>Lập hồ sơ: di sản, tên, thời điểm dựng, cách dựng; tùy chọn ghi chú, sự kiện căn cứ, khuôn mẫu (chỉ cách dựng từ khuôn mẫu).</summary>
+/// <summary>Lập hồ sơ: di sản, tên, thời điểm dựng, cách dựng; tùy chọn ghi chú, sự kiện căn cứ. Khuôn mẫu chọn sau, ở bước gắn kết quả.</summary>
 public sealed record CreateReconstructionRequest(
     long? HeritageId,
     string? Title,
     string? TargetPeriod,
     ReconstructionMethod? Method,
     string? Note = null,
-    IReadOnlyList<long>? EventIds = null,
-    string? TemplateKey = null,
-    string? TemplateParams = null);
+    IReadOnlyList<long>? EventIds = null);
 
 /// <summary>Sửa tên, thời điểm dựng, ghi chú (thay cả). Cách dựng không đổi được: lập hồ sơ mới.</summary>
 public sealed record UpdateReconstructionRequest(string? Title, string? TargetPeriod, string? Note);
@@ -81,11 +79,20 @@ public sealed record AddStepRequest(string? Name, string? Note = null);
 /// <summary>Sửa một bước (thay cả). Trạng thái chỉ đổi được khi hồ sơ đang dựng.</summary>
 public sealed record UpdateStepRequest(string? Name, StepStatus? Status, string? Note, string? ResultImageUrl);
 
-/// <summary>Gắn mô hình 3D (bản nháp của cùng di sản) làm kết quả; <c>HeritageModelId</c> null là gỡ.</summary>
+/// <summary>Gắn mô hình 3D (bản nháp của cùng di sản, đúng định dạng của cách dựng: Three.js với khuôn mẫu, <c>.glb</c> với hai cách còn lại) làm kết quả; <c>HeritageModelId</c> null là gỡ.</summary>
 public sealed record AttachModelRequest(long? HeritageModelId);
 
-/// <summary>Chọn khuôn mẫu kiến trúc và tham số (đối tượng JSON) cho cách dựng từ khuôn mẫu.</summary>
-public sealed record TemplateRequest(string? TemplateKey, string? TemplateParams);
+/// <summary>
+/// Kết quả của cách dựng từ khuôn mẫu: cấu hình Three.js (đối tượng JSON có <c>template</c> thuộc danh sách khuôn mẫu) và ghi công như mọi mô hình 3D.
+/// Hệ thống tạo mô hình bản nháp, hoặc sửa mô hình đang gắn. <c>Title</c> trống thì lấy tên hồ sơ.
+/// </summary>
+public sealed record TemplateRequest(
+    string? SceneConfigJson,
+    string? Title,
+    string? Author,
+    string? License,
+    string? LicenseUrl = null,
+    string? SourceUrl = null);
 
 /// <summary>Ghi chú khi chuyển giai đoạn: bắt buộc khi trả lại, tùy chọn khi hủy.</summary>
 public sealed record TransitionRequest(string? Note);
@@ -116,7 +123,10 @@ public sealed record ReconstructionListItemDto(
     int AttentionCount,
     DateTime? CreatedAt,
     DateTime? UpdatedAt,
-    DateTime? PublishedAt);
+    DateTime? PublishedAt,
+    long? ReviewedBy,
+    string? ReviewerName,
+    DateTime? ReviewedAt);
 
 /// <summary>Sự kiện căn cứ của hồ sơ. <c>Confirmed</c>: lần thẩm định mới nhất là "Đã xác nhận". <c>NeedsAttention</c>: không còn xác nhận khi hồ sơ đã qua giai đoạn thu thập.</summary>
 public sealed record ReconstructionEventDto(
@@ -161,7 +171,10 @@ public sealed record ReconstructionReadinessDto(
     IReadOnlyList<string> SubmitForReview,
     IReadOnlyList<string> Publish);
 
-/// <summary>Chi tiết hồ sơ theo ba giai đoạn: căn cứ (sự kiện, tư liệu), dựng (bước, kết quả), duyệt và xuất bản.</summary>
+/// <summary>
+/// Chi tiết hồ sơ theo ba giai đoạn: căn cứ (sự kiện, tư liệu), dựng (bước, kết quả), duyệt và xuất bản. <c>ReviewedBy</c>, <c>ReviewedAt</c>: quyết định duyệt gần nhất
+/// (xuất bản hoặc trả lại). <c>CanReview</c>: người đang xem không phải người lập nên được duyệt hồ sơ này (không phụ thuộc giai đoạn).
+/// </summary>
 public sealed record ReconstructionDetailDto(
     long Id,
     long HeritageId,
@@ -175,15 +188,16 @@ public sealed record ReconstructionDetailDto(
     string StatusLabel,
     string? Note,
     string? StatusNote,
-    string? TemplateKey,
-    string? TemplateName,
-    string? TemplateParams,
     HeritageModelDto? Model,
     long CreatedBy,
     string? CreatorName,
     DateTime? CreatedAt,
     DateTime? UpdatedAt,
     DateTime? PublishedAt,
+    long? ReviewedBy,
+    string? ReviewerName,
+    DateTime? ReviewedAt,
+    bool CanReview,
     int AttentionCount,
     IReadOnlyList<ReconstructionEventDto> Events,
     IReadOnlyList<ReconstructionMaterialDto> Materials,

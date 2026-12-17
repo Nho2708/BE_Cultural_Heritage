@@ -4,6 +4,7 @@ using DSVHVN.Application.Models;
 using DSVHVN.Application.Reconstructions;
 using DSVHVN.Domain.Audit;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Rules;
 using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using static DSVHVN.Tests.Integration.DiscoveryTestKit;
@@ -13,7 +14,7 @@ namespace DSVHVN.Tests.Integration;
 
 /// <summary>
 /// Thẩm định sự kiện và hồ sơ dựng mô hình 3D qua HTTP: nguồn đối chiếu phải của chính di sản, lần thẩm định mới nhất thắng, mọi bước chuyển giai đoạn và các lần
-/// từ chối, sự kiện của di sản khác, khuôn mẫu kiến trúc, xuất bản giữ một mô hình hiển thị mỗi di sản, tư liệu tải lên, nhật ký thao tác.
+/// từ chối, sự kiện của di sản khác, khuôn mẫu kiến trúc thành mô hình Three.js, người lập không tự duyệt, xuất bản giữ một mô hình hiển thị mỗi di sản, tư liệu tải lên, nhật ký thao tác.
 /// </summary>
 public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
@@ -36,10 +37,10 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         Expect(Http.PostAsync<EventVerificationDto>($"{AdminRoot}/events/{eventId}/verifications",
             new { reviewerName = "PGS. Nguyễn Văn Sử", result, note, verifiedAt = at, referenceIds = references }, admin), HttpStatusCode.Created);
 
-    private Task<ReconstructionDetailDto> CreateAsync(string admin, long heritageId, ReconstructionMethod method, long[]? events = null, string? templateKey = null) =>
+    private Task<ReconstructionDetailDto> CreateAsync(string admin, long heritageId, ReconstructionMethod method, long[]? events = null) =>
         Expect(Http.PostAsync<ReconstructionDetailDto>(R, new
         {
-            heritageId, title = "Dựng lại chùa Một Cột", targetPeriod = "Thời Lý, thế kỷ XI", method, eventIds = events, templateKey,
+            heritageId, title = "Dựng lại chùa Một Cột", targetPeriod = "Thời Lý, thế kỷ XI", method, eventIds = events,
         }, admin), HttpStatusCode.Created);
 
     private Task<ReconstructionDetailDto> Post(string admin, long id, string path, object? body = null) =>
@@ -162,26 +163,39 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         d = await Expect(Http.PutAsync<ReconstructionDetailDto>($"{R}/{d.Id}/model", new { heritageModelId = draft.Id }, s.Admin));
         Assert.Equal(draft.Id, d.Model!.Id);
         await Fail(Http.PostAsync<object>($"{AdminRoot}/models/{draft.Id}/show", null, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
-        await Fail(Http.PutAsync<object>($"{R}/{d.Id}/template", new { templateKey = "citadel-gate" }, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        await Fail(Http.PutAsync<object>($"{R}/{d.Id}/template", new { sceneConfigJson = "{\"template\":\"citadel-gate\"}", author = "Nhóm", license = "Mô hình nhóm tự dựng" }, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
 
         await DoneAllStepsAsync(s.Admin, d);
         d = await Post(s.Admin, d.Id, "submit");
-        Assert.Equal(ReconstructionStatus.REVIEWING, d.Status);
+        Assert.Equal((ReconstructionStatus.REVIEWING, false, (long?)null), (d.Status, d.CanReview, d.ReviewedBy));
         await Fail(Http.PostAsync<object>($"{R}/{d.Id}/materials", new { materialType = "TEXT", title = "Bài viết", sourceUrl = "https://example.org/a" }, s.Admin),
             HttpStatusCode.UnprocessableEntity, "BLOCKED");
 
-        // Trả lại cần lý do; trả lại rồi gửi lại.
-        await Refuse(s.Admin, d.Id, "return", new { }, HttpStatusCode.BadRequest, "REQUIRED");
-        d = await Post(s.Admin, d.Id, "return", new { note = "Mái chưa đúng thời Lý" });
+        // Người lập hồ sơ không tự trả lại, không tự xuất bản; quản trị hệ thống khác thì được.
+        var reviewer = await _k.Discovery.Api.ReviewerTokenAsync();
+        foreach (var (path, body) in new (string, object?)[] { ("return", new { note = "Tự trả" }), ("publish", null) })
+        {
+            var refused = await Refuse(s.Admin, d.Id, path, body);
+            Assert.Equal("Người lập hồ sơ không được tự duyệt. Cần một quản trị hệ thống khác duyệt.", refused.Message);
+        }
+        Assert.True((await Expect(Http.GetAsync<ReconstructionDetailDto>($"{R}/{d.Id}", reviewer))).CanReview);
+
+        // Trả lại cần lý do; ghi người trả lại; gửi lại vẫn giữ quyết định gần nhất.
+        await Refuse(reviewer, d.Id, "return", new { }, HttpStatusCode.BadRequest, "REQUIRED");
+        d = await Post(reviewer, d.Id, "return", new { note = "Mái chưa đúng thời Lý" });
         Assert.Equal((ReconstructionStatus.MODELING, "Mái chưa đúng thời Lý"), (d.Status, d.StatusNote));
+        var returnedAt = d.ReviewedAt;
+        Assert.Equal((ApiFactory.ReviewerFullName, true), (d.ReviewerName, returnedAt is not null && d.ReviewedBy is not null));
         d = await Post(s.Admin, d.Id, "submit");
+        Assert.Equal((ReconstructionStatus.REVIEWING, returnedAt), (d.Status, d.ReviewedAt));
 
         // Di sản đã có mô hình khác đang hiển thị: chưa xuất bản được; ẩn mô hình đó thì xuất bản được.
-        Assert.Contains("đang hiển thị", (await Refuse(s.Admin, d.Id, "publish")).Message);
+        Assert.Contains("đang hiển thị", (await Refuse(reviewer, d.Id, "publish")).Message);
         await _k.HideAsync(s.Admin, visible.Id);
-        d = await Post(s.Admin, d.Id, "publish");
+        d = await Post(reviewer, d.Id, "publish");
         Assert.Equal(ReconstructionStatus.PUBLISHED, d.Status);
         Assert.NotNull(d.PublishedAt);
+        Assert.Equal((ApiFactory.ReviewerFullName, d.PublishedAt), (d.ReviewerName, d.ReviewedAt));
         var models = await _k.ListAsync(s.Admin, s.Heritage.Id);
         var shown = Assert.Single(models, m => m.Status == ContentStatus.PUBLISHED);
         Assert.Equal((draft.Id, (long?)d.Id), (shown.Id, shown.ReconstructionId));
@@ -201,6 +215,7 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         var list = await Expect(Http.GetAsync<DSVHVN.Application.Common.PagedResult<ReconstructionListItemDto>>(
             $"{R}?heritageId={s.Heritage.Id}&status=PUBLISHED", s.Admin));
         Assert.Equal((d.Id, 1, true), (Assert.Single(list.Items).Id, list.Items[0].AttentionCount, list.Items[0].HasResult));
+        Assert.Equal((d.ReviewedBy, ApiFactory.ReviewerFullName, d.ReviewedAt), (list.Items[0].ReviewedBy, list.Items[0].ReviewerName, list.Items[0].ReviewedAt));
         Assert.Equal(draft.Id, (await _k.VisibleModelAsync(s.Heritage.Slug!)).Id);
 
         var logged = await factory.WithDbAsync(db => db.AuditLogs.Where(l => l.TargetType == AuditTargets.Reconstructions && l.TargetId == d.Id)
@@ -212,22 +227,12 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
     // ---- Khuôn mẫu kiến trúc ----
 
     [Fact]
-    public async Task A_template_dossier_validates_the_template_and_publishes_without_a_glb()
+    public async Task A_template_dossier_creates_one_threejs_draft_and_publishing_shows_it_like_any_other_model()
     {
         var s = await SetupAsync();
+        var reviewer = await _k.Discovery.Api.ReviewerTokenAsync();
         var templates = await Expect(Http.GetAsync<IReadOnlyList<ReconstructionTemplateDto>>($"{R}/templates", s.Admin));
-        Assert.Contains(templates, t => t.Key == "pagoda-tower");
-        Assert.Equal(6, templates.Count);
-
-        var bad = await Fail(Http.PostAsync<object>(R, new
-        {
-            heritageId = s.Heritage.Id, title = "X", targetPeriod = "Thời Lý", method = "FROM_TEMPLATE", templateKey = "lau-dai",
-        }, s.Admin), HttpStatusCode.BadRequest, "INVALID");
-        Assert.True(bad.Errors!.ContainsKey("templateKey"));
-        await Fail(Http.PostAsync<object>(R, new
-        {
-            heritageId = s.Heritage.Id, title = "X", targetPeriod = "Thời Lý", method = "FROM_PHOTOS", templateKey = "pagoda-tower",
-        }, s.Admin), HttpStatusCode.BadRequest, "INVALID");
+        Assert.Equal(HeritageModelRules.ThreeJsTemplates, templates.ToDictionary(t => t.Key, t => t.Name));
 
         var d = await CreateAsync(s.Admin, s.Heritage.Id, ReconstructionMethod.FROM_TEMPLATE, [s.Event.Id]);
         Assert.Equal(["Chọn khuôn mẫu", "Đặt tham số theo tư liệu", "Kiểm hình so với tư liệu"], d.Steps.Select(x => x.Name));
@@ -236,25 +241,68 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
             new { materialType = "DRAWING", title = "Bản vẽ mặt đứng", sourceUrl = "https://example.org/ban-ve" }, s.Admin), HttpStatusCode.Created);
         d = await Post(s.Admin, d.Id, "start-modeling");
         await DoneAllStepsAsync(s.Admin, d);
-
         Assert.Contains("khuôn mẫu", (await Refuse(s.Admin, d.Id, "submit")).Message);
-        var draft = await _k.UploadModelAsync(s.Admin, s.Heritage.Id);
-        await Fail(Http.PutAsync<object>($"{R}/{d.Id}/model", new { heritageModelId = draft.Id }, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
-        foreach (var (key, parameters, field) in new[] { ("lau-dai", (string?)null, "templateKey"), ("pagoda-tower", "[1,2]", "templateParams"),
-                     ("pagoda-tower", "{ chưa đóng", "templateParams") })
+
+        // Cấu hình và ghi công kiểm như tab Mô hình 3D; lỗi thì không để lại mô hình nào.
+        var template = $"{R}/{d.Id}/template";
+        object Body(string? scene, string? title = null, string? author = "Nhóm DiViet", string? license = "Mô hình nhóm tự dựng") =>
+            new { sceneConfigJson = scene, title, author, license };
+        foreach (var (body, field, code) in new[]
         {
-            var err = await Fail(Http.PutAsync<object>($"{R}/{d.Id}/template", new { templateKey = key, templateParams = parameters }, s.Admin),
-                HttpStatusCode.BadRequest, "INVALID");
+            (Body(null), "sceneConfigJson", "REQUIRED"), (Body("{\"template\":\"lau-dai\"}"), "sceneConfigJson", "INVALID"),
+            (Body("[1,2]"), "sceneConfigJson", "INVALID"), (Body("{ chưa đóng"), "sceneConfigJson", "INVALID"),
+            (Body("{\"template\":\"pagoda-tower\"}", author: null), "author", "REQUIRED"),
+            (Body("{\"template\":\"pagoda-tower\"}", license: "Không rõ"), "license", "INVALID"),
+        })
+        {
+            var err = await Fail(Http.PutAsync<object>(template, body, s.Admin), HttpStatusCode.BadRequest, code);
             Assert.True(err.Errors!.ContainsKey(field), field);
         }
-        d = await Expect(Http.PutAsync<ReconstructionDetailDto>($"{R}/{d.Id}/template",
-            new { templateKey = "pagoda-tower", templateParams = "{\"tiers\":5}" }, s.Admin));
-        Assert.Equal(("pagoda-tower", "Tháp chùa"), (d.TemplateKey, d.TemplateName));
+        Assert.Empty(await _k.ListAsync(s.Admin, s.Heritage.Id));
+
+        // Lần đầu tạo mô hình bản nháp, lần sau sửa chính mô hình đó.
+        d = await Expect(Http.PutAsync<ReconstructionDetailDto>(template, Body("{\"template\":\"pagoda-tower\",\"tiers\":5}"), s.Admin));
+        var first = d.Model!;
+        Assert.Equal((ModelFormat.THREEJS, ContentStatus.DRAFT, d.Title, "threejs://pagoda-tower", "Nhóm DiViet"),
+            (first.FileFormat, first.Status, first.Title, first.FileUrl, first.Author));
+        Assert.Contains("\"tiers\":5", first.SceneConfigJson);
+        Assert.Null(first.ReconstructionId);
+        d = await Expect(Http.PutAsync<ReconstructionDetailDto>(template, Body("{\"template\":\"pagoda-tower\",\"tiers\":7}", "Tháp bảy tầng"), s.Admin));
+        Assert.Equal((first.Id, "Tháp bảy tầng"), (d.Model!.Id, d.Model.Title));
+        Assert.Contains("\"tiers\":7", d.Model.SceneConfigJson);
+        Assert.Equal(first.Id, Assert.Single(await _k.ListAsync(s.Admin, s.Heritage.Id)).Id);
+        await Fail(Http.PostAsync<object>($"{AdminRoot}/models/{first.Id}/show", null, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
 
         d = await Post(s.Admin, d.Id, "submit");
-        d = await Post(s.Admin, d.Id, "publish");
-        Assert.Equal((ReconstructionStatus.PUBLISHED, (HeritageModelDto?)null, "pagoda-tower"), (d.Status, d.Model, d.TemplateKey));
-        Assert.DoesNotContain(await _k.ListAsync(s.Admin, s.Heritage.Id), m => m.Status == ContentStatus.PUBLISHED);
+        d = await Post(reviewer, d.Id, "publish");
+        Assert.Equal((ReconstructionStatus.PUBLISHED, ContentStatus.PUBLISHED, (long?)d.Id, ApiFactory.ReviewerFullName),
+            (d.Status, d.Model!.Status, d.Model.ReconstructionId, d.ReviewerName));
+        var shown = await _k.VisibleModelAsync(s.Heritage.Slug!);
+        Assert.Equal((first.Id, ModelFormat.THREEJS, d.Model.SceneConfigJson), (shown.Id, shown.FileFormat, shown.SceneConfigJson));
+    }
+
+    [Fact]
+    public async Task An_existing_model_can_be_attached_only_when_its_format_fits_the_method()
+    {
+        var s = await SetupAsync();
+        var glb = await _k.UploadModelAsync(s.Admin, s.Heritage.Id);
+        var scene = await Expect(Http.PostAsync<HeritageModelDto>($"{AdminRoot}/heritages/{s.Heritage.Id}/models", new
+        {
+            title = "Tháp chùa", fileFormat = "THREEJS", sceneConfigJson = "{\"template\":\"pagoda-tower\"}", author = "Nhóm DiViet", license = "Mô hình nhóm tự dựng",
+        }, s.Admin), HttpStatusCode.Created);
+
+        foreach (var (method, good, bad, reason) in new[]
+        {
+            (ReconstructionMethod.FROM_TEMPLATE, scene.Id, glb.Id, "Three.js"),
+            (ReconstructionMethod.FROM_PHOTOS, glb.Id, scene.Id, ".glb"),
+        })
+        {
+            var d = await CreateAsync(s.Admin, s.Heritage.Id, method);
+            var err = await Fail(Http.PutAsync<object>($"{R}/{d.Id}/model", new { heritageModelId = bad }, s.Admin), HttpStatusCode.BadRequest, "INVALID");
+            Assert.Contains(reason, err.Errors!["heritageModelId"]);
+            d = await Expect(Http.PutAsync<ReconstructionDetailDto>($"{R}/{d.Id}/model", new { heritageModelId = good }, s.Admin));
+            Assert.Equal(good, d.Model!.Id);
+        }
     }
 
     // ---- Hủy, xóa, tư liệu tải lên ----

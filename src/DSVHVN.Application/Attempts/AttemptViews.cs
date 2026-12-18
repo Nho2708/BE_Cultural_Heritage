@@ -35,7 +35,8 @@ internal static class AttemptViews
         return new StudentAttemptQuestionDto(
             q.Id, position, point, l.Type, QuestionTypes.NameOf(l.Type), q.Content ?? string.Empty, q.ImageUrl, q.Passage, q.PassageSource,
             options, lefts, rights, items, l.BlankCount, l.WordBank, statements, Math.Max(1, QuestionGrader.PartsTotal(l.Type, rows)),
-            shownAnswer is not null, shownAnswer, isChecked);
+            shownAnswer is not null, shownAnswer, isChecked,
+            AudioUrl: q.AudioUrl, VideoUrl: q.VideoUrl, Model3d: QuestionShape.Model3dOf(q.HeritageModel));
     }
 
     /// <summary>Đáp án đúng của câu theo cách em thấy (vị trí trên màn hình). Điền từ lấy cách viết đúng đầu tiên của mỗi chỗ trống.</summary>

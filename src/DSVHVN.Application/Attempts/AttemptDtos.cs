@@ -79,7 +79,10 @@ public sealed record StudentAttemptQuestionDto(
     int PartsTotal,
     bool Answered,
     QuestionSubmission? Answer,
-    bool Checked = false);
+    bool Checked = false,
+    string? AudioUrl = null,
+    string? VideoUrl = null,
+    QuestionModel3dDto? Model3d = null);
 
 /// <summary>
 /// Lượt làm bài đang làm dở. <see cref="Deadline"/> là hạn nộp (lúc bắt đầu + thời gian làm, không muộn hơn giờ đóng; không có thì null);

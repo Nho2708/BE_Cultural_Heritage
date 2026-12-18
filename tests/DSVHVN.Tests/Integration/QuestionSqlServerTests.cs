@@ -49,6 +49,7 @@ public sealed class QuestionSqlServerTests(SqlServerApiFactory factory) : IClass
             "question_type nvarchar NULL", "difficulty_level nvarchar NULL", "explanation nvarchar NULL", "source nvarchar NULL", "review_status nvarchar NULL",
             "reviewed_by bigint NULL", "reviewed_at datetime2 NULL", "created_at datetime2 NULL", "updated_at datetime2 NULL", "deleted_at datetime2 NULL",
             "image_url nvarchar NULL", "passage nvarchar NULL", "passage_source nvarchar NULL", "level_min tinyint NOT NULL", "level_max tinyint NOT NULL",
+            "audio_url nvarchar NULL", "video_url nvarchar NULL", "heritage_model_id bigint NULL",
         }.Order(), (await SqlAsync<string>($"""
             SELECT c.name + ' ' + TYPE_NAME(c.user_type_id) + CASE WHEN c.is_nullable = 1 THEN ' NULL' ELSE ' NOT NULL' END AS [Value]
             FROM sys.columns c WHERE c.object_id = OBJECT_ID('questions')

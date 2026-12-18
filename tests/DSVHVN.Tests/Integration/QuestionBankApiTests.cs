@@ -1,6 +1,8 @@
 using System.Net;
+using DSVHVN.Application.Attempts;
 using DSVHVN.Application.Questions;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Rules;
 using Microsoft.EntityFrameworkCore;
 
@@ -553,5 +555,60 @@ public sealed class QuestionBankApiTests(ApiFactory factory) : IClassFixture<Api
         Assert.Contains("explanation", body.Errors!.Keys);
         var after = await _k.GetAsync(setup.Token, created.Id);
         Assert.Equal((created.Explanation, created.Options.Count), (after.Explanation, after.Options.Count));
+    }
+
+    [Fact]
+    public async Task Single_choice_can_save_and_serve_multimedia_across_teacher_validate_duplicate_and_student_attempt()
+    {
+        var (setup, samples) = await SetupAsync(level: 2);
+        var modelId = await factory.WithDbAsync(async db =>
+        {
+            var m = new HeritageModel
+            {
+                HeritageId = setup.Heritage.Id,
+                Title = "Cổng Nam Thành nhà Hồ",
+                FileUrl = "threejs://citadel-gate",
+                FileFormat = ModelFormat.THREEJS,
+                SceneConfigJson = "{\"template\":\"citadel-gate\"}",
+                FileSizeBytes = 1024,
+                LicenseName = "CC0",
+                Author = "Nhóm DSVHVN",
+                Credit = "Nhóm DSVHVN · CC0",
+                Status = ContentStatus.PUBLISHED,
+            };
+            db.HeritageModels.Add(m);
+            await db.SaveChangesAsync();
+            return m.Id;
+        });
+
+        var req = samples[QuestionType.SINGLE_CHOICE] with
+        {
+            ImageUrl = setup.Images[0],
+            AudioUrl = "/files/audio/thanh-nha-ho.mp3",
+            VideoUrl = "https://cdn.example.com/thanh-nha-ho.mp4",
+            Model3dId = modelId,
+        };
+
+        var validated = await DiscoveryTestKit.Expect(Http.PostAsync<ValidateQuestionResultDto>($"{T}/validate", new { question = req, previewLevel = 2 }, setup.Token));
+        Assert.True(validated.IsValid);
+        Assert.NotNull(validated.Preview?.Model3d);
+        Assert.Equal((req.ImageUrl, req.AudioUrl, req.VideoUrl, modelId, ModelFormat.THREEJS),
+            (validated.Preview!.ImageUrl, validated.Preview.AudioUrl, validated.Preview.VideoUrl, validated.Preview.Model3d!.Id, validated.Preview.Model3d.FileFormat));
+
+        var created = await _k.CreateAsync(setup.Token, req);
+        Assert.Equal((req.ImageUrl, req.AudioUrl, req.VideoUrl, modelId),
+            (created.ImageUrl, created.AudioUrl, created.VideoUrl, created.Model3d?.Id));
+
+        var duplicated = await DiscoveryTestKit.Expect(Http.PostAsync<QuestionDetailDto>($"{T}/{created.Id}/duplicate", null, setup.Token), HttpStatusCode.Created);
+        Assert.Equal((req.ImageUrl, req.AudioUrl, req.VideoUrl, modelId),
+            (duplicated.ImageUrl, duplicated.AudioUrl, duplicated.VideoUrl, duplicated.Model3d?.Id));
+
+        var edited = await DiscoveryTestKit.Expect(Http.PutAsync<QuestionDetailDto>(
+            $"{T}/{duplicated.Id}",
+            req with { AudioUrl = null, VideoUrl = "/files/video/thanh-nha-ho.mp4", Model3dId = null },
+            setup.Token));
+        Assert.Null(edited.AudioUrl);
+        Assert.Equal("/files/video/thanh-nha-ho.mp4", edited.VideoUrl);
+        Assert.Null(edited.Model3d);
     }
 }

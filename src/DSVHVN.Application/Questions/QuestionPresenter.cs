@@ -69,7 +69,8 @@ public sealed class QuestionPresenter(IAppDbContext db, LessonMaterialService ma
             q.LevelMin, q.LevelMax, levels, q.ImageUrl, q.Passage, q.PassageSource, shape.AnswerIsTrue, shape.Options, shape.Pairs, shape.Steps,
             shape.Blanks, shape.Distractors, shape.WordBank, shape.Statements, QuestionGrader.PartsTotal(type, q.Answers), images,
             q.Source, q.ReviewStatus, q.CreatedBy, q.Creator?.FullName, q.Creator?.Organization?.Name, q.AiGenerationId, q.ReviewedBy,
-            q.ReviewedAt, quizCount, access, q.CreatedAt, q.UpdatedAt);
+            q.ReviewedAt, quizCount, access, q.CreatedAt, q.UpdatedAt,
+            AudioUrl: q.AudioUrl, VideoUrl: q.VideoUrl, Model3d: QuestionShape.Model3dOf(q.HeritageModel));
     }
 
     /// <summary>Số bài kiểm tra chưa xóa đang dùng câu này; bài kiểm tra nháp đã xóa không còn giữ câu ở trạng thái chỉ đọc.</summary>

@@ -4,7 +4,7 @@ Sơ đồ thiết kế của DiViet lưu bằng PlantUML và DBML để xem lạ
 
 | Tệp | Nội dung |
 |---|---|
-| `dsvhvn.dbml` | Mô hình dữ liệu: 43 bảng, 69 khóa ngoại, 10 nhóm bảng, khớp snapshot migration |
+| `dsvhvn.dbml` | Mô hình dữ liệu: 64 bảng, 119 khóa ngoại, 4 mô-đun, sinh từ snapshot migration |
 | `erd-tong-quat.puml` | ERD tổng quát, chỉ có cột khóa |
 | `erd-chi-tiet.puml` | ERD đủ mọi cột |
 | `kien-truc-he-thong.puml` | Kiến trúc logic ba tầng (trình bày, ứng dụng, dữ liệu) và hệ thống ngoài; chi tiết máy chủ ở sơ đồ triển khai |

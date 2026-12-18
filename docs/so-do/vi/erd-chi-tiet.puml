@@ -37,624 +37,866 @@ skinparam package {
 }
 hide circle
 
-package "Nhóm 1 · Auth / Tổ chức" as pkg_1 #F4F0F7 {
-  entity organizations #E1D5E7 {
-    *id : bigint <<PK>>
-    --
-    *name : nvarchar(255)
-    address : nvarchar(500)
-    phone : nvarchar(20)
-    email : nvarchar(255)
-    created_at : datetime2(3)
-    updated_at : datetime2(3)
-    deleted_at : datetime2(3)
-  }
-  entity roles #E1D5E7 {
-    *id : int <<PK>>
-    --
-    code : nvarchar(50) <<UK>>
-    name : nvarchar(100)
-  }
-  entity users #E1D5E7 {
-    *id : bigint <<PK>>
-    --
-    organization_id : bigint <<FK>>
-    *role_id : int <<FK>>
-    username : nvarchar(100) <<UK>>
-    email : nvarchar(255) <<UK>>
-    password_hash : nvarchar(255)
-    *must_change_password : bit
-    full_name : nvarchar(255)
-    phone : nvarchar(20)
-    avatar_url : nvarchar(500)
-    status : user_status
-    last_login_at : datetime2(3)
-    created_at : datetime2(3)
-    updated_at : datetime2(3)
-    deleted_at : datetime2(3)
-  }
-  entity password_reset_tokens #E1D5E7 {
-    *id : bigint <<PK>>
-    --
-    *user_id : bigint <<FK>>
-    token_hash : nvarchar(255) <<UK>>
-    expires_at : datetime2(3)
-    used_at : datetime2(3)
-    created_at : datetime2(3)
-  }
-  entity audit_logs #E1D5E7 {
-    *id : bigint <<PK>>
-    --
-    *created_at : datetime2(3)
-    user_id : bigint <<FK>>
-    *actor_role : nvarchar(20)
-    *action : nvarchar(50)
-    *target_type : nvarchar(50)
-    target_id : bigint
-    old_value : nvarchar(max)
-    new_value : nvarchar(max)
-    ip_address : nvarchar(45)
-  }
-}
-
-package "Nhóm 2 · Lớp / Học sinh" as pkg_2 #FFEDF6 {
-  entity classes #FFCCE6 {
-    *id : bigint <<PK>>
-    --
-    *organization_id : bigint <<FK>>
-    *teacher_id : bigint <<FK>>
-    name : nvarchar(100)
-    *grade : tinyint
-    school_year : nvarchar(20)
-    created_at : datetime2(3)
-    updated_at : datetime2(3)
-    deleted_at : datetime2(3)
-  }
-  entity students #FFCCE6 {
-    *id : bigint <<PK>>
-    --
-    *class_id : bigint <<FK>>
-    *user_id : bigint <<FK, UK>>
-    student_code : nvarchar(20) <<UK>>
-    full_name : nvarchar(255)
-    *is_active : bit
-    created_at : datetime2(3)
-    updated_at : datetime2(3)
-    deleted_at : datetime2(3)
-  }
-  entity student_notifications #FFCCE6 {
-    *id : bigint <<PK>>
-    --
-    *student_id : bigint <<FK>>
-    *kind : nvarchar(20)
-    *lesson_id : bigint <<FK>>
-    quiz_id : bigint <<FK>>
-    {field} *title : nvarchar(300)
-    *body : nvarchar(800)
-    *sent_by : bigint <<FK>>
-    created_at : datetime2(3)
-    read_at : datetime2(3)
-  }
-}
-
-package "Nhóm 3 · Di sản" as pkg_3 #F0F7F0 {
-  entity provinces #D5E8D4 {
+package "Di sản" as pkg_1 #FEFAF3 {
+  entity provinces #FDF1DC {
     *id : int <<PK>>
     --
     code : nvarchar(10) <<UK>>
     name : nvarchar(100)
     region : nvarchar(50)
   }
-  entity heritages #D5E8D4 {
+  entity heritages #FDF1DC {
     *id : bigint <<PK>>
     --
-    province_id : int <<FK>>
-    name : nvarchar(255)
-    slug : nvarchar(255) <<UK>>
-    short_description : nvarchar(1000)
-    content : nvarchar(max)
-    heritage_type : heritage_type
-    recognition_level : recognition_level
-    recognized_year : int
     address : nvarchar(500)
+    content : nvarchar(max)
+    created_at : datetime2(3)
+    deleted_at : datetime2(3)
+    heritage_type : nvarchar(20)
     latitude : decimal(9,6)
     longitude : decimal(9,6)
+    name : nvarchar(255)
     place_id : nvarchar(255)
-    thumbnail_url : nvarchar(500)
-    status : content_status
+    province_id : int <<FK>>
+    recognition_level : nvarchar(20)
+    recognized_year : int
     search_name : nvarchar(260)
     search_text : nvarchar(max)
-    created_at : datetime2(3)
+    short_description : nvarchar(1000)
+    slug : nvarchar(255) <<UK>>
+    status : nvarchar(20)
+    thumbnail_url : nvarchar(500)
     updated_at : datetime2(3)
-    deleted_at : datetime2(3)
   }
-  entity timelines #D5E8D4 {
+  entity timelines #FDF1DC {
     *id : bigint <<PK>>
     --
+    description : nvarchar(max)
+    end_year : int
     *heritage_id : bigint <<FK>>
     name : nvarchar(255)
-    description : nvarchar(max)
+    sort_order : int
     start_year : int
-    end_year : int
-    sort_order : int
   }
-  entity events #D5E8D4 {
+  entity events #FDF1DC {
     *id : bigint <<PK>>
     --
-    *timeline_id : bigint <<FK>>
-    name : nvarchar(255)
     description : nvarchar(max)
-    *start_year : int
-    start_month : smallint
-    start_day : smallint
-    end_year : int
-    end_month : smallint
     end_day : smallint
+    end_month : smallint
+    end_year : int
+    name : nvarchar(255)
     sort_order : int
+    start_day : smallint
+    start_month : smallint
+    *start_year : int
+    *timeline_id : bigint <<FK>>
   }
-  entity media #D5E8D4 {
+  entity media #FDF1DC {
     *id : bigint <<PK>>
     --
-    heritage_id : bigint <<FK>>
-    event_id : bigint <<FK>>
-    media_type : nvarchar(20)
-    url : nvarchar(500)
     {field} caption : nvarchar(500)
     credit : nvarchar(255)
+    event_id : bigint <<FK>>
+    heritage_id : bigint <<FK>>
+    media_type : nvarchar(20)
     sort_order : int
+    url : nvarchar(500)
   }
-  entity heritage_references #D5E8D4 {
+  entity heritage_references #FDF1DC {
     *id : bigint <<PK>>
     --
     *heritage_id : bigint <<FK>>
+    source_type : nvarchar(50)
     {field} title : nvarchar(500)
     url : nvarchar(500)
-    source_type : nvarchar(50)
+  }
+  entity heritage_translations #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    address : nvarchar(500)
+    ai_generation_id : bigint <<FK>>
+    content : nvarchar(max)
+    *created_at : datetime2(3)
+    *heritage_id : bigint <<FK, UK>>
+    *is_outdated : bit
+    *language_code : nvarchar(20) <<UK>>
+    *name : nvarchar(255)
+    reviewed_at : datetime2(3)
+    reviewed_by : bigint <<FK>>
+    short_description : nvarchar(1000)
+    *status : nvarchar(20)
+    updated_at : datetime2(3)
+  }
+  entity timeline_translations #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *created_at : datetime2(3)
+    description : nvarchar(max)
+    *language_code : nvarchar(20) <<UK>>
+    *name : nvarchar(255)
+    *timeline_id : bigint <<FK, UK>>
+    updated_at : datetime2(3)
+  }
+  entity event_translations #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *created_at : datetime2(3)
+    description : nvarchar(max)
+    *event_id : bigint <<FK, UK>>
+    *language_code : nvarchar(20) <<UK>>
+    *name : nvarchar(255)
+    updated_at : datetime2(3)
+  }
+  entity media_translations #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    {field} *caption : nvarchar(500)
+    *created_at : datetime2(3)
+    *language_code : nvarchar(20) <<UK>>
+    *media_id : bigint <<FK, UK>>
+    updated_at : datetime2(3)
+  }
+  entity heritage_summaries #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    ai_generation_id : bigint <<FK>>
+    *created_at : datetime2(3)
+    *detailed_text : nvarchar(max)
+    *heritage_id : bigint <<FK, UK>>
+    *is_outdated : bit
+    *language_code : nvarchar(20) <<UK>>
+    reviewed_at : datetime2(3)
+    reviewed_by : bigint <<FK>>
+    *short_text : nvarchar(2000)
+    *status : nvarchar(20)
+    updated_at : datetime2(3)
+  }
+  entity heritage_narrations #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *audio_url : nvarchar(500)
+    *created_at : datetime2(3)
+    *duration_ms : int
+    *heritage_id : bigint <<FK, UK>>
+    *language_code : nvarchar(20) <<UK>>
+    *part : nvarchar(20) <<UK>>
+    *sentences : nvarchar(max)
+    *text_hash : char(64)
+    updated_at : datetime2(3)
+    *voice : nvarchar(100)
+  }
+  entity speech_clips #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *byte_size : int
+    *created_at : datetime2(3)
+    *duration_ms : int
+    *storage_key : varchar(500)
+    *text_hash : char(64) <<UK>>
+    *voice : varchar(100) <<UK>>
+  }
+  entity event_verifications #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *created_at : datetime2(3)
+    *event_id : bigint <<FK>>
+    {field} note : nvarchar(2000)
+    *recorded_by : bigint <<FK>>
+    *result : nvarchar(20)
+    *reviewer_name : nvarchar(255)
+    *verified_at : datetime2(3)
+  }
+  entity event_verification_references #FDF1DC {
+    *verification_id : bigint <<PK, FK>>
+    *reference_id : bigint <<PK, FK>>
+  }
+  entity reconstructions #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *created_at : datetime2(3)
+    *created_by : bigint <<FK>>
+    deleted_at : datetime2(3)
+    *heritage_id : bigint <<FK>>
+    heritage_model_id : bigint <<FK>>
+    *method : nvarchar(20)
+    {field} note : nvarchar(2000)
+    published_at : datetime2(3)
+    reviewed_at : datetime2(3)
+    reviewed_by : bigint <<FK>>
+    *status : nvarchar(20)
+    status_note : nvarchar(2000)
+    *target_period : nvarchar(255)
+    {field} *title : nvarchar(255)
+    updated_at : datetime2(3)
+  }
+  entity reconstruction_events #FDF1DC {
+    *reconstruction_id : bigint <<PK, FK>>
+    *event_id : bigint <<PK, FK>>
+  }
+  entity reconstruction_materials #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *created_at : datetime2(3)
+    file_url : nvarchar(500)
+    license_name : nvarchar(100)
+    *material_type : nvarchar(20)
+    {field} note : nvarchar(2000)
+    *reconstruction_id : bigint <<FK>>
+    source_name : nvarchar(255)
+    source_url : nvarchar(500)
+    {field} *title : nvarchar(255)
+  }
+  entity reconstruction_steps #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    completed_at : datetime2(3)
+    *name : nvarchar(255)
+    {field} note : nvarchar(2000)
+    *reconstruction_id : bigint <<FK, UK>>
+    result_image_url : nvarchar(500)
+    *sort_order : int <<UK>>
+    *status : nvarchar(20)
+  }
+  entity heritage_models #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *author : nvarchar(255)
+    *created_at : datetime2(3)
+    *credit : nvarchar(500)
+    deleted_at : datetime2(3)
+    *file_format : nvarchar(20)
+    *file_size_bytes : bigint
+    *file_url : nvarchar(500)
+    *heritage_id : bigint <<FK, UK>>
+    *license_name : nvarchar(100)
+    license_url : nvarchar(500)
+    poster_url : nvarchar(500)
+    reconstruction_id : bigint <<FK, UK>>
+    scene_config_json : nvarchar(max)
+    sort_order : int
+    source_url : nvarchar(500)
+    *status : nvarchar(20)
+    {field} title : nvarchar(255)
+    updated_at : datetime2(3)
+  }
+  entity guest_devices #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *created_at : datetime2(3)
+    *device_key : nvarchar(64) <<UK>>
+    *language_code : nvarchar(20)
+    last_seen_at : datetime2(3)
+    *location_allowed : bit
+    *platform : nvarchar(20)
+  }
+  entity guest_activities #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *activity_type : nvarchar(20)
+    *created_at : datetime2(3)
+    *guest_device_id : bigint <<FK>>
+    heritage_id : bigint <<FK>>
+    *language_code : nvarchar(20)
+    search_query : nvarchar(255)
+  }
+  entity ad_unlocks #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *ad_network : nvarchar(20) <<UK>>
+    ad_unit_id : nvarchar(100)
+    *expires_at : datetime2(3)
+    *guest_device_id : bigint <<FK>>
+    *heritage_id : bigint <<FK>>
+    *platform : nvarchar(20)
+    *transaction_id : nvarchar(255) <<UK>>
+    *unlocked_at : datetime2(3)
   }
 }
 
-package "Nhóm 4 · Bài học + AI" as pkg_4 #F2F7FE {
-  entity lessons #DAE8FC {
+package "Môn học và nội dung học" as pkg_2 #F6FAF6 {
+  entity grades #E6F2E6 {
+    *id : tinyint <<PK>>
+    --
+    *name : nvarchar(20)
+    *school_level : tinyint
+  }
+  entity subjects #E6F2E6 {
+    *id : int <<PK>>
+    --
+    created_at : datetime2(3)
+    *is_active : bit
+    *name : nvarchar(100) <<UK>>
+    *sort_order : int
+    updated_at : datetime2(3)
+  }
+  entity grade_subjects #E6F2E6 {
+    *id : int <<PK>>
+    --
+    *grade_id : tinyint <<FK, UK>>
+    *is_active : bit
+    *subject_id : int <<FK, UK>>
+  }
+  entity curriculum_topics #E6F2E6 {
+    *id : int <<PK>>
+    --
+    created_at : datetime2(3)
+    description : nvarchar(1000)
+    *grade_subject_id : int <<FK, UK>>
+    *group_title : nvarchar(255) <<UK>>
+    *is_active : bit
+    *local_province : bit
+    *sort_order : int
+    source_url : nvarchar(500)
+    {field} *title : nvarchar(255) <<UK>>
+    updated_at : datetime2(3)
+  }
+  entity heritage_curriculum_topics #E6F2E6 {
+    *heritage_id : bigint <<PK, FK>>
+    *topic_id : int <<PK, FK>>
+  }
+  entity lessons #E6F2E6 {
     *id : bigint <<PK>>
     --
-    *teacher_id : bigint <<FK>>
-    *class_id : bigint <<FK>>
-    {field} title : nvarchar(255)
-    summary : nvarchar(max)
-    key_points : nvarchar(max)
-    status : content_status
-    access_code : nvarchar(10) <<UK>>
     created_at : datetime2(3)
-    updated_at : datetime2(3)
+    curriculum_topic_id : int <<FK>>
     deleted_at : datetime2(3)
+    *grade_subject_id : int <<FK>>
+    key_points : nvarchar(max)
+    *organization_id : bigint <<FK>>
+    sample_note : nvarchar(500)
+    sample_requested_at : datetime2(3)
+    sample_reviewed_at : datetime2(3)
+    sample_reviewed_by : bigint <<FK>>
+    sample_status : nvarchar(20)
+    source_lesson_id : bigint <<FK>>
+    status : nvarchar(20)
+    summary : nvarchar(max)
+    *teacher_id : bigint <<FK>>
+    {field} title : nvarchar(255)
+    updated_at : datetime2(3)
   }
-  entity lesson_heritages #DAE8FC {
+  entity lesson_heritages #E6F2E6 {
     *lesson_id : bigint <<PK, FK>>
     *heritage_id : bigint <<PK, FK>>
   }
-  entity ai_generations #DAE8FC {
+  entity lesson_sections #E6F2E6 {
     *id : bigint <<PK>>
     --
-    task_type : ai_task_type
-    lesson_id : bigint <<FK>>
-    heritage_id : bigint <<FK>>
-    *requested_by : bigint <<FK>>
-    input_snapshot : nvarchar(max)
-    params : nvarchar(max)
-    model : nvarchar(100)
-    raw_output : nvarchar(max)
-    status : ai_task_status
-    error_message : nvarchar(1000)
-    created_at : datetime2(3)
-    completed_at : datetime2(3)
-  }
-  entity lesson_sections #DAE8FC {
-    *id : bigint <<PK>>
-    --
-    *lesson_id : bigint <<FK>>
-    *section_type : lesson_section_type
-    {field} title : nvarchar(255)
     body : nvarchar(max)
-    image_url : nvarchar(500)
-    milestone_year : int
-    event_id : bigint <<FK>>
-    source_citation : nvarchar(500)
-    *sort_order : int
     *created_at : datetime2(3)
-    updated_at : datetime2(3)
-  }
-}
-
-package "Nhóm 5 · Ngân hàng câu hỏi" as pkg_5 #FFF6ED {
-  entity questions #FFE6CC {
-    *id : bigint <<PK>>
-    --
-    *heritage_id : bigint <<FK>>
-    *created_by : bigint <<FK>>
-    ai_generation_id : bigint <<FK>>
-    content : nvarchar(max)
-    question_type : question_type
+    event_id : bigint <<FK>>
     image_url : nvarchar(500)
-    passage : nvarchar(max)
-    passage_source : nvarchar(500)
-    *level_min : tinyint
-    *level_max : tinyint
-    difficulty_level : difficulty_level
-    explanation : nvarchar(max)
-    source : question_source
-    review_status : review_status
-    reviewed_by : bigint <<FK>>
-    reviewed_at : datetime2(3)
-    created_at : datetime2(3)
-    updated_at : datetime2(3)
-    deleted_at : datetime2(3)
-  }
-  entity answers #FFE6CC {
-    *id : bigint <<PK>>
-    --
-    *question_id : bigint <<FK>>
-    content : nvarchar(1000)
-    image_url : nvarchar(500)
-    match_content : nvarchar(1000)
-    correct_position : tinyint
-    blank_index : tinyint
-    *is_correct : bit
-    sort_order : int
-  }
-}
-
-package "Nhóm 6 · Quiz" as pkg_6 #FFFAED {
-  entity quizzes #FFF2CC {
-    *id : bigint <<PK>>
-    --
     *lesson_id : bigint <<FK>>
-    *created_by : bigint <<FK>>
-    name : nvarchar(255)
-    access_code : nvarchar(10) <<UK>>
-    description : nvarchar(max)
-    difficulty_level : difficulty_level
-    time_limit_minutes : int
-    open_at : datetime2(3)
-    close_at : datetime2(3)
-    *shuffle_questions : bit
-    *show_answers_after_submit : bit
-    total_point : decimal(6,2)
-    status : quiz_status
-    published_at : datetime2(3)
-    created_at : datetime2(3)
+    milestone_year : int
+    *section_type : nvarchar(20)
+    *sort_order : int
+    source_citation : nvarchar(500)
+    {field} title : nvarchar(255)
     updated_at : datetime2(3)
-    deleted_at : datetime2(3)
   }
-  entity quiz_questions #FFF2CC {
+  entity learning_resources #E6F2E6 {
+    *id : bigint <<PK>>
+    --
+    alt_text : nvarchar(500)
+    camera_orbit : nvarchar(64)
+    *created_at : datetime2(3)
+    *created_by : bigint <<FK>>
+    credit : nvarchar(500)
+    deleted_at : datetime2(3)
+    end_second : int
+    file_url : nvarchar(500)
+    heritage_model_id : bigint <<FK>>
+    media_id : bigint <<FK>>
+    organization_id : bigint <<FK>>
+    *resource_type : nvarchar(20)
+    start_second : int
+    {field} *title : nvarchar(255)
+    updated_at : datetime2(3)
+  }
+  entity lesson_section_resources #E6F2E6 {
+    *section_id : bigint <<PK, FK>>
+    *resource_id : bigint <<PK, FK>>
+    --
+    *sort_order : int <<UK>>
+  }
+  entity question_resources #E6F2E6 {
+    *question_id : bigint <<PK, FK>>
+    *resource_id : bigint <<PK, FK>>
+    --
+    *sort_order : int <<UK>>
+  }
+  entity ai_generations #E6F2E6 {
+    *id : bigint <<PK>>
+    --
+    completed_at : datetime2(3)
+    created_at : datetime2(3)
+    error_message : nvarchar(1000)
+    heritage_id : bigint <<FK>>
+    input_snapshot : nvarchar(max)
+    lesson_id : bigint <<FK>>
+    model : nvarchar(100)
+    params : nvarchar(max)
+    raw_output : nvarchar(max)
+    *requested_by : bigint <<FK>>
+    status : nvarchar(20)
+    task_type : nvarchar(30)
+  }
+  entity quizzes #E6F2E6 {
+    *id : bigint <<PK>>
+    --
+    created_at : datetime2(3)
+    *created_by : bigint <<FK>>
+    deleted_at : datetime2(3)
+    description : nvarchar(max)
+    difficulty_level : nvarchar(20)
+    *lesson_id : bigint <<FK>>
+    name : nvarchar(255)
+    published_at : datetime2(3)
+    *show_answers_after_submit : bit
+    *shuffle_questions : bit
+    status : nvarchar(20)
+    time_limit_minutes : int
+    total_point : decimal(6,2)
+    updated_at : datetime2(3)
+  }
+  entity quiz_questions #E6F2E6 {
     *quiz_id : bigint <<PK, FK>>
     *question_id : bigint <<PK, FK>>
     --
     point : decimal(5,2)
     sort_order : int
   }
+  entity questions #E6F2E6 {
+    *id : bigint <<PK>>
+    --
+    ai_generation_id : bigint <<FK>>
+    content : nvarchar(max)
+    created_at : datetime2(3)
+    *created_by : bigint <<FK>>
+    deleted_at : datetime2(3)
+    difficulty_level : nvarchar(20)
+    explanation : nvarchar(max)
+    *heritage_id : bigint <<FK>>
+    image_url : nvarchar(500)
+    *level_max : tinyint
+    *level_min : tinyint
+    passage : nvarchar(max)
+    passage_source : nvarchar(500)
+    question_type : nvarchar(20)
+    review_status : nvarchar(20)
+    reviewed_at : datetime2(3)
+    reviewed_by : bigint <<FK>>
+    source : nvarchar(20)
+    updated_at : datetime2(3)
+  }
+  entity answers #E6F2E6 {
+    *id : bigint <<PK>>
+    --
+    blank_index : tinyint
+    content : nvarchar(1000)
+    correct_position : tinyint
+    image_url : nvarchar(500)
+    *is_correct : bit
+    match_content : nvarchar(1000)
+    *question_id : bigint <<FK>>
+    sort_order : int
+  }
 }
 
-package "Nhóm 7 · Làm bài / Kết quả" as pkg_7 #E3F5F6 {
-  entity attempts #B0E3E6 {
+package "Lớp học, học và thi" as pkg_3 #F6F9FD {
+  entity school_years #E4EEF9 {
     *id : bigint <<PK>>
     --
-    *quiz_id : bigint <<FK, UK>>
-    *student_id : bigint <<FK, UK>>
-    started_at : datetime2(3)
-    submitted_at : datetime2(3)
-    duration_seconds : int
-    score : decimal(6,2)
-    total_point : decimal(6,2)
-    correct_count : int
-    total_questions : int
-    status : attempt_status
+    created_at : datetime2(3)
+    *end_date : date
+    *name : nvarchar(20) <<UK>>
+    *organization_id : bigint <<FK, UK>>
+    *start_date : date
+    *status : nvarchar(20)
+    updated_at : datetime2(3)
   }
-  entity attempt_answers #B0E3E6 {
+  entity classes #E4EEF9 {
     *id : bigint <<PK>>
     --
-    *attempt_id : bigint <<FK, UK>>
-    *question_id : bigint <<FK, UK>>
+    created_at : datetime2(3)
+    deleted_at : datetime2(3)
+    *grade : tinyint <<FK>>
+    name : nvarchar(100)
+    *organization_id : bigint <<FK>>
+    *school_year_id : bigint <<FK>>
+    *teacher_id : bigint <<FK>>
+    updated_at : datetime2(3)
+  }
+  entity students #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    created_at : datetime2(3)
+    deleted_at : datetime2(3)
+    full_name : nvarchar(255)
+    *is_active : bit
+    *organization_id : bigint <<FK>>
+    student_code : nvarchar(20) <<UK>>
+    updated_at : datetime2(3)
+    *user_id : bigint <<FK, UK>>
+  }
+  entity enrollments #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    *class_id : bigint <<FK, UK>>
+    *enrolled_at : datetime2(3)
+    left_at : datetime2(3)
+    *status : nvarchar(20)
+    *student_id : bigint <<FK, UK>>
+  }
+  entity teaching_assignments #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    *assigned_at : datetime2(3)
+    *class_id : bigint <<FK, UK>>
+    *grade_subject_id : int <<FK, UK>>
+    *teacher_id : bigint <<FK>>
+  }
+  entity teaching_plans #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    created_at : datetime2(3)
+    *created_by : bigint <<FK>>
+    *grade_subject_id : int <<FK, UK>>
+    *school_year_id : bigint <<FK, UK>>
+    updated_at : datetime2(3)
+  }
+  entity planned_lessons #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    *lesson_id : bigint <<FK, UK>>
+    *requires_previous : bit
+    *sort_order : int
+    *teaching_plan_id : bigint <<FK, UK>>
+  }
+  entity assigned_lessons #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    access_code : nvarchar(10) <<UK>>
+    *assigned_at : datetime2(3)
+    *assigned_by : bigint <<FK>>
+    *class_id : bigint <<FK, UK>>
+    due_at : datetime2(3)
+    notified_at : datetime2(3)
+    open_at : datetime2(3)
+    *planned_lesson_id : bigint <<FK, UK>>
+  }
+  entity quiz_sessions #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    access_code : nvarchar(10) <<UK>>
+    *assigned_lesson_id : bigint <<FK, UK>>
+    close_at : datetime2(3)
+    *created_at : datetime2(3)
+    open_at : datetime2(3)
+    *quiz_id : bigint <<FK, UK>>
+    *status : nvarchar(20)
+  }
+  entity attempts #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    correct_count : int
+    duration_seconds : int
+    *quiz_id : bigint <<FK>>
+    *quiz_session_id : bigint <<FK, UK>>
+    score : decimal(6,2)
+    started_at : datetime2(3)
+    status : nvarchar(20)
+    *student_id : bigint <<FK, UK>>
+    submitted_at : datetime2(3)
+    total_point : decimal(6,2)
+    total_questions : int
+  }
+  entity attempt_answers #E4EEF9 {
+    *id : bigint <<PK>>
+    --
     answer_id : bigint <<FK>>
-    *is_correct : bit
-    *parts_total : smallint
-    *parts_correct : smallint
-    point_earned : decimal(5,2)
     answered_at : datetime2(3)
+    *attempt_id : bigint <<FK, UK>>
+    *is_correct : bit
+    *parts_correct : smallint
+    *parts_total : smallint
+    point_earned : decimal(5,2)
+    *question_id : bigint <<FK, UK>>
     *try_count : tinyint
   }
-  entity attempt_answer_parts #B0E3E6 {
+  entity attempt_answer_parts #E4EEF9 {
     *id : bigint <<PK>>
     --
-    *attempt_answer_id : bigint <<FK, UK>>
     answer_id : bigint <<FK, UK>>
+    *attempt_answer_id : bigint <<FK, UK>>
     blank_index : tinyint <<UK>>
-    selected_answer_id : bigint <<FK>>
-    selected_position : tinyint
-    selected_bool : bit
-    response_text : nvarchar(255)
     *is_correct : bit
+    response_text : nvarchar(255)
+    selected_answer_id : bigint <<FK>>
+    selected_bool : bit
+    selected_position : tinyint
   }
-  entity lesson_completions #B0E3E6 {
+  entity lesson_visits #E4EEF9 {
     *id : bigint <<PK>>
     --
-    *student_id : bigint <<FK, UK>>
-    *lesson_id : bigint <<FK, UK>>
-    *completed_at : datetime2(3)
-  }
-  entity lesson_visits #B0E3E6 {
-    *id : bigint <<PK>>
-    --
-    *student_id : bigint <<FK, UK>>
-    *lesson_id : bigint <<FK, UK>>
     *first_opened_at : datetime2(3)
     *last_opened_at : datetime2(3)
+    *lesson_id : bigint <<FK, UK>>
+    *student_id : bigint <<FK, UK>>
+  }
+  entity lesson_completions #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    *completed_at : datetime2(3)
+    *lesson_id : bigint <<FK, UK>>
+    *student_id : bigint <<FK, UK>>
+  }
+  entity student_notifications #E4EEF9 {
+    *id : bigint <<PK>>
+    --
+    assigned_lesson_id : bigint <<FK>>
+    *body : nvarchar(800)
+    created_at : datetime2(3)
+    *kind : nvarchar(20)
+    *lesson_id : bigint <<FK>>
+    quiz_id : bigint <<FK>>
+    read_at : datetime2(3)
+    *sent_by : bigint <<FK>>
+    *student_id : bigint <<FK>>
+    {field} *title : nvarchar(300)
   }
 }
 
-package "Nhóm 8 · Thanh toán" as pkg_8 #FDEEED {
-  entity plans #F8CECC {
-    *id : int <<PK>>
-    --
-    name : nvarchar(100) <<UK>>
-    price : decimal(12,2)
-    duration_days : int
-    max_teachers : int
-    max_ai_requests : int
-    *is_active : bit
-  }
-  entity subscriptions #F8CECC {
+package "Trường, tài khoản và gói dịch vụ" as pkg_4 #F9F9F9 {
+  entity organizations #EFEFEF {
     *id : bigint <<PK>>
     --
-    *organization_id : bigint <<FK, UK>>
-    *plan_id : int <<FK>>
-    start_date : date
-    end_date : date
-    status : subscription_status
+    address : nvarchar(500)
     created_at : datetime2(3)
+    deleted_at : datetime2(3)
+    email : nvarchar(255)
+    *name : nvarchar(255)
+    phone : nvarchar(20)
+    updated_at : datetime2(3)
   }
-  entity invoices #F8CECC {
-    *id : bigint <<PK>>
-    --
-    *organization_id : bigint <<FK>>
-    *subscription_id : bigint <<FK>>
-    invoice_number : nvarchar(50) <<UK>>
-    amount : decimal(12,2)
-    description : nvarchar(500)
-    status : invoice_status
-    issued_at : datetime2(3)
-    due_at : datetime2(3)
-  }
-  entity payment_providers #F8CECC {
+  entity roles #EFEFEF {
     *id : int <<PK>>
     --
     code : nvarchar(50) <<UK>>
     name : nvarchar(100)
-    *is_active : bit
   }
-  entity payments #F8CECC {
+  entity users #EFEFEF {
     *id : bigint <<PK>>
     --
+    avatar_url : nvarchar(500)
+    created_at : datetime2(3)
+    deleted_at : datetime2(3)
+    email : nvarchar(255) <<UK>>
+    full_name : nvarchar(255)
+    last_login_at : datetime2(3)
+    *must_change_password : bit
+    organization_id : bigint <<FK>>
+    password_hash : nvarchar(255)
+    phone : nvarchar(20)
+    *role_id : int <<FK>>
+    status : nvarchar(20)
+    updated_at : datetime2(3)
+    username : nvarchar(100) <<UK>>
+  }
+  entity password_reset_tokens #EFEFEF {
+    *id : bigint <<PK>>
+    --
+    created_at : datetime2(3)
+    expires_at : datetime2(3)
+    token_hash : nvarchar(255) <<UK>>
+    used_at : datetime2(3)
+    *user_id : bigint <<FK>>
+  }
+  entity audit_logs #EFEFEF {
+    *id : bigint <<PK>>
+    --
+    *action : nvarchar(50)
+    *actor_role : nvarchar(20)
+    *created_at : datetime2(3)
+    ip_address : nvarchar(45)
+    new_value : nvarchar(max)
+    old_value : nvarchar(max)
+    target_id : bigint
+    *target_type : nvarchar(50)
+    user_id : bigint <<FK>>
+  }
+  entity plans #EFEFEF {
+    *id : int <<PK>>
+    --
+    duration_days : int
+    *is_active : bit
+    max_ai_requests : int
+    max_teachers : int
+    name : nvarchar(100) <<UK>>
+    price : decimal(12,2)
+  }
+  entity subscriptions #EFEFEF {
+    *id : bigint <<PK>>
+    --
+    created_at : datetime2(3)
+    end_date : date
+    *organization_id : bigint <<FK, UK>>
+    *plan_id : int <<FK>>
+    start_date : date
+    status : nvarchar(20)
+  }
+  entity invoices #EFEFEF {
+    *id : bigint <<PK>>
+    --
+    amount : decimal(12,2)
+    description : nvarchar(500)
+    due_at : datetime2(3)
+    invoice_number : nvarchar(50) <<UK>>
+    issued_at : datetime2(3)
+    *organization_id : bigint <<FK>>
+    status : nvarchar(20)
+    *subscription_id : bigint <<FK>>
+  }
+  entity payments #EFEFEF {
+    *id : bigint <<PK>>
+    --
+    amount : decimal(12,2)
+    created_at : datetime2(3)
     *invoice_id : bigint <<FK, UK>>
+    paid_at : datetime2(3)
     *provider_id : int <<FK, UK>>
     provider_transaction_id : nvarchar(255) <<UK>>
-    amount : decimal(12,2)
-    status : payment_status
     raw_response : nvarchar(max)
-    paid_at : datetime2(3)
-    created_at : datetime2(3)
+    status : nvarchar(20)
+  }
+  entity payment_providers #EFEFEF {
+    *id : int <<PK>>
+    --
+    code : nvarchar(50) <<UK>>
+    *is_active : bit
+    name : nvarchar(100)
   }
 }
 
-package "Nhóm 9 · Đa ngôn ngữ và 3D" as pkg_9 #F7F6F6 {
-  entity heritage_translations #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *heritage_id : bigint <<FK, UK>>
-    *language_code : language_code <<UK>>
-    *name : nvarchar(255)
-    short_description : nvarchar(1000)
-    content : nvarchar(max)
-    address : nvarchar(500)
-    *status : translation_status
-    *is_outdated : bit
-    ai_generation_id : bigint <<FK>>
-    reviewed_by : bigint <<FK>>
-    reviewed_at : datetime2(3)
-    *created_at : datetime2(3)
-    updated_at : datetime2(3)
-  }
-  entity timeline_translations #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *timeline_id : bigint <<FK, UK>>
-    *language_code : language_code <<UK>>
-    *name : nvarchar(255)
-    description : nvarchar(max)
-    *created_at : datetime2(3)
-    updated_at : datetime2(3)
-  }
-  entity event_translations #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *event_id : bigint <<FK, UK>>
-    *language_code : language_code <<UK>>
-    *name : nvarchar(255)
-    description : nvarchar(max)
-    *created_at : datetime2(3)
-    updated_at : datetime2(3)
-  }
-  entity media_translations #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *media_id : bigint <<FK, UK>>
-    *language_code : language_code <<UK>>
-    {field} *caption : nvarchar(500)
-    *created_at : datetime2(3)
-    updated_at : datetime2(3)
-  }
-  entity heritage_summaries #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *heritage_id : bigint <<FK, UK>>
-    *language_code : language_code <<UK>>
-    *short_text : nvarchar(2000)
-    *detailed_text : nvarchar(max)
-    *status : translation_status
-    *is_outdated : bit
-    ai_generation_id : bigint <<FK>>
-    reviewed_by : bigint <<FK>>
-    reviewed_at : datetime2(3)
-    *created_at : datetime2(3)
-    updated_at : datetime2(3)
-  }
-  entity heritage_models #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *heritage_id : bigint <<FK, UK>>
-    {field} title : nvarchar(255)
-    *file_url : nvarchar(500)
-    *file_format : model_format
-    *file_size_bytes : bigint
-    poster_url : nvarchar(500)
-    *license_name : nvarchar(100)
-    license_url : nvarchar(500)
-    *author : nvarchar(255)
-    source_url : nvarchar(500)
-    *credit : nvarchar(500)
-    *status : content_status
-    sort_order : int
-    *created_at : datetime2(3)
-    updated_at : datetime2(3)
-    deleted_at : datetime2(3)
-  }
-  entity heritage_narrations #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *heritage_id : bigint <<FK, UK>>
-    *language_code : language_code <<UK>>
-    *text_hash : char(64)
-    *audio_url : nvarchar(500)
-    *duration_ms : int
-    *sentences : nvarchar(max)
-    *voice : nvarchar(100)
-    *created_at : datetime2(3)
-    updated_at : datetime2(3)
-  }
-  entity speech_clips #E7E6E6 {
-    *id : bigint <<PK>>
-    --
-    *text_hash : char(64) <<UK>>
-    *voice : varchar(100) <<UK>>
-    *storage_key : varchar(500)
-    *duration_ms : int
-    *byte_size : int
-    *created_at : datetime2(3)
-  }
-}
-
-package "Nhóm 10 · Khách tham quan và quảng cáo" as pkg_10 #F8EFF3 {
-  entity guest_devices #EAD1DC {
-    *id : bigint <<PK>>
-    --
-    *device_key : nvarchar(64) <<UK>>
-    *platform : client_platform
-    *language_code : language_code
-    *location_allowed : bit
-    *created_at : datetime2(3)
-    last_seen_at : datetime2(3)
-  }
-  entity guest_activities #EAD1DC {
-    *id : bigint <<PK>>
-    --
-    *guest_device_id : bigint <<FK>>
-    *activity_type : guest_activity_type
-    heritage_id : bigint <<FK>>
-    search_query : nvarchar(255)
-    *language_code : language_code
-    *created_at : datetime2(3)
-  }
-  entity ad_unlocks #EAD1DC {
-    *id : bigint <<PK>>
-    --
-    *guest_device_id : bigint <<FK>>
-    *heritage_id : bigint <<FK>>
-    *platform : client_platform
-    *ad_network : ad_network <<UK>>
-    *transaction_id : nvarchar(255) <<UK>>
-    ad_unit_id : nvarchar(100)
-    *unlocked_at : datetime2(3)
-    *expires_at : datetime2(3)
-  }
-}
-
-organizations |o--o{ users
-roles ||--o{ users
-users ||--o{ password_reset_tokens
 users |o--o{ audit_logs
-organizations ||--o{ classes
-users ||--o{ classes
-classes ||--o{ students
-users ||--o| students
-provinces |o--o{ heritages
-heritages ||--o{ timelines
-timelines ||--o{ events
-heritages |o--o{ media
-events |o--o{ media
-heritages ||--o{ heritage_references
-users ||--o{ lessons
-classes ||--o{ lessons
-lessons ||--o{ lesson_heritages
-heritages ||--o{ lesson_heritages
-lessons |o--o{ ai_generations
-users ||--o{ ai_generations
-heritages ||--o{ questions
-users ||--o{ questions
-ai_generations |o--o{ questions
-users |o--o{ questions
-questions ||--o{ answers
-lessons ||--o{ quizzes
-users ||--o{ quizzes
-quizzes ||--o{ quiz_questions
-questions ||--o{ quiz_questions
-quizzes ||--o{ attempts
-students ||--o{ attempts
-attempts ||--o{ attempt_answers
-questions ||--o{ attempt_answers
-answers |o--o{ attempt_answers
-organizations ||--o{ subscriptions
-plans ||--o{ subscriptions
 organizations ||--o{ invoices
 subscriptions ||--o{ invoices
 invoices ||--o{ payments
 payment_providers ||--o{ payments
-heritages |o--o{ ai_generations
-lessons ||--o{ lesson_sections
-events |o--o{ lesson_sections
-attempt_answers ||--o{ attempt_answer_parts
-answers |o--o{ attempt_answer_parts
-answers |o--o{ attempt_answer_parts
-heritages ||--o{ heritage_translations
-ai_generations |o--o{ heritage_translations
-users |o--o{ heritage_translations
-timelines ||--o{ timeline_translations
-events ||--o{ event_translations
-media ||--o{ media_translations
-heritages ||--o{ heritage_summaries
-ai_generations |o--o{ heritage_summaries
-users |o--o{ heritage_summaries
-heritages ||--o{ heritage_models
-heritages ||--o{ heritage_narrations
-guest_devices ||--o{ guest_activities
-heritages |o--o{ guest_activities
+organizations ||--o{ subscriptions
+plans ||--o{ subscriptions
+classes ||--o{ enrollments
+students ||--o{ enrollments
+grades ||--o{ classes
+organizations ||--o{ classes
+school_years ||--o{ classes
+users ||--o{ classes
+organizations ||--o{ school_years
+organizations ||--o{ students
+users ||--o| students
+classes ||--o{ teaching_assignments
+grade_subjects ||--o{ teaching_assignments
+users ||--o{ teaching_assignments
+grade_subjects ||--o{ curriculum_topics
+grades ||--o{ grade_subjects
+subjects ||--o{ grade_subjects
+heritages ||--o{ heritage_curriculum_topics
+curriculum_topics ||--o{ heritage_curriculum_topics
 guest_devices ||--o{ ad_unlocks
 heritages ||--o{ ad_unlocks
-students ||--o{ student_notifications
+guest_devices ||--o{ guest_activities
+heritages |o--o{ guest_activities
+events ||--o{ event_translations
+events ||--o{ event_verifications
+users ||--o{ event_verifications
+heritage_references ||--o{ event_verification_references
+event_verifications ||--o{ event_verification_references
+provinces |o--o{ heritages
+heritages ||--o{ heritage_models
+reconstructions |o--o{ heritage_models
+heritages ||--o{ heritage_narrations
+heritages ||--o{ heritage_references
+ai_generations |o--o{ heritage_summaries
+heritages ||--o{ heritage_summaries
+users |o--o{ heritage_summaries
+ai_generations |o--o{ heritage_translations
+heritages ||--o{ heritage_translations
+users |o--o{ heritage_translations
+events |o--o{ media
+heritages |o--o{ media
+media ||--o{ media_translations
+users ||--o{ reconstructions
+heritages ||--o{ reconstructions
+heritage_models |o--o{ reconstructions
+users |o--o{ reconstructions
+events ||--o{ reconstruction_events
+reconstructions ||--o{ reconstruction_events
+reconstructions ||--o{ reconstruction_materials
+reconstructions ||--o{ reconstruction_steps
+heritages ||--o{ timelines
+timelines ||--o{ events
+timelines ||--o{ timeline_translations
+users ||--o{ password_reset_tokens
+organizations |o--o{ users
+roles ||--o{ users
+heritages |o--o{ ai_generations
+lessons |o--o{ ai_generations
+users ||--o{ ai_generations
+users ||--o{ assigned_lessons
+classes ||--o{ assigned_lessons
+planned_lessons ||--o{ assigned_lessons
+curriculum_topics |o--o{ lessons
+grade_subjects ||--o{ lessons
+organizations ||--o{ lessons
+users |o--o{ lessons
+lessons |o--o{ lessons
+users ||--o{ lessons
+lessons ||--o{ lesson_completions
+students ||--o{ lesson_completions
+heritages ||--o{ lesson_heritages
+lessons ||--o{ lesson_heritages
+events |o--o{ lesson_sections
+lessons ||--o{ lesson_sections
+lessons ||--o{ lesson_visits
+students ||--o{ lesson_visits
+lessons ||--o{ planned_lessons
+teaching_plans ||--o{ planned_lessons
+users ||--o{ teaching_plans
+grade_subjects ||--o{ teaching_plans
+school_years ||--o{ teaching_plans
+assigned_lessons |o--o{ student_notifications
 lessons ||--o{ student_notifications
 quizzes |o--o{ student_notifications
 users ||--o{ student_notifications
-students ||--o{ lesson_completions
-lessons ||--o{ lesson_completions
-students ||--o{ lesson_visits
-lessons ||--o{ lesson_visits
+students ||--o{ student_notifications
+questions ||--o{ answers
+ai_generations |o--o{ questions
+users ||--o{ questions
+heritages ||--o{ questions
+users |o--o{ questions
+quizzes ||--o{ attempts
+quiz_sessions ||--o{ attempts
+students ||--o{ attempts
+answers |o--o{ attempt_answers
+attempts ||--o{ attempt_answers
+questions ||--o{ attempt_answers
+answers |o--o{ attempt_answer_parts
+attempt_answers ||--o{ attempt_answer_parts
+answers |o--o{ attempt_answer_parts
+users ||--o{ quizzes
+lessons ||--o{ quizzes
+questions ||--o{ quiz_questions
+quizzes ||--o{ quiz_questions
+assigned_lessons ||--o{ quiz_sessions
+quizzes ||--o{ quiz_sessions
+users ||--o{ learning_resources
+heritage_models |o--o{ learning_resources
+media |o--o{ learning_resources
+organizations |o--o{ learning_resources
+learning_resources ||--o{ lesson_section_resources
+lesson_sections ||--o{ lesson_section_resources
+questions ||--o{ question_resources
+learning_resources ||--o{ question_resources
 
 @enduml

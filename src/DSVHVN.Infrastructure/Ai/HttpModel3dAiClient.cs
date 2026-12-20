@@ -41,17 +41,26 @@ public sealed class HttpModel3dAiClient(HttpClient http, IOptions<AiOptions> opt
         {
             using var response = await http.SendAsync(message, ct);
             if (!response.IsSuccessStatusCode)
-                return await fallback.GenerateSceneAsync(request, correlationId, ct);
+            {
+                var err = await response.Content.ReadAsStringAsync(ct);
+                var shortErr = err.Length > 140 ? err[..140] : err;
+                var fb = await fallback.GenerateSceneAsync(request, correlationId, ct);
+                return fb with { FallbackReason = $"HTTP {(int)response.StatusCode}: {shortErr}" };
+            }
 
             var payload = await response.Content.ReadFromJsonAsync<AiGenerate3dResult>(Json, ct);
             if (payload is null || HeritageModelRules.ExtractThreeJsTemplate(payload.SceneConfigJson) is null)
-                return await fallback.GenerateSceneAsync(request, correlationId, ct);
+            {
+                var fb = await fallback.GenerateSceneAsync(request, correlationId, ct);
+                return fb with { FallbackReason = "Phản hồi AI thiếu sceneConfigJson hợp lệ" };
+            }
 
-            return payload with { UsedFallback = false };
+            return payload with { UsedFallback = false, FallbackReason = null };
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            return await fallback.GenerateSceneAsync(request, correlationId, ct);
+            var fb = await fallback.GenerateSceneAsync(request, correlationId, ct);
+            return fb with { FallbackReason = $"{ex.GetType().Name}: {ex.Message}" };
         }
     }
 }

@@ -17,7 +17,8 @@ public sealed record AiGenerate3dResult(
     string SuggestedTitle,
     string Model,
     AiUsage Usage,
-    bool UsedFallback = false);
+    bool UsedFallback = false,
+    string? FallbackReason = null);
 
 /// <summary>Cổng gọi Dịch vụ AI để sinh mô hình 3D Three.js (bản thật gọi FastAPI/Gemini Vision; bản dự phòng tự tổng hợp hình khối theo di sản).</summary>
 public interface IModel3dAiClient

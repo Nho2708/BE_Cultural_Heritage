@@ -87,7 +87,9 @@ public sealed class Model3dAiService(IAppDbContext db, IModel3dAiClient ai, Time
             await db.SaveChangesAsync(ct);
 
             var note = result.UsedFallback
-                ? "Dịch vụ AI từ xa chưa hỗ trợ sinh 3D Vision nên hệ thống đã tự tổng hợp mô hình khối kiến trúc riêng dựa trên thông tin & mô tả di sản."
+                ? (string.IsNullOrWhiteSpace(result.FallbackReason)
+                    ? "Dịch vụ AI từ xa chưa hỗ trợ sinh 3D Vision nên hệ thống đã tự tổng hợp mô hình khối kiến trúc riêng dựa trên thông tin & mô tả di sản."
+                    : $"Không gọi được AI Vision ({result.FallbackReason}) nên hệ thống dùng mô hình dự phòng.")
                 : "Đã sinh mô hình 3D riêng bằng AI dựa trên ảnh và thông tin di sản.";
 
             return new Generate3dSceneResponse(

@@ -37,6 +37,9 @@ public static class MessageCodes
     public const string LessonDuplicated = "LESSON_DUPLICATED";
     public const string LessonCodeInvalid = "LESSON_CODE_INVALID";
     public const string LessonCodeBlocked = "LESSON_CODE_BLOCKED";
+    public const string LessonLocked = "LESSON_LOCKED";
+    public const string LessonNotOpenYet = "LESSON_NOT_OPEN_YET";
+    public const string LessonAssigned = "LESSON_ASSIGNED";
     public const string LessonSampleRequested = "LESSON_SAMPLE_REQUESTED";
     public const string LessonSampleWithdrawn = "LESSON_SAMPLE_WITHDRAWN";
     public const string LessonSampleApproved = "LESSON_SAMPLE_APPROVED";
@@ -244,17 +247,42 @@ public static class Messages
     public static AppMessage PlanRequired(string action) => new(MessageCodes.PlanRequired,
         $"Không thể {action}. Gói dịch vụ của trường đã hết hiệu lực hoặc chưa có gói. Học sinh vẫn học bài và làm bài kiểm tra đã phát hành bình thường.");
 
-    /// <summary>Xuất bản bài học lần đầu: hiện mã bài học để đưa cho lớp.</summary>
-    public static AppMessage LessonPublished(string code, string className) => new(MessageCodes.LessonPublished,
-        $"Đã xuất bản bài học. Mã bài học: {code}. Hãy đưa mã hoặc đường dẫn cho học sinh lớp {className}.");
+    /// <summary>
+    /// Xuất bản bài học. Bài đã giao cho lớp (dữ liệu cũ, hoặc giao lại sau khi lưu trữ) thì nhắc mã của từng lớp; chưa giao lớp nào thì nhắc bấm "Giao cho lớp".
+    /// </summary>
+    public static AppMessage LessonPublished(IReadOnlyList<(string ClassName, string Code)> codes) => new(MessageCodes.LessonPublished, codes.Count == 0
+        ? "Đã xuất bản bài học. Hãy bấm \"Giao cho lớp\" để chọn lớp học bài này; mỗi lớp sẽ có mã bài học riêng."
+        : "Đã xuất bản bài học. " + string.Join(" ", codes.Select(c => $"Mã bài học của lớp {c.ClassName}: {c.Code}.")) + " Hãy đưa mã hoặc đường dẫn cho học sinh của lớp.");
+
+    /// <summary>Giao bài cho lớp xong: mã bài học riêng của từng lớp vừa giao, và số lớp đã được giao từ trước (bỏ qua).</summary>
+    public static AppMessage LessonAssigned(IReadOnlyList<(string ClassName, string Code)> codes, int alreadyAssigned)
+    {
+        var text = codes.Count == 0
+            ? "Các lớp đã chọn đều đã được giao bài này."
+            : $"Đã giao bài cho {codes.Count} lớp. " + string.Join(" ", codes.Select(c => $"Mã bài học của lớp {c.ClassName}: {c.Code}."));
+        if (codes.Count > 0 && alreadyAssigned > 0) text += $" Bỏ qua {alreadyAssigned} lớp đã được giao từ trước.";
+        return new AppMessage(MessageCodes.LessonAssigned, text);
+    }
+
+    /// <summary>Lớp được chọn để giao bài không hợp lệ: khác khối, khác năm học, khác trường hoặc không phải lớp giáo viên dạy.</summary>
+    public static AppMessage LessonAssignClassInvalid(string className, string reason) =>
+        Invalid("Lớp được giao", $"lớp {className} {reason}");
+
+    /// <summary>Học sinh mở bài có "phải học xong bài trước" khi chưa học xong bài liền trước của lớp: nêu tên bài trước.</summary>
+    public static AppMessage LessonLocked(string? previousTitle) => new(MessageCodes.LessonLocked,
+        $"Em cần học xong bài \"{previousTitle}\" trước rồi mới mở được bài này.");
+
+    /// <summary>Học sinh mở bài trước giờ thầy cô hẹn mở cho lớp.</summary>
+    public static AppMessage LessonNotOpenYet(DateTime openAt) => new(MessageCodes.LessonNotOpenYet,
+        $"Bài học chưa mở. Thầy cô hẹn mở bài cho lớp em lúc {Domain.Rules.QuizRules.FormatVietnamTime(openAt)}.");
 
     /// <summary>
     /// Nhân bản bài học sang lớp khác xong. Khi chép kèm bài kiểm tra thì nhắc đã chép mấy bài (thành bản nháp, giờ mở và giờ đóng để trống)
     /// và bỏ qua mấy câu hỏi đã ẩn hoặc không dùng được ở cấp của lớp đích.
     /// </summary>
-    public static AppMessage LessonDuplicated(string className, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
+    public static AppMessage LessonDuplicated(string target, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
     {
-        var text = $"Đã tạo bài học nháp ở lớp {className}.";
+        var text = $"Đã tạo bài học nháp cho {target}.";
         if (skippedHeritages > 0) text += $" Bỏ qua {skippedHeritages} di sản đã ẩn.";
         if (copiedQuizzes > 0) text += $" Đã chép {copiedQuizzes} bài kiểm tra thành bản nháp; hãy đặt lại giờ mở và giờ đóng.";
         if (skippedQuestions > 0) text += $" Bỏ qua {skippedQuestions} câu hỏi đã ẩn hoặc không dùng được ở cấp của lớp.";
@@ -284,9 +312,9 @@ public static class Messages
     public const string LessonSampleResetNotice = "Bài đang ở thư viện bài mẫu nên sẽ chờ quản trị duyệt lại.";
 
     /// <summary>Dùng bài mẫu xong: giống nhân bản nhưng nhắc bài được tạo từ thư viện.</summary>
-    public static AppMessage LessonSampleUsed(string className, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
+    public static AppMessage LessonSampleUsed(string target, int skippedHeritages, int copiedQuizzes = 0, int skippedQuestions = 0)
     {
-        var text = $"Đã tạo bài học nháp ở lớp {className} từ bài mẫu. Hãy xem lại và chỉnh cho hợp lớp của bạn.";
+        var text = $"Đã tạo bài học nháp cho {target} từ bài mẫu. Hãy xem lại và chỉnh cho hợp lớp của bạn.";
         if (skippedHeritages > 0) text += $" Bỏ qua {skippedHeritages} di sản đã ẩn.";
         if (copiedQuizzes > 0) text += $" Đã chép {copiedQuizzes} bài kiểm tra thành bản nháp; hãy đặt lại giờ mở và giờ đóng.";
         if (skippedQuestions > 0) text += $" Bỏ qua {skippedQuestions} câu hỏi đã ẩn hoặc không dùng được ở cấp của lớp.";
@@ -302,13 +330,51 @@ public static class Messages
     /// <summary>404: không có chủ đề chương trình (hoặc chủ đề đã ngừng dùng khi giáo viên xem).</summary>
     public static AppMessage CurriculumTopicNotFound(string action) => NotFound(action, "chủ đề chương trình");
 
+    // ---- Khối, môn học, năm học ----
+
+    /// <summary>400: mã môn của khối không có.</summary>
+    public static readonly AppMessage GradeSubjectMissing = Invalid("Môn học của khối", "không tồn tại");
+
+    /// <summary>400: chọn môn của khối (hoặc môn học) đã ngừng dùng cho chủ đề mới.</summary>
+    public static AppMessage GradeSubjectInactive(string subject, int grade) =>
+        Invalid("Môn học của khối", $"môn {subject} của khối {grade} đang ngừng dùng");
+
+    /// <summary>409: đã có môn học cùng tên (không phân biệt hoa thường và dấu).</summary>
+    public static AppMessage SubjectTaken(string name) => Duplicate("Tên môn học", $"đã có môn \"{name}\"");
+
+    /// <summary>404: không có môn học.</summary>
+    public static AppMessage SubjectNotFound(string action) => NotFound(action, "môn học");
+
+    /// <summary>404: không có môn của khối.</summary>
+    public static AppMessage GradeSubjectNotFound(string action) => NotFound(action, "môn học của khối");
+
+    /// <summary>409: khối đã có môn này (đang dùng).</summary>
+    public static AppMessage GradeSubjectTaken(string subject, int grade) => Duplicate("Môn học", $"khối {grade} đã có môn {subject}");
+
+    /// <summary>409: trường đã có năm học cùng tên.</summary>
+    public static AppMessage SchoolYearTaken(string name) => Duplicate("Năm học", $"trường đã có năm học {name}");
+
+    /// <summary>404: không có năm học của trường mình.</summary>
+    public static AppMessage SchoolYearNotFound(string action) => NotFound(action, "năm học của trường bạn");
+
+    /// <summary>422: năm học đã đóng không nhận lớp mới (tạo lớp hoặc chuyển lớp sang năm học đó).</summary>
+    public static AppMessage SchoolYearClosed(string action, string name) =>
+        Blocked(action, $"Năm học {name} đã đóng. Hãy chọn năm học đang mở hoặc nhờ quản trị trường mở lại năm học.");
+
+    /// <summary>422: đổi tên năm học đã có lớp.</summary>
+    public static AppMessage SchoolYearRenameBlocked(string name, int classCount) =>
+        Blocked("đổi tên năm học", $"Năm học {name} đã có {classCount} lớp; chỉ sửa được ngày bắt đầu và ngày kết thúc.");
+
+    /// <summary>400: mã năm học gửi lên không phải năm học của trường mình.</summary>
+    public static readonly AppMessage SchoolYearMissing = Invalid("Năm học", "không phải năm học của trường bạn");
+
     /// <summary>400: danh sách di sản của chủ đề có di sản không tồn tại hoặc đã xóa.</summary>
     public static AppMessage CurriculumHeritagesMissing(int count) =>
         Invalid("Danh sách di sản", $"có {count} di sản không tồn tại hoặc đã bị xóa");
 
-    /// <summary>Lớp đích khác cấp với lớp nguồn khi nhân bản bài học: nội dung vẫn được chép nguyên, cảnh báo giáo viên xem lại.</summary>
-    public static string LessonLevelDiffers(string className, int targetLevel, int sourceLevel) =>
-        $"Lớp {className} thuộc cấp {targetLevel}, khác cấp {sourceLevel} của bài gốc. Nội dung đang theo khung của cấp {sourceLevel}; " +
+    /// <summary>Môn của khối đích khác cấp với bài nguồn khi nhân bản bài học: nội dung vẫn được chép nguyên, cảnh báo giáo viên xem lại.</summary>
+    public static string LessonLevelDiffers(string target, int targetLevel, int sourceLevel) =>
+        $"{char.ToUpper(target[0])}{target[1..]} thuộc cấp {targetLevel}, khác cấp {sourceLevel} của bài gốc. Nội dung đang theo khung của cấp {sourceLevel}; " +
         "bạn nên xem lại hoặc nhờ AI soạn lại.";
 
     /// <summary>AI trả về bản nháp nội dung bài học; kèm số lượt AI còn lại trong kỳ.</summary>
@@ -356,6 +422,12 @@ public static class Messages
         new(MessageCodes.QuizPublished, $"Đã phát hành bài kiểm tra \"{quizName}\". Học sinh lớp {className} làm bài bằng mã {quizCode} (hoặc qua mã bài học {lessonCode ?? "của bài"}) " +
             $"{QuizWindowText(openAt, closeAt)}.");
 
+    /// <summary>Phát hành bài kiểm tra của bài học giao nhiều lớp: mỗi lớp một mã và giờ riêng.</summary>
+    public static AppMessage QuizPublishedForClasses(string quizName, IReadOnlyList<(string ClassName, string? Code)> classes) =>
+        new(MessageCodes.QuizPublished, $"Đã phát hành bài kiểm tra \"{quizName}\". " +
+            string.Join(" ", classes.Select(c => $"Mã bài kiểm tra của lớp {c.ClassName}: {c.Code}.")) +
+            " Mỗi lớp làm bài theo giờ mở và giờ đóng đã đặt cho lớp.");
+
     private static string QuizWindowText(DateTime? openAt, DateTime? closeAt) => openAt is null && closeAt is null
         ? "ngay sau khi phát hành, tới khi thầy cô đóng bài"
         : $"từ {Domain.Rules.QuizRules.FormatVietnamTime(openAt)} đến {Domain.Rules.QuizRules.FormatVietnamTime(closeAt)}";
@@ -383,8 +455,9 @@ public static class Messages
     // ---- Làm bài của học sinh (xưng "em") ----
 
     /// <summary>Em chưa tới giờ làm bài kiểm tra.</summary>
-    public static AppMessage QuizNotOpen(DateTime? openAt) => new(MessageCodes.QuizNotOpen,
-        $"Bài kiểm tra chưa mở. Em quay lại làm bài từ {Domain.Rules.QuizRules.FormatVietnamTime(openAt)} nhé.");
+    public static AppMessage QuizNotOpen(DateTime? openAt) => new(MessageCodes.QuizNotOpen, openAt is null
+        ? "Bài kiểm tra chưa mở. Thầy cô chưa đặt giờ làm bài cho lớp em, em chờ thầy cô báo nhé."
+        : $"Bài kiểm tra chưa mở. Em quay lại làm bài từ {Domain.Rules.QuizRules.FormatVietnamTime(openAt)} nhé.");
 
     /// <summary>Bài kiểm tra đã đóng hoặc quá giờ đóng, em chưa có lượt làm bài.</summary>
     public static readonly AppMessage QuizEnded = new(MessageCodes.QuizEnded,

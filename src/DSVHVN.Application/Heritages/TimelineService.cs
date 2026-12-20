@@ -56,7 +56,10 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         var timeline = await db.FindTimelineAsync(timelineId, "xóa giai đoạn", ct);
         var events = await db.Events.Where(e => e.TimelineId == timelineId).ToListAsync(ct);
         var eventIds = events.Select(e => e.Id).ToList();
-        db.Media.RemoveRange(await db.Media.Where(m => m.EventId != null && eventIds.Contains(m.EventId.Value)).ToListAsync(ct));
+        await ReleaseFromReconstructionsAsync(eventIds, "xóa giai đoạn", ct);
+        var eventMedia = await db.Media.Where(m => m.EventId != null && eventIds.Contains(m.EventId.Value)).ToListAsync(ct);
+        await DSVHVN.Application.Resources.LearningResourceLinks.DetachMediaAsync(db, eventMedia.Select(m => m.Id).ToList(), ct);
+        db.Media.RemoveRange(eventMedia);
         await DetachFromLessonsAsync(eventIds, ct);
         db.Events.RemoveRange(events);
         db.Timelines.Remove(timeline);
@@ -72,6 +75,20 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     {
         var linked = await db.LessonSections.Where(s => s.EventId != null && eventIds.Contains(s.EventId.Value)).ToListAsync(ct);
         foreach (var section in linked) section.EventId = null;
+    }
+
+    /// <summary>
+    /// Sự kiện đang là căn cứ của một hồ sơ dựng 3D (chưa xóa) thì không xóa được; dòng nối của hồ sơ đã xóa được gỡ. Lịch sử thẩm định của sự kiện bị xóa theo (CSDL tự xóa).
+    /// </summary>
+    private async Task ReleaseFromReconstructionsAsync(IReadOnlyCollection<long> eventIds, string action, CancellationToken ct)
+    {
+        if (eventIds.Count == 0) return;
+        var links = await db.ReconstructionEvents.Include(x => x.Reconstruction).Where(x => eventIds.Contains(x.EventId)).ToListAsync(ct);
+        var active = links.Where(x => x.Reconstruction!.DeletedAt == null).Select(x => x.Reconstruction!.Title).Distinct().ToList();
+        if (active.Count > 0)
+            throw AppException.BusinessRule(Messages.Blocked(action,
+                $"Sự kiện đang là căn cứ của hồ sơ dựng 3D \"{string.Join("\", \"", active)}\". Hãy gỡ sự kiện khỏi hồ sơ hoặc xóa hồ sơ trước."));
+        db.ReconstructionEvents.RemoveRange(links);
     }
 
     /// <summary>Đặt thứ tự các giai đoạn của di sản: <c>Ids</c> là toàn bộ giai đoạn theo thứ tự hiển thị mới; thứ tự lưu là 1, 2, 3...</summary>
@@ -119,7 +136,10 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     public async Task DeleteEventAsync(long eventId, CancellationToken ct)
     {
         var item = await db.FindEventAsync(eventId, "xóa sự kiện", ct);
-        db.Media.RemoveRange(await db.Media.Where(m => m.EventId == eventId).ToListAsync(ct));
+        await ReleaseFromReconstructionsAsync([eventId], "xóa sự kiện", ct);
+        var eventMedia = await db.Media.Where(m => m.EventId == eventId).ToListAsync(ct);
+        await DSVHVN.Application.Resources.LearningResourceLinks.DetachMediaAsync(db, eventMedia.Select(m => m.Id).ToList(), ct);
+        db.Media.RemoveRange(eventMedia);
         await DetachFromLessonsAsync([eventId], ct);
         db.Events.Remove(item);
         item.Timeline!.Heritage!.UpdatedAt = Now;

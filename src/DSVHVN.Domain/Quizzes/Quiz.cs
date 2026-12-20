@@ -8,8 +8,8 @@ using DSVHVN.Domain.Questions;
 namespace DSVHVN.Domain.Quizzes;
 
 /// <summary>
-/// Bảng <c>quizzes</c>: quiz thuộc một bài học; lớp được làm quiz là lớp của bài học. Học sinh vào quiz từ trang bài học (mở bằng mã bài học) hoặc vào thẳng
-/// bằng mã riêng <see cref="AccessCode"/> của quiz.
+/// Bảng <c>quizzes</c>: bài kiểm tra thuộc một bài học (câu hỏi, điểm, thời gian làm). Giờ mở, giờ đóng và mã bài kiểm tra nằm ở đợt kiểm tra
+/// của từng lớp (<see cref="Sessions"/>): mỗi lớp đã được giao bài học có một đợt riêng.
 /// </summary>
 public class Quiz : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 {
@@ -25,17 +25,10 @@ public class Quiz : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     public string? Description { get; set; }
 
-    /// <summary>Mã bài kiểm tra (KT + 6 ký tự), sinh lúc phát hành lần đầu; quiz Nháp chưa có mã, nhân bản không chép mã.</summary>
-    public string? AccessCode { get; set; }
-
     public DifficultyLevel? DifficultyLevel { get; set; }
 
     /// <summary>Thời gian làm bài tối đa (phút); NULL là không giới hạn.</summary>
     public int? TimeLimitMinutes { get; set; }
-
-    public DateTime? OpenAt { get; set; }
-
-    public DateTime? CloseAt { get; set; }
 
     /// <summary>bit NOT NULL DEFAULT 0.</summary>
     public bool ShuffleQuestions { get; set; }
@@ -55,6 +48,37 @@ public class Quiz : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
     public DateTime? DeletedAt { get; set; }
 
     public List<QuizQuestion> Questions { get; set; } = [];
+
+    /// <summary>Đợt kiểm tra của từng lớp đã được giao bài học.</summary>
+    public List<QuizSession> Sessions { get; set; } = [];
+}
+
+/// <summary>
+/// Bảng <c>quiz_sessions</c>: đợt kiểm tra của một bài kiểm tra cho MỘT lớp (qua bài học đã giao cho lớp). (bài kiểm tra, bài đã giao) không trùng.
+/// Mỗi đợt có giờ mở, giờ đóng và mã bài kiểm tra riêng (<see cref="AccessCode"/>, KT + 6 ký tự, không trùng khi có giá trị, sinh khi bài kiểm tra phát hành).
+/// Học sinh làm bài trong đợt của lớp mình; mỗi em một lượt mỗi đợt.
+/// </summary>
+public class QuizSession
+{
+    public long Id { get; set; }
+
+    public long QuizId { get; set; }
+    public Quiz? Quiz { get; set; }
+
+    public long AssignedLessonId { get; set; }
+    public AssignedLesson? AssignedLesson { get; set; }
+
+    /// <summary>Giờ mở của lớp (UTC); NULL là mở ngay (cấp 1) hoặc chưa đặt giờ (cấp 2, 3: chưa nhận bài).</summary>
+    public DateTime? OpenAt { get; set; }
+
+    /// <summary>Giờ đóng của lớp (UTC); NULL là không đóng theo giờ (cấp 1) hoặc chưa đặt giờ (cấp 2, 3).</summary>
+    public DateTime? CloseAt { get; set; }
+
+    public string? AccessCode { get; set; }
+
+    public QuizSessionStatus Status { get; set; } = QuizSessionStatus.ACTIVE;
+
+    public DateTime CreatedAt { get; set; }
 }
 
 /// <summary>Bảng <c>quiz_questions</c>: câu hỏi trong quiz (nhiều - nhiều), điểm và thứ tự; khóa chính kép.</summary>
@@ -73,8 +97,8 @@ public class QuizQuestion
 }
 
 /// <summary>
-/// Bảng <c>attempts</c>: một lượt làm bài của một học sinh cho một quiz. (<c>quiz_id</c>, <c>student_id</c>) không trùng:
-/// mỗi học sinh chỉ làm một lần.
+/// Bảng <c>attempts</c>: một lượt làm bài của một học sinh trong một đợt kiểm tra (đợt của lớp em). (<c>quiz_session_id</c>, <c>student_id</c>) không trùng:
+/// mỗi học sinh chỉ làm một lần mỗi đợt. <see cref="QuizId"/> giữ lại để đọc nhanh theo bài kiểm tra.
 /// </summary>
 public class Attempt
 {
@@ -82,6 +106,9 @@ public class Attempt
 
     public long QuizId { get; set; }
     public Quiz? Quiz { get; set; }
+
+    public long QuizSessionId { get; set; }
+    public QuizSession? QuizSession { get; set; }
 
     public long StudentId { get; set; }
     public Student? Student { get; set; }

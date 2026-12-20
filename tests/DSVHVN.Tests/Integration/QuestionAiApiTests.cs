@@ -165,6 +165,24 @@ public sealed class QuestionAiApiTests(ApiFactory factory) : IClassFixture<ApiFa
     }
 
     [Fact]
+    public async Task Multiple_published_heritages_including_outside_the_lesson_can_be_chosen_for_ai_generation()
+    {
+        var (school, schoolClass) = await _k.Lesson.SchoolWithClassAsync(2);
+        var (first, _) = await _k.HeritageAsync("Hoàng thành");
+        var (second, _) = await _k.HeritageAsync("Văn Miếu");
+        var (third, _) = await _k.HeritageAsync("Hội An");
+        var lesson = await _k.Lesson.CreateLessonAsync(school.TeacherToken, schoolClass.Id, [first.Id]);
+
+        var multi = await _k.GenerateAsync(school.TeacherToken, lesson.Id, new { count = 6, heritageIds = new[] { first.Id, second.Id, third.Id } });
+        Assert.Equal([first.Id, second.Id, third.Id], multi.Questions.Select(q => q.HeritageId).Distinct().Order());
+        Assert.Equal([first.Id, second.Id, third.Id], factory.QuestionAi.LastRequest!.Heritages.Select(h => h.HeritageId).Order());
+
+        var (badRes, badBody) = await Http.PostAsync<object>($"{L}/{lesson.Id}/ai/questions", new { heritageIds = new[] { first.Id, 99_999_999L } }, school.TeacherToken);
+        Assert.Equal(HttpStatusCode.BadRequest, badRes.StatusCode);
+        Assert.Contains("heritageIds", badBody.Errors!.Keys);
+    }
+
+    [Fact]
     public async Task A_lesson_without_a_published_heritage_or_an_archived_lesson_cannot_ask_for_questions()
     {
         var setup = await _k.LessonAsync(2);

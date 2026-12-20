@@ -18,7 +18,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                 name: "CK_curriculum_topics_grade",
                 table: "curriculum_topics");
 
-            migrationBuilder.Sql("DELETE FROM curriculum_topics WHERE grade < 6;");
+            // Bọc EXEC để câu lệnh chỉ được biên dịch khi chạy: migration sau bỏ cột grade, script triển khai chạy lại không được hỏng vì cột này.
+            migrationBuilder.Sql("EXEC(N'DELETE FROM curriculum_topics WHERE grade < 6;');");
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_curriculum_topics_grade",

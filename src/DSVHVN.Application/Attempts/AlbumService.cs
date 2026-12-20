@@ -27,7 +27,7 @@ public sealed class AlbumService(IAppDbContext db)
     {
         // Bài chưa xóa của lớp theo thứ tự học (thầy cô tạo bài trước thì học trước).
         var lessons = await db.Lessons.AsNoTracking()
-            .Where(l => l.ClassId == classId && l.DeletedAt == null && (l.Status == ContentStatus.PUBLISHED || l.Status == ContentStatus.ARCHIVED))
+            .Where(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)) && l.DeletedAt == null && (l.Status == ContentStatus.PUBLISHED || l.Status == ContentStatus.ARCHIVED))
             .OrderBy(l => l.CreatedAt).ThenBy(l => l.Id)
             .Select(l => new { l.Id, l.Title, l.Status })
             .ToListAsync(ct);

@@ -49,7 +49,7 @@ public sealed class LessonServiceTests : IDisposable
         });
         var classId = await _h.QueryAsync(async db =>
         {
-            var c = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "8A1", Grade = (byte)grade, SchoolYear = "2026-2027" };
+            var c = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "8A1", Grade = (byte)grade, SchoolYear = TestSchoolYears.For(db, org.Id) };
             db.Classes.Add(c);
             await db.SaveChangesAsync();
             return c.Id;
@@ -60,8 +60,10 @@ public sealed class LessonServiceTests : IDisposable
     /// <summary>Bài cấp 2 đủ điều kiện xuất bản (tóm tắt, ý chính, một mốc).</summary>
     private async Task<long> PublishableLessonAsync(Fixture f, string title = "Bài thử")
     {
+        var grade = await _h.QueryAsync(async db => (int)await db.Classes.Where(c => c.Id == f.ClassId).Select(c => c.Grade).SingleAsync());
         var created = await _h.Service<LessonService, LessonDetailDto>(s => s.CreateAsync(f.Teacher,
-            new CreateLessonRequest(f.ClassId, title, [f.HeritageId]), default));
+            new CreateLessonRequest(grade, title, [f.HeritageId]), default));
+        await _h.QueryAsync(db => TestLessons.AssignAsync(db, created.Id, f.ClassId));
         await _h.Service<LessonService, LessonDetailDto>(s => s.UpdateAsync(f.Teacher, created.Id, new UpdateLessonRequest(
             null, "Tóm tắt bài.", ["Ý chính"],
             [new LessonSectionRequest(LessonSectionType.MILESTONE, null, "Dời đô", null, 1010, f.EventId, null)], null), default));
@@ -109,7 +111,8 @@ public sealed class LessonServiceTests : IDisposable
             _h.Service<LessonService, PublishLessonResultDto>(s => s.PublishAsync(f.Teacher, second, default)));
 
         var lesson = await _h.QueryAsync(db => db.Lessons.AsNoTracking().SingleAsync(l => l.Id == second));
-        Assert.Equal((ContentStatus.DRAFT, null), (lesson.Status, lesson.AccessCode));
+        var code = await _h.QueryAsync(db => db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == second).Select(a => a.AccessCode).SingleAsync());
+        Assert.Equal((ContentStatus.DRAFT, null), (lesson.Status, code));
 
         // Lần bấm sau (mã mới sinh ngẫu nhiên) xuất bản được.
         var ok = await _h.Service<LessonService, PublishLessonResultDto>(s => s.PublishAsync(f.Teacher, second, default));
@@ -122,15 +125,16 @@ public sealed class LessonServiceTests : IDisposable
         var f = await SetupAsync();
         await _h.QueryAsync(async db =>
         {
-            for (var i = 0; i < 3; i++) db.Lessons.Add(new Lesson { TeacherId = f.TeacherId, ClassId = f.ClassId, Title = "Nháp " + i, Status = ContentStatus.DRAFT });
-            return await db.SaveChangesAsync();
+            for (var i = 0; i < 3; i++)
+                await TestLessons.AddForClassAsync(db, new Lesson { TeacherId = f.TeacherId, Title = "Nháp " + i, Status = ContentStatus.DRAFT }, f.ClassId);
+            return 0;
         });
 
         await _h.QueryAsync(async db =>
         {
-            db.Lessons.Add(new Lesson { TeacherId = f.TeacherId, ClassId = f.ClassId, Title = "A", Status = ContentStatus.PUBLISHED, AccessCode = "BH777777" });
-            db.Lessons.Add(new Lesson { TeacherId = f.TeacherId, ClassId = f.ClassId, Title = "B", Status = ContentStatus.PUBLISHED, AccessCode = "BH777777" });
-            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            await TestLessons.AddForClassAsync(db, new Lesson { TeacherId = f.TeacherId, Title = "A", Status = ContentStatus.PUBLISHED }, f.ClassId, "BH777777");
+            await Assert.ThrowsAsync<DbUpdateException>(() =>
+                TestLessons.AddForClassAsync(db, new Lesson { TeacherId = f.TeacherId, Title = "B", Status = ContentStatus.PUBLISHED }, f.ClassId, "BH777777"));
             return 0;
         });
     }
@@ -354,7 +358,7 @@ public sealed class LessonServiceTests : IDisposable
         {
             var ex = await Assert.ThrowsAsync<AppException>(() => _h.Service<LessonService, LessonPageDto>(s => s.ListAsync(actor, new LessonListQuery(null, null, null, null, null, null), default)));
             Assert.Equal(403, ex.StatusCode);
-            var ex2 = await Assert.ThrowsAsync<AppException>(() => _h.Service<LessonService, LessonDetailDto>(s => s.CreateAsync(actor, new CreateLessonRequest(f.ClassId, "x", [f.HeritageId]), default)));
+            var ex2 = await Assert.ThrowsAsync<AppException>(() => _h.Service<LessonService, LessonDetailDto>(s => s.CreateAsync(actor, new CreateLessonRequest(8, "x", [f.HeritageId]), default)));
             Assert.Equal(403, ex2.StatusCode);
             var ex3 = await Assert.ThrowsAsync<AppException>(() => _h.Service<LessonAiService, AiQuotaDto>(s => s.GetQuotaAsync(actor, default)));
             Assert.Equal(403, ex3.StatusCode);
@@ -381,7 +385,21 @@ public sealed class LessonServiceTests : IDisposable
         var now = new DateTime(2026, 10, 6, 3, 0, 0, DateTimeKind.Utc);
         DateTime? At(int? hours) => hours is null ? null : now.AddHours(hours.Value);
 
-        Assert.Equal(expected, StudentLessonService.StateOf(status, At(openHours), At(closeHours), attempt, now));
+        Assert.Equal(expected, StudentLessonService.StateOf(status, QuizSessionStatus.ACTIVE, At(openHours), At(closeHours), 1, attempt, now));
+    }
+
+    [Fact]
+    public void The_quiz_state_follows_the_session_of_the_class_and_waits_for_times_at_levels_two_and_three()
+    {
+        var now = new DateTime(2026, 10, 6, 3, 0, 0, DateTimeKind.Utc);
+        // Cấp 2, 3: lớp chưa được đặt giờ thì chưa mở; cấp 1 không cần giờ.
+        Assert.Equal(StudentQuizState.NOT_OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, null, null, 2, null, now));
+        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, null, null, 1, null, now));
+        // Đợt của lớp đã đóng thì đã đóng dù bài kiểm tra còn phát hành.
+        Assert.Equal(StudentQuizState.CLOSED,
+            StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.CLOSED, now.AddHours(-1), now.AddHours(1), 2, null, now));
+        Assert.Equal(StudentQuizState.SUBMITTED,
+            StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.CLOSED, now.AddHours(-1), now.AddHours(1), 2, AttemptStatus.SUBMITTED, now));
     }
 
     [Fact]
@@ -389,10 +407,10 @@ public sealed class LessonServiceTests : IDisposable
     {
         var open = new DateTime(2026, 10, 6, 3, 0, 0, DateTimeKind.Utc);
         var close = open.AddHours(1);
-        Assert.Equal(StudentQuizState.NOT_OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, open.AddTicks(-1)));
-        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, open));
-        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, close.AddTicks(-1)));
-        Assert.Equal(StudentQuizState.CLOSED, StudentLessonService.StateOf(QuizStatus.PUBLISHED, open, close, null, close));
+        Assert.Equal(StudentQuizState.NOT_OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, open.AddTicks(-1)));
+        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, open));
+        Assert.Equal(StudentQuizState.OPEN, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, close.AddTicks(-1)));
+        Assert.Equal(StudentQuizState.CLOSED, StudentLessonService.StateOf(QuizStatus.PUBLISHED, QuizSessionStatus.ACTIVE, open, close, 2, null, close));
         Assert.Equal(["Chưa mở", "Đang mở", "Em đang làm", "Em đã làm", "Đã đóng"],
             Enum.GetValues<StudentQuizState>().Select(StudentLessonService.LabelOf));
     }

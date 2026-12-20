@@ -54,7 +54,7 @@ public sealed class LessonAiService(
             throw AppException.BusinessRule(Messages.Blocked(Action, "Bài học đã lưu trữ."));
 
         var orgId = actor.RequireOrganizationId();
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         var frame = LessonFrames.For(level);
         var length = request.Length ?? LessonLength.MEDIUM;
 
@@ -120,7 +120,7 @@ public sealed class LessonAiService(
             throw AppException.BusinessRule(Messages.Blocked(action, "Bài học đã lưu trữ."));
 
         var orgId = actor.RequireOrganizationId();
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         var type = request.SectionType!.Value;
         if (type == LessonSectionType.SOURCE_EXCERPT)
             throw AppException.Validation("sectionType",

@@ -133,6 +133,11 @@ step 08-gv-dat-mk          200 POST /api/v1/auth/set-password set-linh.json
 step 09-gv-login           200 POST /api/v1/auth/login login-linh.json
 LINH=$(val 09-gv-login.json accessToken)
 
+json nam-hoc.json '{"name":"2026-2027"}'
+step nam-hoc-2026-2027      201 POST /api/v1/org/school-years nam-hoc.json "$THU"
+NAM_HOC=$(val nam-hoc-2026-2027.json id)
+# Lớp gắn với năm học bằng mã năm học của trường.
+for f in class*.json; do sed -i "s/\"schoolYear\":\"2026-2027\"/\"schoolYearId\":$NAM_HOC/" "$f"; done
 step 10-tao-lop-cap-1      201 POST /api/v1/teacher/classes class1.json "$LINH"
 C1=$(val 10-tao-lop-cap-1.json id)
 step 11-tao-lop-cap-2      201 POST /api/v1/teacher/classes class2.json "$LINH"
@@ -146,9 +151,10 @@ LESSONS=()
 CODES=()
 STUDENT_TOKENS=()
 n=0
+GRADES=(3 8 11)   # môn nạp sẵn của khối g có mã môn của khối là g
 for C in "$C1" "$C2" "$C3"; do
-  n=$((n+1))
-  json "create-$n.json" "{\"classId\":$C,\"title\":\"Di sản qua lời kể lớp cấp $n\",\"heritageIds\":[${H[0]},${H[1]}]}"
+  n=$((n+1)); G=${GRADES[$((n-1))]}
+  json "create-$n.json" "{\"gradeSubjectId\":$G,\"title\":\"Di sản qua lời kể lớp cấp $n\",\"heritageIds\":[${H[0]},${H[1]}]}"
   step "3$n-tao-bai-cap-$n"   201 POST /api/v1/teacher/lessons "create-$n.json" "$LINH"
   LES=$(val "3$n-tao-bai-cap-$n.json" id); LESSONS+=("$LES")
   check "3$n-tao-bai-nhap-cap-$n" "d['status']=='DRAFT' and d['accessCode'] is None and d['schoolLevel']==$n and d['readiness']['isReady'] is False" "3$n-tao-bai-cap-$n.json"
@@ -159,8 +165,12 @@ for C in "$C1" "$C2" "$C3"; do
   step "3$n-luu-ban-nhap-$n"   200 PUT "/api/v1/teacher/lessons/$LES" "update-$n.json" "$LINH"
   check "3$n-san-sang-xuat-ban-$n" "d['readiness']['isReady'] is True" "3$n-luu-ban-nhap-$n.json"
   step "3$n-xuat-ban-$n"       200 POST "/api/v1/teacher/lessons/$LES/publish" "" "$LINH"
-  CODE=$(val "3$n-xuat-ban-$n.json" accessCode); CODES+=("$CODE")
-  check "3$n-ma-dung-dang-$n" "d['codeCreated'] is True and d['accessCode'].startswith('BH') and len(d['accessCode'])==8" "3$n-xuat-ban-$n.json"
+  check "3$n-chua-giao-chua-co-ma-$n" "d['codeCreated'] is False and d['accessCode'] is None" "3$n-xuat-ban-$n.json"
+  # Giao bài cho lớp: mã bài học thuộc lớp được giao.
+  json "assign-$n.json" "{\"classIds\":[$C]}"
+  step "3$n-giao-lop-$n"       200 POST "/api/v1/teacher/lessons/$LES/assignments" "assign-$n.json" "$LINH"
+  CODE=$(val "3$n-giao-lop-$n.json" assignments.0.accessCode); CODES+=("$CODE")
+  check "3$n-ma-dung-dang-$n" "len(d['assigned'])==1 and d['assignments'][0]['accessCode'].startswith('BH') and len(d['assignments'][0]['accessCode'])==8" "3$n-giao-lop-$n.json"
 
   # Học sinh của lớp: thêm, đăng nhập, đổi mật khẩu lần đầu.
   step "4$n-them-hoc-sinh-$n"  201 POST "/api/v1/teacher/classes/$C/students" student.json "$LINH"
@@ -209,11 +219,11 @@ step 69-ai-bai-luu-tru     422 POST "/api/v1/teacher/lessons/$FIRST_LESSON/ai/co
 step 70-xuat-ban-lai       200 POST "/api/v1/teacher/lessons/$FIRST_LESSON/publish" "" "$LINH"
 check 71-ma-giu-nguyen "d['accessCode']=='${CODES[0]}' and d['codeCreated'] is False" 70-xuat-ban-lai.json
 step 72-hs-mo-lai          200 GET "/api/v1/student/lessons/${CODES[0]}" "" "${STUDENT_TOKENS[0]}"
-json dup.json "{\"targetClassId\":$C2}"
-json dup-same.json "{\"targetClassId\":$C1}"
-step 73-nhan-ban-cung-lop  400 POST "/api/v1/teacher/lessons/$FIRST_LESSON/duplicate" dup-same.json "$LINH"
-step 74-nhan-ban-lop-khac  201 POST "/api/v1/teacher/lessons/$FIRST_LESSON/duplicate" dup.json "$LINH"
-check 75-ban-chep-nhap-co-nhac-cap "d['lesson']['status']=='DRAFT' and d['lesson']['accessCode'] is None and d['levelNotice'] is not None" 74-nhan-ban-lop-khac.json
+json dup.json "{\"gradeSubjectId\":8}"
+json dup-same.json "{\"gradeSubjectId\":0}"
+step 73-nhan-ban-mon-sai   400 POST "/api/v1/teacher/lessons/$FIRST_LESSON/duplicate" dup-same.json "$LINH"
+step 74-nhan-ban-khoi-khac 201 POST "/api/v1/teacher/lessons/$FIRST_LESSON/duplicate" dup.json "$LINH"
+check 75-ban-chep-nhap-co-nhac-cap "d['lesson']['status']=='DRAFT' and d['lesson']['accessCode'] is None and d['levelNotice'] is not None" 74-nhan-ban-khoi-khac.json
 COPY=$(val 74-nhan-ban-lop-khac.json lesson.id)
 step 76-xoa-ban-chep       200 DELETE "/api/v1/teacher/lessons/$COPY" "" "$LINH"
 step 77-ai-do-dai-sai      400 POST "/api/v1/teacher/lessons/${LESSONS[1]}/ai/compose" length-bad.json "$LINH"

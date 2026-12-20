@@ -6,6 +6,7 @@ using DSVHVN.Application.Students;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Quizzes;
 using DSVHVN.Domain.Rules;
+using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -66,8 +67,27 @@ public sealed class LessonTestKit(ApiFactory factory)
         return (school, await Classroom.CreateClassAsync(school.TeacherToken, className, grade));
     }
 
-    public async Task<LessonDetailDto> CreateLessonAsync(string token, long classId, IEnumerable<long> heritageIds, string title = "Bài học thử") =>
-        await DiscoveryTestKit.Expect(Http.PostAsync<LessonDetailDto>(Teacher, new { classId, title, heritageIds }, token), HttpStatusCode.Created);
+    /// <summary>
+    /// Bài nháp cho môn mặc định của khối của lớp, đã nằm trong kế hoạch dạy học và giao sẵn cho lớp (chưa có mã: xuất bản sẽ sinh mã cho lớp), như bài cũ
+    /// đã chuyển dữ liệu. Giao bài qua API (chỉ bài đã xuất bản) dùng <see cref="AssignAsync"/>.
+    /// </summary>
+    public async Task<LessonDetailDto> CreateLessonAsync(string token, long classId, IEnumerable<long> heritageIds, string title = "Bài học thử")
+    {
+        var created = await CreateUnassignedAsync(token, await GradeOfAsync(classId), heritageIds, title);
+        await Factory.WithDbAsync(db => TestLessons.AssignAsync(db, created.Id, classId));
+        return await GetAsync(token, created.Id);
+    }
+
+    /// <summary>Bài nháp cho môn của khối <paramref name="gradeSubjectId"/> (môn nạp sẵn của khối g có mã g), chưa giao lớp nào.</summary>
+    public async Task<LessonDetailDto> CreateUnassignedAsync(string token, int gradeSubjectId, IEnumerable<long> heritageIds, string title = "Bài học thử") =>
+        await DiscoveryTestKit.Expect(Http.PostAsync<LessonDetailDto>(Teacher, new { gradeSubjectId, title, heritageIds }, token), HttpStatusCode.Created);
+
+    public async Task<int> GradeOfAsync(long classId) =>
+        await Factory.WithDbAsync(async db => (int)await db.Classes.Where(c => c.Id == classId).Select(c => c.Grade).SingleAsync());
+
+    /// <summary>Giao bài đã xuất bản cho các lớp qua API.</summary>
+    public async Task<AssignLessonResultDto> AssignAsync(string token, long lessonId, params long[] classIds) =>
+        await DiscoveryTestKit.Expect(Http.PostAsync<AssignLessonResultDto>($"{Teacher}/{lessonId}/assignments", new { classIds }, token));
 
     public async Task<LessonDetailDto> GetAsync(string token, long lessonId) =>
         await DiscoveryTestKit.Expect(Http.GetAsync<LessonDetailDto>($"{Teacher}/{lessonId}", token));
@@ -124,12 +144,10 @@ public sealed class LessonTestKit(ApiFactory factory)
         await Factory.WithDbAsync(async db =>
         {
             var teacherId = await db.Lessons.Where(l => l.Id == lessonId).Select(l => l.TeacherId).SingleAsync();
-            var quiz = new Quiz
-            {
-                LessonId = lessonId, CreatedBy = teacherId, Name = name, Status = status, OpenAt = openAt, CloseAt = closeAt, TimeLimitMinutes = 15,
-            };
+            var quiz = new Quiz { LessonId = lessonId, CreatedBy = teacherId, Name = name, Status = status, TimeLimitMinutes = 15 };
             db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();
+            await TestQuizSessions.SetTimesAsync(db, quiz.Id, openAt, closeAt);
             return quiz.Id;
         });
 }

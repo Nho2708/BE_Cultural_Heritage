@@ -28,7 +28,7 @@ public sealed class OverviewSqlServerTests(SqlServerApiFactory factory, ITestOut
 
         var quiz = await _k.Attempts.OpenQuizAsync(2, [QuestionType.SINGLE_CHOICE, QuestionType.TRUE_FALSE, QuestionType.ORDERING]);
         await _k.Quizzes.Questions.Lesson.Classroom.ImportAsync(quiz.TeacherToken, quiz.Setup.ClassId, Enumerable.Range(1, 10).Select(i => $"Em {i}"));
-        var ids = await factory.WithDbAsync(db => db.Students.Where(s => s.ClassId == quiz.Setup.ClassId && s.FullName!.StartsWith("Em ")).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync());
+        var ids = await factory.WithDbAsync(db => db.Students.InClass(quiz.Setup.ClassId).Where(s => s.FullName!.StartsWith("Em ")).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync());
         for (var j = 0; j < ids.Count; j++)
         {
             var student = j;
@@ -109,14 +109,14 @@ public sealed class OverviewSqlServerTests(SqlServerApiFactory factory, ITestOut
         {
             var source = await db.Quizzes.AsNoTracking().SingleAsync(q => q.Id == published.Id);
             var items = await db.QuizQuestions.AsNoTracking().Where(x => x.QuizId == published.Id).OrderBy(x => x.SortOrder).ToListAsync();
-            var students = await db.Students.AsNoTracking().Where(x => x.ClassId == s.ClassId).Select(x => x.Id).ToListAsync();
+            var students = await db.Students.AsNoTracking().InClass(s.ClassId).Select(x => x.Id).ToListAsync();
             var quizzes = new List<Quiz> { source };
             for (var i = 1; i < quizCount; i++)
             {
                 var copy = new Quiz
                 {
                     LessonId = source.LessonId, CreatedBy = source.CreatedBy, Name = $"Bài {i + 1}", DifficultyLevel = source.DifficultyLevel,
-                    OpenAt = DateTime.UtcNow.AddDays(-30), CloseAt = DateTime.UtcNow.AddDays(30), TotalPoint = source.TotalPoint, Status = QuizStatus.PUBLISHED,
+                    TotalPoint = source.TotalPoint, Status = QuizStatus.PUBLISHED,
                     PublishedAt = DateTime.UtcNow.AddDays(-30),
                 };
                 foreach (var item in items) copy.Questions.Add(new QuizQuestion { QuestionId = item.QuestionId, Point = item.Point, SortOrder = item.SortOrder });
@@ -124,6 +124,12 @@ public sealed class OverviewSqlServerTests(SqlServerApiFactory factory, ITestOut
                 quizzes.Add(copy);
             }
             await db.SaveChangesAsync();
+            var sessionOf = new Dictionary<long, long>();
+            foreach (var quiz in quizzes)
+            {
+                await TestQuizSessions.SetTimesAsync(db, quiz.Id, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(30));
+                sessionOf[quiz.Id] = (await TestQuizSessions.EnsureAsync(db, quiz.Id)).Single().Id;
+            }
 
             var random = new Random(11);
             foreach (var studentId in students)
@@ -132,7 +138,7 @@ public sealed class OverviewSqlServerTests(SqlServerApiFactory factory, ITestOut
                     var at = DateTime.UtcNow.AddMinutes(-random.Next(60, 60 * 24 * 20));
                     var attempt = new Attempt
                     {
-                        QuizId = quiz.Id, StudentId = studentId, StartedAt = at.AddMinutes(-10), SubmittedAt = at, DurationSeconds = 600, Status = AttemptStatus.SUBMITTED,
+                        QuizId = quiz.Id, QuizSessionId = sessionOf[quiz.Id], StudentId = studentId, StartedAt = at.AddMinutes(-10), SubmittedAt = at, DurationSeconds = 600, Status = AttemptStatus.SUBMITTED,
                         TotalPoint = questionCount, TotalQuestions = questionCount,
                     };
                     foreach (var item in items)

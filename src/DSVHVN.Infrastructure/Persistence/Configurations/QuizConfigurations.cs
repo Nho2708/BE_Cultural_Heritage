@@ -16,18 +16,37 @@ internal sealed class QuizConfiguration : IEntityTypeConfiguration<Quiz>
             .HasEnumCheck<Quiz, QuizStatus>("quizzes", "status"));
         b.Property(x => x.Name).HasMaxLength(255);
         b.Property(x => x.Description);
-        b.Property(x => x.AccessCode).HasMaxLength(10);
         b.Property(x => x.DifficultyLevel).AsEnumText();
         b.Property(x => x.ShuffleQuestions).BitWithDefault(false);
         b.Property(x => x.ShowAnswersAfterSubmit).BitWithDefault(false);
         b.Property(x => x.TotalPoint).HasPrecision(6, 2);
         b.Property(x => x.Status).AsEnumText();
 
-        // UNIQUE có lọc: bài chưa phát hành chưa có mã.
-        b.HasIndex(x => x.AccessCode).IsUnique().HasFilter("[access_code] IS NOT NULL").HasDatabaseName("UX_quizzes_access_code");
-
         b.HasOne(x => x.Lesson).WithMany().HasForeignKey(x => x.LessonId).IsRequired().OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Creator).WithMany().HasForeignKey(x => x.CreatedBy).IsRequired().OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+internal sealed class QuizSessionConfiguration : IEntityTypeConfiguration<QuizSession>
+{
+    public void Configure(EntityTypeBuilder<QuizSession> b)
+    {
+        b.ToTable("quiz_sessions", t =>
+        {
+            t.HasEnumCheck<QuizSession, QuizSessionStatus>("quiz_sessions", "status");
+            t.HasCheckConstraint("CK_quiz_sessions_close_after_open", "[open_at] IS NULL OR [close_at] IS NULL OR [close_at] > [open_at]");
+        });
+        b.Property(x => x.AccessCode).HasMaxLength(10);
+        b.Property(x => x.Status).AsEnumText().IsRequired();
+        b.Property(x => x.CreatedAt).IsRequired();
+
+        // Mỗi bài kiểm tra một đợt cho mỗi lớp đã được giao bài học; mã bài kiểm tra không trùng (đợt của bài nháp chưa có mã).
+        b.HasIndex(x => new { x.QuizId, x.AssignedLessonId }).IsPlainUnique("UX_quiz_sessions_quiz_assigned_lesson");
+        b.HasIndex(x => x.AccessCode).IsUnique().HasFilter("[access_code] IS NOT NULL").HasDatabaseName("UX_quiz_sessions_access_code");
+        b.HasIndex(x => x.AssignedLessonId).HasDatabaseName("IX_quiz_sessions_assigned_lesson_id");
+
+        b.HasOne(x => x.Quiz).WithMany(q => q.Sessions).HasForeignKey(x => x.QuizId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.AssignedLesson).WithMany().HasForeignKey(x => x.AssignedLessonId).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -54,10 +73,12 @@ internal sealed class AttemptConfiguration : IEntityTypeConfiguration<Attempt>
         b.Property(x => x.TotalPoint).HasPrecision(6, 2);
         b.Property(x => x.Status).AsEnumText();
 
-        // Mỗi học sinh chỉ làm một lần mỗi quiz; chặn cả hai yêu cầu bắt đầu gửi đồng thời.
-        b.HasIndex(x => new { x.QuizId, x.StudentId }).IsUnique().HasDatabaseName("UX_attempts_quiz_student");
+        // Mỗi học sinh chỉ làm một lần mỗi đợt kiểm tra; chặn cả hai yêu cầu bắt đầu gửi đồng thời.
+        b.HasIndex(x => new { x.QuizSessionId, x.StudentId }).IsUnique().HasDatabaseName("UX_attempts_quiz_session_student");
+        b.HasIndex(x => new { x.QuizId, x.StudentId }).HasDatabaseName("IX_attempts_quiz_student");
 
         b.HasOne(x => x.Quiz).WithMany().HasForeignKey(x => x.QuizId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.QuizSession).WithMany().HasForeignKey(x => x.QuizSessionId).IsRequired().OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Student).WithMany().HasForeignKey(x => x.StudentId).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
 }

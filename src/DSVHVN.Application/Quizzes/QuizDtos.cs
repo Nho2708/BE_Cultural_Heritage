@@ -1,3 +1,4 @@
+using DSVHVN.Application.Lessons;
 using DSVHVN.Application.Questions;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Rules;
@@ -7,7 +8,8 @@ namespace DSVHVN.Application.Quizzes;
 // ---- Dữ liệu vào ----
 
 /// <summary>
-/// Tạo bài kiểm tra nháp cho một bài học của giáo viên (bài Nháp hoặc Đã xuất bản, không phải bài Lưu trữ). Lớp làm bài là lớp của bài học, không chọn riêng.
+/// Tạo bài kiểm tra nháp cho một bài học của giáo viên (bài Nháp hoặc Đã xuất bản, không phải bài Lưu trữ). Lớp làm bài là các lớp đã được giao bài học:
+/// mỗi lớp có một đợt kiểm tra; <c>OpenAt</c>, <c>CloseAt</c> là giờ chung đặt cho mọi đợt (sửa riêng từng lớp ở đợt kiểm tra).
 /// Giờ không kèm múi giờ hiểu là giờ Việt Nam. Thời gian làm theo cấp của lớp: cấp 1 phải để trống, cấp 2 tùy chọn, cấp 3 bắt buộc khi phát hành.
 /// </summary>
 public sealed record CreateQuizRequest(
@@ -24,6 +26,8 @@ public sealed record CreateQuizRequest(
 /// <summary>
 /// Lưu thiết lập của bài kiểm tra, gửi đủ mọi trường (trường để trống là xóa giá trị). Bài Nháp sửa được tất cả. Bài đã phát hành chỉ sửa được tên,
 /// mô tả và giờ đóng (không sớm hơn hiện tại); các trường còn lại gửi lên phải giữ nguyên giá trị đang có. Bài đã đóng không sửa được.
+/// <c>OpenAt</c>, <c>CloseAt</c> là giờ chung: chỉ khi khác giờ chung đang có (chi tiết bài trả về) thì mới ghi cho mọi đợt của các lớp (đợt đã đóng giữ nguyên);
+/// các lớp đặt giờ khác nhau thì giờ chung trả về là null, gửi lại null thì giờ riêng của từng lớp giữ nguyên.
 /// </summary>
 public sealed record UpdateQuizRequest(
     string? Name,
@@ -49,16 +53,19 @@ public sealed record ReplaceQuizQuestionsRequest(IReadOnlyList<QuizQuestionItemR
 /// <summary>Nhân bản bài kiểm tra trong cùng bài học; <c>Name</c> để trống thì lấy tên cũ kèm "(bản sao)".</summary>
 public sealed record DuplicateQuizRequest(string? Name = null);
 
-public sealed record QuizListQuery(long? LessonId, long? ClassId, QuizStatus? Status, string? Keyword, int? Page, int? PageSize);
+/// <summary>Bộ lọc danh sách bài kiểm tra; <c>GradeSubjectId</c> lọc theo môn của khối của bài học.</summary>
+public sealed record QuizListQuery(long? LessonId, long? ClassId, QuizStatus? Status, string? Keyword, int? Page, int? PageSize, int? GradeSubjectId = null);
 
-/// <summary>Hộp chọn câu từ ngân hàng: luôn chỉ gồm câu của các di sản đã gắn với bài học; <c>HeritageId</c> thu hẹp thêm về một di sản của bài.</summary>
+/// <summary>Hộp chọn câu từ ngân hàng: mặc định lấy câu của các di sản gắn với bài học; truyền <see cref="HeritageIds"/> hoặc bật <see cref="IncludeAllHeritages"/> để chọn câu từ nhiều di sản cho bài kiểm tra tổng hợp.</summary>
 public sealed record QuizCandidateQuery(
     QuestionType? QuestionType,
     DifficultyLevel? DifficultyLevel,
     long? HeritageId,
     string? Keyword,
     int? Page,
-    int? PageSize);
+    int? PageSize,
+    IReadOnlyList<long>? HeritageIds = null,
+    bool IncludeAllHeritages = false);
 
 // ---- Dữ liệu ra ----
 
@@ -68,7 +75,7 @@ public sealed record QuizRowDto(
     string? Name,
     long LessonId,
     string? LessonTitle,
-    long ClassId,
+    long? ClassId,
     string? ClassName,
     int Grade,
     int SchoolLevel,
@@ -86,7 +93,8 @@ public sealed record QuizRowDto(
     int StudentCount,
     DateTime? PublishedAt,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    IReadOnlyList<LessonAssignmentBriefDto>? Classes = null);
 
 public sealed record QuizPageDto(IReadOnlyList<QuizRowDto> Items, int Page, int PageSize, int TotalItems, int TotalPages);
 
@@ -108,7 +116,11 @@ public sealed record QuizQuestionDto(
     int LevelMin,
     int LevelMax,
     bool IsUsable,
-    string? UnusableReason);
+    string? UnusableReason)
+{
+    /// <summary>Học liệu của câu (ảnh, âm thanh, video, mô hình 3D) như học sinh sẽ thấy, theo thứ tự.</summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>Điều kiện phát hành: <c>Missing</c> chặn phát hành; <c>Warnings</c> chỉ nhắc.</summary>
 public sealed record QuizReadinessDto(bool IsReady, IReadOnlyList<string> Missing, IReadOnlyList<string> Warnings);
@@ -123,7 +135,11 @@ public sealed record QuizAccessDto(
     bool CanDelete,
     bool CanDuplicate);
 
-/// <summary><see cref="AccessCode"/> là mã riêng của bài kiểm tra, có từ lúc phát hành lần đầu.</summary>
+/// <summary>
+/// Chi tiết bài kiểm tra. Mã bài kiểm tra, giờ mở và giờ đóng thuộc đợt kiểm tra của từng lớp (<see cref="Sessions"/>): <see cref="AccessCode"/> chỉ có khi bài có
+/// đúng một đợt (bài học giao một lớp); <see cref="OpenAt"/>, <see cref="CloseAt"/> là giờ chung khi mọi đợt cùng giờ, khác nhau thì null.
+/// <see cref="OpenState"/> là giai đoạn chung qua các lớp (có lớp đang nhận bài là đang nhận bài).
+/// </summary>
 public sealed record QuizDetailDto(
     long Id,
     string? Name,
@@ -133,7 +149,7 @@ public sealed record QuizDetailDto(
     string? LessonTitle,
     ContentStatus? LessonStatus,
     string? LessonAccessCode,
-    long ClassId,
+    long? ClassId,
     string? ClassName,
     int Grade,
     int SchoolLevel,
@@ -160,7 +176,12 @@ public sealed record QuizDetailDto(
     int StudentCount,
     string? PublishNotice,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    IReadOnlyList<LessonAssignmentBriefDto>? Classes = null)
+{
+    /// <summary>Đợt kiểm tra của từng lớp đã được giao bài học: mã, giờ mở, giờ đóng, trạng thái, số lượt.</summary>
+    public IReadOnlyList<QuizSessionDto> Sessions { get; init; } = [];
+}
 
 public sealed record PublishQuizResultDto(QuizDetailDto Quiz, string Message);
 
@@ -181,5 +202,8 @@ public sealed record QuizCandidatePageDto(
     int Level,
     IReadOnlyList<QuestionType> AllowedTypes);
 
-/// <summary>Kết quả của tác vụ nền tự đóng bài kiểm tra quá giờ đóng.</summary>
-public sealed record AutoCloseResultDto(int ClosedQuizzes, int ExpiredAttempts);
+/// <summary>Kết quả của tác vụ nền tự đóng đợt kiểm tra quá giờ đóng: số bài kiểm tra đã đóng hẳn, số lượt tự nộp, số đợt đã đóng.</summary>
+public sealed record AutoCloseResultDto(int ClosedQuizzes, int ExpiredAttempts)
+{
+    public int ClosedSessions { get; init; }
+}

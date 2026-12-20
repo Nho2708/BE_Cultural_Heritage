@@ -27,13 +27,17 @@ namespace DSVHVN.Tests.Integration;
 /// Chạy cả Api thật (middleware, JWT, kiểm tài khoản mỗi yêu cầu, policy, controller). Mặc định trên SQLite trong bộ nhớ,
 /// lược đồ tạo bằng EnsureCreated từ cùng model EF. Lớp con <see cref="SqlServerApiFactory"/> chạy trên một database tạm
 /// của SQL Server LocalDB tạo bằng chính migration và tự xóa khi xong.
-/// Seed như môi trường thật: gói "Miễn phí" (ở đây 2 giáo viên) và một ADMIN lấy mật khẩu từ cấu hình.
+/// Seed như môi trường thật: gói "Miễn phí" (ở đây 2 giáo viên) và hai ADMIN lấy mật khẩu từ cấu hình.
 /// </summary>
 public class ApiFactory : WebApplicationFactory<Program>
 {
     public const string AdminUsername = "admin.test";
     public const string AdminEmail = "admin@kiemthu.vn";
     public const string AdminPassword = "SeedPass2026";
+
+    /// <summary>Quản trị hệ thống thứ hai (cùng mật khẩu cấu hình): duyệt hồ sơ do người thứ nhất lập.</summary>
+    public const string ReviewerUsername = "admin.duyet";
+    public const string ReviewerFullName = "Quản trị duyệt hồ sơ";
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly string? _sqlServerConnection;
@@ -82,6 +86,9 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["Seed:Admins:0:Username"] = AdminUsername,
             ["Seed:Admins:0:Email"] = AdminEmail,
             ["Seed:Admins:0:FullName"] = "Quản trị kiểm thử",
+            ["Seed:Admins:1:Username"] = ReviewerUsername,
+            ["Seed:Admins:1:Email"] = "duyet@kiemthu.vn",
+            ["Seed:Admins:1:FullName"] = ReviewerFullName,
             ["Storage:Local:RootPath"] = StorageRoot,
             ["VnPay:TmnCode"] = VnPayTestKit.TmnCode,
             ["VnPay:HashSecret"] = VnPayTestKit.HashSecret,

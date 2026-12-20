@@ -110,7 +110,8 @@ tạo, nên khác nhau giữa các lần nạp; xem trong bảng script in ra �
 
 ```sql
 SELECT s.student_code, s.full_name, c.name AS lop, c.grade AS khoi
-FROM students s JOIN classes c ON c.id = s.class_id ORDER BY c.grade, s.id;
+FROM students s JOIN enrollments e ON e.student_id = s.id AND e.status = 'ACTIVE'
+JOIN classes c ON c.id = e.class_id ORDER BY c.grade, s.id;
 ```
 
 Tên học sinh theo thứ tự trong lớp (năm em đầu đã nộp bài):

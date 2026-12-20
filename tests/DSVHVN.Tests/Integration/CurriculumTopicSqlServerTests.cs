@@ -4,6 +4,7 @@ using DSVHVN.Application.Common;
 using DSVHVN.Application.Curriculum;
 using DSVHVN.Application.Lessons;
 using DSVHVN.Infrastructure.Persistence;
+using DSVHVN.Tests.Support;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -22,6 +23,7 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
     private const string Tea = "/api/v1/teacher/curriculum-topics";
     private const string PreviousMigration = "20261110165816_ThemThuVienBaiMauVaVietLaiMotPhan";
     private const string BeforeDroppingPrimaryTopics = "20261128154848_ThemPhanDuocDocCuaThuyetMinh";
+    private const string DroppingPrimaryTopics = "20261208040444_BoChuDeChuongTrinhTieuHoc";
 
     private readonly LessonTestKit _l = new(factory);
     private HttpClient Http => _l.Http;
@@ -64,14 +66,14 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
     }
 
     [LocalDbFact]
-    public async Task The_migration_creates_both_tables_with_the_columns_check_unique_key_defaults_and_the_cascade_from_topic_to_links()
+    public async Task The_tables_have_the_columns_unique_key_defaults_foreign_keys_and_the_cascade_from_topic_to_links()
     {
         _ = factory.Server;
 
         Assert.Equal(
         [
-            "created_at datetime2 NULL", "description nvarchar(1000) NULL", "grade tinyint NOT NULL", "group_title nvarchar(255) NOT NULL", "id int NOT NULL",
-            "is_active bit NOT NULL", "local_province bit NOT NULL", "sort_order int NOT NULL", "source_url nvarchar(500) NULL", "subject nvarchar(100) NOT NULL",
+            "created_at datetime2 NULL", "description nvarchar(1000) NULL", "grade_subject_id int NOT NULL", "group_title nvarchar(255) NOT NULL", "id int NOT NULL",
+            "is_active bit NOT NULL", "local_province bit NOT NULL", "sort_order int NOT NULL", "source_url nvarchar(500) NULL",
             "title nvarchar(255) NOT NULL", "updated_at datetime2 NULL",
         ], await SqlAsync<string>($"""
             SELECT c.name + ' ' + TYPE_NAME(c.user_type_id) + CASE WHEN TYPE_NAME(c.user_type_id) = 'nvarchar' THEN '(' + CAST(c.max_length / 2 AS varchar(10)) + ')' ELSE '' END
@@ -88,8 +90,12 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
                 SELECT fk.name + ' -> ' + OBJECT_NAME(fk.referenced_object_id) + ' ' + fk.delete_referential_action_desc COLLATE DATABASE_DEFAULT AS [Value]
                 FROM sys.foreign_keys fk WHERE fk.parent_object_id = OBJECT_ID('heritage_curriculum_topics') ORDER BY fk.name
                 """));
-        Assert.Equal("([grade]>=(6) AND [grade]<=(12))", (await SqlAsync<string>($"SELECT definition AS [Value] FROM sys.check_constraints WHERE name = 'CK_curriculum_topics_grade'")).Single());
-        Assert.Equal(["grade", "subject", "group_title", "title"], await SqlAsync<string>($"""
+        Assert.Equal(["fk_curriculum_topics_grade_subject_id -> grade_subjects NO_ACTION"], await SqlAsync<string>($"""
+            SELECT fk.name + ' -> ' + OBJECT_NAME(fk.referenced_object_id) + ' ' + fk.delete_referential_action_desc COLLATE DATABASE_DEFAULT AS [Value]
+            FROM sys.foreign_keys fk WHERE fk.parent_object_id = OBJECT_ID('curriculum_topics') ORDER BY fk.name
+            """));
+        Assert.Empty(await SqlAsync<string>($"SELECT name AS [Value] FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID('curriculum_topics')"));
+        Assert.Equal(["grade_subject_id", "group_title", "title"], await SqlAsync<string>($"""
             SELECT c.name AS [Value] FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
             JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
             WHERE i.name = 'UX_curriculum_topics_grade_subject_group_title' AND i.is_unique = 1 AND i.has_filter = 0 ORDER BY ic.key_ordinal
@@ -98,23 +104,23 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
             SELECT dc.definition AS [Value] FROM sys.default_constraints dc WHERE dc.parent_object_id = OBJECT_ID('curriculum_topics')
             """)).Order().ToList());   // is_active mặc định 1, local_province mặc định 0
 
-        // Mặc định của cột bit, CHECK khối, UNIQUE không phân biệt hoa thường theo collation Vietnamese_CI_AI.
+        // Mặc định của cột bit, khóa ngoại tới môn của khối, UNIQUE không phân biệt hoa thường theo collation Vietnamese_CI_AI.
+        // Môn nạp sẵn của khối 8 có mã 8, của khối 9 có mã 9.
         var tag = Guid.NewGuid().ToString("N")[..8];
-        var subject = "Môn thử " + tag;
+        var group = "Nhóm thử " + tag;
         await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync(
-            $"INSERT INTO curriculum_topics (subject, grade, group_title, title, sort_order) VALUES ({subject}, 8, N'Nhóm thử', N'Nội dung thử', 1)"));
-        var row = (await SqlAsync<string>($"SELECT CAST(local_province AS varchar(1)) + CAST(is_active AS varchar(1)) AS [Value] FROM curriculum_topics WHERE subject = {subject}")).Single();
+            $"INSERT INTO curriculum_topics (grade_subject_id, group_title, title, sort_order) VALUES (8, {group}, N'Nội dung thử', 1)"));
+        var row = (await SqlAsync<string>($"SELECT CAST(local_province AS varchar(1)) + CAST(is_active AS varchar(1)) AS [Value] FROM curriculum_topics WHERE group_title = {group}")).Single();
         Assert.Equal("01", row);
-        await Fails($"INSERT INTO curriculum_topics (subject, grade, group_title, title, sort_order) VALUES ({subject}, 0, N'Nhóm', N'Chủ đề', 1)", "CK_curriculum_topics_grade");
-        await Fails($"INSERT INTO curriculum_topics (subject, grade, group_title, title, sort_order) VALUES ({subject}, 5, N'Nhóm', N'Chủ đề', 1)", "CK_curriculum_topics_grade");   // tiểu học không có chủ đề
-        await Fails($"INSERT INTO curriculum_topics (subject, grade, group_title, title, sort_order) VALUES ({subject}, 13, N'Nhóm', N'Chủ đề', 1)", "CK_curriculum_topics_grade");
-        await Fails($"INSERT INTO curriculum_topics (subject, grade, group_title, title, sort_order) VALUES ({subject.ToUpper()}, 8, N'NHÓM THỬ', N'NỘI DUNG THỬ', 2)",
+        await Fails($"INSERT INTO curriculum_topics (grade_subject_id, group_title, title, sort_order) VALUES (987654, {group}, N'Chủ đề', 1)",
+            "fk_curriculum_topics_grade_subject_id");
+        await Fails($"INSERT INTO curriculum_topics (grade_subject_id, group_title, title, sort_order) VALUES (8, {group.ToUpper()}, N'NỘI DUNG THỬ', 2)",
             "UX_curriculum_topics_grade_subject_group_title");
         await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync(
-            $"INSERT INTO curriculum_topics (subject, grade, group_title, title, sort_order) VALUES ({subject}, 9, N'Nhóm thử', N'Nội dung thử', 1)"));   // khối khác: không trùng
+            $"INSERT INTO curriculum_topics (grade_subject_id, group_title, title, sort_order) VALUES (9, {group}, N'Nội dung thử', 1)"));   // môn của khối khác: không trùng
 
         // Liên kết: khóa ngoại tới di sản chặn mã lạ, khóa chính chặn trùng, xóa chủ đề xóa liên kết theo.
-        var topicId = (await SqlAsync<int>($"SELECT id AS [Value] FROM curriculum_topics WHERE subject = {subject} AND grade = 8")).Single();
+        var topicId = (await SqlAsync<int>($"SELECT id AS [Value] FROM curriculum_topics WHERE group_title = {group} AND grade_subject_id = 8")).Single();
         var heritage = await _l.HeritageAsync("Di sản ràng buộc chủ đề");
         await Fails($"INSERT INTO heritage_curriculum_topics (heritage_id, topic_id) VALUES (987654321, {topicId})", "fk_heritage_curriculum_topics_heritage_id");
         await Fails($"INSERT INTO heritage_curriculum_topics (heritage_id, topic_id) VALUES ({heritage.Id}, 987654321)", "fk_heritage_curriculum_topics_topic_id");
@@ -131,8 +137,10 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
         var seed = ReadSeed();
 
         // Dữ liệu nạp sẵn sau khi bỏ chủ đề tiểu học (chỉ khối 10; các kiểm thử khác của lớp chỉ thêm chủ đề khối 8 và 9): có created_at, mọi dòng đang dùng.
-        var rows = await factory.WithDbAsync(db => db.CurriculumTopics.AsNoTracking().Where(t => t.Grade < 8 || t.Grade == 10)
-            .OrderBy(t => t.Id).ToListAsync());
+        var rows = (await factory.WithDbAsync(db => db.CurriculumTopics.AsNoTracking().Include(t => t.GradeSubject).ThenInclude(gs => gs!.Subject)
+                .Where(t => t.GradeSubject!.GradeId < 8 || t.GradeSubject.GradeId == 10).OrderBy(t => t.Id).ToListAsync()))
+            .Select(t => new { t.IsActive, t.CreatedAt, Grade = t.GradeSubject!.GradeId, Subject = t.GradeSubject.Subject!.Name, t.GroupTitle, t.Title, t.SortOrder, t.LocalProvince })
+            .ToList();
         Assert.Equal(10, seed.Count);
         Assert.Equal(10, rows.Count);
         Assert.All(rows, r => Assert.True(r.IsActive));
@@ -144,7 +152,7 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
         Assert.Equal(0, rows.Count(r => r.LocalProvince));   // hai chủ đề "Địa phương em" là của lớp 4 nên đã bỏ
 
         // CSDL tạm của kiểm thử không có di sản trùng slug lúc chạy migration nên chưa có liên kết nào từ migration.
-        var links = await factory.WithDbAsync(db => db.HeritageCurriculumTopics.CountAsync(l => l.Topic!.Grade < 8 || l.Topic.Grade == 10));
+        var links = await factory.WithDbAsync(db => db.HeritageCurriculumTopics.CountAsync(l => l.Topic!.GradeSubject!.GradeId < 8 || l.Topic.GradeSubject.GradeId == 10));
         Assert.Equal(0, links);
 
         // Giáo viên thấy 10 chủ đề lớp 10 theo thứ tự chương trình, khối 4, 5 không còn chủ đề; quản trị hệ thống thấy cùng danh sách.
@@ -190,7 +198,8 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
             var expected = seed.SelectMany(s => s.HeritageSlugs.Distinct().Where(present.Contains).Select(slug => $"{s.Grade}|{s.Subject}|{s.Group}|{s.Title}|{slug}"))
                 .Order(StringComparer.Ordinal).ToList();
             var actual = (await check.HeritageCurriculumTopics.AsNoTracking()
-                    .Select(l => new { l.Topic!.Grade, l.Topic.Subject, l.Topic.GroupTitle, l.Topic.Title, l.Heritage!.Slug }).ToListAsync())
+                    .Select(l => new { Grade = l.Topic!.GradeSubject!.GradeId, Subject = l.Topic.GradeSubject.Subject!.Name, l.Topic.GroupTitle, l.Topic.Title, l.Heritage!.Slug })
+                    .ToListAsync())
                 .Select(x => $"{x.Grade}|{x.Subject}|{x.GroupTitle}|{x.Title}|{x.Slug}")
                 .Order(StringComparer.Ordinal).ToList();
             Assert.NotEmpty(expected);
@@ -231,28 +240,33 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
             await using var check = new AppDbContext(options, TimeProvider.System);
             async Task<int> Count(FormattableString sql) => await check.Database.SqlQuery<int>(sql).SingleAsync();
 
-            // Trước migration: 40 chủ đề (30 của lớp 4, 5), Hồ Hoàn Kiếm gắn với chủ đề lớp 4.
-            Assert.Equal(40, await check.CurriculumTopics.CountAsync());
-            Assert.Equal(30, await check.CurriculumTopics.CountAsync(t => t.Grade < 6));
-            var primaryLinks = await check.HeritageCurriculumTopics.CountAsync(l => l.Topic!.Grade < 6);
-            Assert.True(primaryLinks > 0);
-            Assert.True(await check.HeritageCurriculumTopics.CountAsync(l => l.Heritage!.Slug == "ho-hoan-kiem-va-den-ngoc-son") > 0);
+            // Lược đồ lúc này còn cột khối, môn của chủ đề nên chỉ đọc bằng câu SQL.
+            FormattableString primaryLinksSql =
+                $"SELECT COUNT(*) AS [Value] FROM heritage_curriculum_topics l JOIN curriculum_topics t ON t.id = l.topic_id WHERE t.grade < 6";
+            Task<int> Links(string slug) => Count($"SELECT COUNT(*) AS [Value] FROM heritage_curriculum_topics l JOIN heritages h ON h.id = l.heritage_id WHERE h.slug = {slug}");
 
-            await check.GetService<IMigrator>().MigrateAsync();
+            // Trước migration: 40 chủ đề (30 của lớp 4, 5), Hồ Hoàn Kiếm gắn với chủ đề lớp 4.
+            Assert.Equal(40, await Count($"SELECT COUNT(*) AS [Value] FROM curriculum_topics"));
+            Assert.Equal(30, await Count($"SELECT COUNT(*) AS [Value] FROM curriculum_topics WHERE grade < 6"));
+            var primaryLinks = await Count(primaryLinksSql);
+            Assert.True(primaryLinks > 0);
+            Assert.True(await Links("ho-hoan-kiem-va-den-ngoc-son") > 0);
+
+            await check.GetService<IMigrator>().MigrateAsync(DroppingPrimaryTopics);
 
             // Sau migration: chỉ còn đúng các chủ đề của tệp dữ liệu (lớp 10), liên kết của chủ đề tiểu học xóa theo, liên kết lớp 10 của Cổ Loa giữ nguyên.
-            var rows = await check.CurriculumTopics.AsNoTracking().ToListAsync();
-            Assert.Equal(seed.Select(s => $"{s.Grade}|{s.Title}").Order(StringComparer.Ordinal), rows.Select(r => $"{r.Grade}|{r.Title}").Order(StringComparer.Ordinal));
-            Assert.Equal(0, await Count($"SELECT COUNT(*) AS [Value] FROM heritage_curriculum_topics l JOIN heritages h ON h.id = l.heritage_id WHERE h.slug = 'ho-hoan-kiem-va-den-ngoc-son'"));
-            Assert.Equal(seed.Count(s => s.HeritageSlugs.Contains("co-loa")), await check.HeritageCurriculumTopics.CountAsync(l => l.Heritage!.Slug == "co-loa"));
+            var rows = await check.Database.SqlQuery<string>($"SELECT CAST(grade AS varchar(3)) + '|' + title AS [Value] FROM curriculum_topics").ToListAsync();
+            Assert.Equal(seed.Select(s => $"{s.Grade}|{s.Title}").Order(StringComparer.Ordinal), rows.Order(StringComparer.Ordinal));
+            Assert.Equal(0, await Links("ho-hoan-kiem-va-den-ngoc-son"));
+            Assert.Equal(seed.Count(s => s.HeritageSlugs.Contains("co-loa")), await Links("co-loa"));
             Assert.Equal(0, await Count($"SELECT COUNT(*) AS [Value] FROM heritage_curriculum_topics l LEFT JOIN curriculum_topics t ON t.id = l.topic_id WHERE t.id IS NULL"));
             Assert.Equal("([grade]>=(6) AND [grade]<=(12))",
                 await check.Database.SqlQuery<string>($"SELECT definition AS [Value] FROM sys.check_constraints WHERE name = 'CK_curriculum_topics_grade'").SingleAsync());
 
             // Hoàn tác: nạp lại đủ 40 chủ đề và liên kết của chủ đề tiểu học, ràng buộc khối về 1-12.
             await check.GetService<IMigrator>().MigrateAsync(BeforeDroppingPrimaryTopics);
-            Assert.Equal(40, await check.CurriculumTopics.CountAsync());
-            Assert.Equal(primaryLinks, await check.HeritageCurriculumTopics.CountAsync(l => l.Topic!.Grade < 6));
+            Assert.Equal(40, await Count($"SELECT COUNT(*) AS [Value] FROM curriculum_topics"));
+            Assert.Equal(primaryLinks, await Count(primaryLinksSql));
             Assert.Equal("([grade]>=(1) AND [grade]<=(12))",
                 await check.Database.SqlQuery<string>($"SELECT definition AS [Value] FROM sys.check_constraints WHERE name = 'CK_curriculum_topics_grade'").SingleAsync());
         }
@@ -272,11 +286,15 @@ public sealed class CurriculumTopicSqlServerTests(SqlServerApiFactory factory) :
         var tag = Guid.NewGuid().ToString("N")[..8];
 
         async Task<AdminCurriculumTopicDto> Create(int grade, string title, int order) => await DiscoveryTestKit.Expect(Http.PostAsync<AdminCurriculumTopicDto>(Adm,
-            new { subject = "Lịch sử", grade, groupTitle = "Nhóm " + tag, title, description = (string?)null, localProvince = false, sortOrder = order, sourceUrl = (string?)null }, admin),
+            new
+            {
+                gradeSubjectId = await factory.WithDbAsync(db => TestGradeSubjects.IdAsync(db, grade, "Lịch sử")), groupTitle = "Nhóm " + tag, title,
+                description = (string?)null, localProvince = false, sortOrder = order, sourceUrl = (string?)null,
+            }, admin),
             HttpStatusCode.Created);
         var topic = await Create(8, "Chủ đề SQL " + tag, 1);
         var sameKeyOtherCase = await Http.PostAsync<object>(Adm,
-            new { subject = "LỊCH SỬ", grade = 8, groupTitle = "NHÓM " + tag, title = "CHỦ ĐỀ SQL " + tag, localProvince = false, sortOrder = 2 }, admin);
+            new { gradeSubjectId = topic.GradeSubjectId, groupTitle = "NHÓM " + tag, title = "CHỦ ĐỀ SQL " + tag, localProvince = false, sortOrder = 2 }, admin);
         Assert.Equal(HttpStatusCode.Conflict, sameKeyOtherCase.Response.StatusCode);   // kiểm trùng ở dịch vụ, cùng kết quả như SQLite
         var otherGrade = await Create(9, "Chủ đề SQL " + tag, 1);
 

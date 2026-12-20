@@ -16,12 +16,22 @@ namespace DSVHVN.Application.Recommendations;
 /// </summary>
 public sealed class ClassRecommendationService(IAppDbContext db, RelatedRanker ranker)
 {
-    /// <summary>Gợi ý của lớp chỉ tính từ một bài kiểm tra (tab Gợi ý của kết quả bài kiểm tra); lớp là lớp của bài học chứa bài kiểm tra.</summary>
-    public async Task<ClassRecommendationsDto> GetForQuizAsync(Actor actor, long quizId, DateTime? from, DateTime? to, CancellationToken ct)
+    /// <summary>
+    /// Gợi ý của lớp chỉ tính từ một bài kiểm tra (tab Gợi ý của kết quả bài kiểm tra). <paramref name="classId"/> là lớp đã được giao bài học chứa bài kiểm tra;
+    /// để trống được khi bài học chỉ giao cho đúng một lớp.
+    /// </summary>
+    public async Task<ClassRecommendationsDto> GetForQuizAsync(Actor actor, long quizId, DateTime? from, DateTime? to, CancellationToken ct, long? classId = null)
     {
-        var classId = await db.QuizzesOf(actor).Where(q => q.Id == quizId).Select(q => (long?)q.Lesson!.ClassId).SingleOrDefaultAsync(ct)
-                      ?? throw AppException.NotFound(Messages.NotFound("xem gợi ý ôn tập", "bài kiểm tra của bạn"));
-        return await GetAsync(actor, classId, quizId, from, to, ct);
+        const string action = "xem gợi ý ôn tập";
+        var lessonId = await db.QuizzesOf(actor).Where(q => q.Id == quizId).Select(q => (long?)q.LessonId).SingleOrDefaultAsync(ct)
+                       ?? throw AppException.NotFound(Messages.NotFound(action, "bài kiểm tra của bạn"));
+        if (classId is null)
+        {
+            var classes = await QuizDetailBuilder.ClassesOfAsync(db, lessonId, ct);
+            if (classes.Count != 1) throw AppException.Validation("classId", Messages.Required("lớp cần xem gợi ý"));
+            classId = classes[0].ClassId;
+        }
+        return await GetAsync(actor, classId.Value, quizId, from, to, ct);
     }
 
     public async Task<ClassRecommendationsDto> GetAsync(Actor actor, long classId, long? quizId, DateTime? from, DateTime? to, CancellationToken ct)
@@ -32,7 +42,7 @@ public sealed class ClassRecommendationService(IAppDbContext db, RelatedRanker r
             throw AppException.Validation("from", Messages.Invalid("Khoảng thời gian", "ngày bắt đầu phải trước ngày kết thúc"));
         if (quizId is { } id)
         {
-            var inClass = await db.QuizzesOf(actor).AnyAsync(q => q.Id == id && q.Lesson!.ClassId == classId, ct);
+            var inClass = await db.QuizzesOf(actor).AnyAsync(q => q.Id == id && q.Lesson!.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)), ct);
             if (!inClass) throw AppException.NotFound(Messages.NotFound(action, "bài kiểm tra của lớp này"));
         }
 
@@ -67,7 +77,7 @@ public sealed class ClassRecommendationService(IAppDbContext db, RelatedRanker r
 
         // Di sản liên quan: giống nhất với các di sản của bài học đã xuất bản của lớp, di sản nên ôn nặng hơn.
         var assigned = await db.LessonHeritages.AsNoTracking()
-            .Where(x => x.Lesson!.ClassId == classId && x.Lesson.DeletedAt == null && x.Lesson.Status == ContentStatus.PUBLISHED)
+            .Where(x => x.Lesson!.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == classId)) && x.Lesson.DeletedAt == null && x.Lesson.Status == ContentStatus.PUBLISHED)
             .Select(x => x.HeritageId).Distinct().ToListAsync(ct);
         var reviewIds = review.Select(r => r.HeritageId).ToHashSet();
         var references = assigned.Select(catalog.Features).OfType<HeritageFeatures>()

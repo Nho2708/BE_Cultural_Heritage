@@ -3,7 +3,7 @@ namespace DSVHVN.Domain.Enums;
 // Tên thành viên viết HOA đúng như CSDL v3: tên thành viên chính là giá trị lưu trong CSDL (nvarchar(20) + CHECK,
 // hoặc chuỗi không CHECK) và là giá trị trong JSON của API. Giao diện luôn hiện nhãn tiếng Việt tương ứng.
 // Đổi tên hay thêm bớt thành viên của enum có CHECK là đổi dữ liệu: phải kèm migration mới.
-// 15 kiểu enum của CSDL, cộng ba danh mục mã lưu dạng chuỗi không CHECK (vai trò, vai trò người thực hiện, mã thao tác).
+// 18 kiểu enum của CSDL, cộng ba danh mục mã lưu dạng chuỗi không CHECK (vai trò, vai trò người thực hiện, mã thao tác).
 
 /// <summary><c>users.status</c>: hoạt động, bị khóa, ngừng sử dụng.</summary>
 public enum UserStatus
@@ -158,6 +158,28 @@ public enum AttemptStatus
     EXPIRED,
 }
 
+/// <summary><c>enrollments.status</c>: đang học lớp này, đã chuyển sang lớp khác, đã học xong lớp (lên lớp).</summary>
+public enum EnrollmentStatus
+{
+    ACTIVE,
+    TRANSFERRED,
+    COMPLETED,
+}
+
+/// <summary><c>quiz_sessions.status</c>: đợt kiểm tra của lớp đang dùng (giờ mở, giờ đóng quyết định nhận bài hay không), đã đóng (không nhận bài nữa).</summary>
+public enum QuizSessionStatus
+{
+    ACTIVE,
+    CLOSED,
+}
+
+/// <summary><c>school_years.status</c>: đang mở (nhận lớp mới), đã đóng (giữ lớp cũ, không nhận lớp mới).</summary>
+public enum SchoolYearStatus
+{
+    ACTIVE,
+    CLOSED,
+}
+
 /// <summary><c>subscriptions.status</c>, có PENDING cho đăng ký chờ thanh toán.</summary>
 public enum SubscriptionStatus
 {
@@ -275,6 +297,28 @@ public enum AuditAction
     CURRICULUM_TOPIC_DEACTIVATED,
     CURRICULUM_TOPIC_ACTIVATED,
     CURRICULUM_TOPIC_HERITAGES_CHANGED,
+    SUBJECT_CREATED,
+    SUBJECT_UPDATED,
+    SUBJECT_DEACTIVATED,
+    SUBJECT_ACTIVATED,
+    GRADE_SUBJECT_ADDED,
+    GRADE_SUBJECT_DEACTIVATED,
+    GRADE_SUBJECT_ACTIVATED,
+    SCHOOL_YEAR_CREATED,
+    SCHOOL_YEAR_UPDATED,
+    SCHOOL_YEAR_CLOSED,
+    SCHOOL_YEAR_REOPENED,
+    STUDENT_TRANSFERRED,
+    CLASS_PROMOTED,
+    TEACHING_ASSIGNED,
+    TEACHING_UNASSIGNED,
+    QUIZ_SESSION_UPDATED,
+    QUIZ_SESSION_CLOSED,
+    EVENT_VERIFIED,
+    RECONSTRUCTION_CREATED,
+    RECONSTRUCTION_UPDATED,
+    RECONSTRUCTION_STATUS_CHANGED,
+    RECONSTRUCTION_DELETED,
 }
 
 /// <summary>Cách gom nhóm của biểu đồ tổng quan theo thời gian: theo ngày hoặc theo tháng (giờ Việt Nam).</summary>
@@ -320,4 +364,62 @@ public enum NarrationPart
 {
     SUMMARY,
     CONTENT,
+}
+
+/// <summary>
+/// <c>learning_resources.resource_type</c>: học liệu gắn vào câu hỏi và phần bài học. Ảnh, âm thanh, video lấy từ thư viện của di sản (bảng <c>media</c>)
+/// hoặc tệp giáo viên tải lên; mô hình 3D chỉ lấy từ mô hình 3D đã xuất bản của di sản (CHECK trong CSDL).
+/// </summary>
+public enum LearningResourceType
+{
+    IMAGE,
+    AUDIO,
+    VIDEO,
+    MODEL_3D,
+}
+
+/// <summary><c>event_verifications.result</c>: kết quả một lần người thẩm định đối chiếu sự kiện với nguồn. Lần thẩm định mới nhất là trạng thái của sự kiện.</summary>
+public enum VerificationResult
+{
+    CONFIRMED,
+    REJECTED,
+    NEEDS_MORE_SOURCES,
+}
+
+/// <summary>
+/// <c>reconstructions.method</c>: cách dựng mô hình 3D. Chụp ảnh quanh công trình còn tồn tại rồi ghép ảnh thành khối; dựng tay từ bản đồ, bản vẽ, mô tả;
+/// hoặc dựng từ khuôn mẫu kiến trúc có sẵn của web học tập cùng tham số theo tư liệu (không cần tệp .glb).
+/// </summary>
+public enum ReconstructionMethod
+{
+    FROM_PHOTOS,
+    FROM_DRAWINGS,
+    FROM_TEMPLATE,
+}
+
+/// <summary><c>reconstructions.status</c>: thu thập tư liệu, đang dựng, chờ duyệt, đã xuất bản, đã hủy.</summary>
+public enum ReconstructionStatus
+{
+    COLLECTING,
+    MODELING,
+    REVIEWING,
+    PUBLISHED,
+    CANCELLED,
+}
+
+/// <summary><c>reconstruction_materials.material_type</c>: bản đồ, bản vẽ, ảnh, văn bản mô tả.</summary>
+public enum MaterialType
+{
+    MAP,
+    DRAWING,
+    PHOTO,
+    TEXT,
+}
+
+/// <summary><c>reconstruction_steps.status</c>: chưa làm, đang làm, đã xong.</summary>
+public enum StepStatus
+{
+    TODO,
+    DOING,
+    DONE,
 }

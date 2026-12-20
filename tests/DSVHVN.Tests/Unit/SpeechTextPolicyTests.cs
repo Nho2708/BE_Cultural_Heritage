@@ -44,8 +44,8 @@ public sealed class SpeechTextPolicyTests : IDisposable
         var otherTeacher = await _h.AddUserAsync("gv.minh", RoleCode.TEACHER, org.Id);
         var (classId, otherClassId, heritageId) = await _h.QueryAsync(async db =>
         {
-            var mine = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "3A", Grade = 3, SchoolYear = "2026-2027" };
-            var other = new SchoolClass { OrganizationId = org.Id, TeacherId = otherTeacher.Id, Name = "3B", Grade = 3, SchoolYear = "2026-2027" };
+            var mine = new SchoolClass { OrganizationId = org.Id, TeacherId = teacher.Id, Name = "3A", Grade = 3, SchoolYear = TestSchoolYears.For(db, org.Id) };
+            var other = new SchoolClass { OrganizationId = org.Id, TeacherId = otherTeacher.Id, Name = "3B", Grade = 3, SchoolYear = TestSchoolYears.For(db, org.Id) };
             var heritage = new Heritage
             {
                 Name = "Hội Gióng", Slug = "hoi-giong-" + Guid.NewGuid().ToString("N")[..6], Status = ContentStatus.PUBLISHED,
@@ -63,7 +63,7 @@ public sealed class SpeechTextPolicyTests : IDisposable
         {
             var lesson = new Lesson
             {
-                TeacherId = teacher.Id, ClassId = classId, Title = "Thánh Gióng", Status = ContentStatus.PUBLISHED, AccessCode = "BH111111",
+                TeacherId = teacher.Id, Title = "Thánh Gióng", Status = ContentStatus.PUBLISHED,
                 KeyPoints = "[\"Gióng là cậu bé làng Phù Đổng\",\"Hội Gióng mở vào mùa xuân\"]",
                 Sections =
                 [
@@ -73,16 +73,17 @@ public sealed class SpeechTextPolicyTests : IDisposable
             };
             var draft = new Lesson
             {
-                TeacherId = teacher.Id, ClassId = classId, Title = "Bài nháp", Status = ContentStatus.DRAFT,
+                TeacherId = teacher.Id, Title = "Bài nháp", Status = ContentStatus.DRAFT,
                 Sections = [new LessonSection { SectionType = LessonSectionType.STORY, Title = "Nháp", Body = DraftSentence, SortOrder = 1 }],
             };
             var otherLesson = new Lesson
             {
-                TeacherId = otherTeacher.Id, ClassId = otherClassId, Title = "Chùa Một Cột", Status = ContentStatus.PUBLISHED, AccessCode = "BH222222",
+                TeacherId = otherTeacher.Id, Title = "Chùa Một Cột", Status = ContentStatus.PUBLISHED,
                 Sections = [new LessonSection { SectionType = LessonSectionType.STORY, Title = "Chùa", Body = OtherClassSentence, SortOrder = 1 }],
             };
-            db.Lessons.AddRange(lesson, draft, otherLesson);
-            await db.SaveChangesAsync();
+            await TestLessons.AddForClassAsync(db, lesson, classId, "BH111111");
+            await TestLessons.AddForClassAsync(db, draft, classId);
+            await TestLessons.AddForClassAsync(db, otherLesson, otherClassId, "BH222222");
             db.LessonHeritages.Add(new LessonHeritage { LessonId = lesson.Id, HeritageId = heritageId });
 
             var question = new Question
@@ -91,9 +92,10 @@ public sealed class SpeechTextPolicyTests : IDisposable
                 Answers = [new Answer { Content = "Đúng", IsCorrect = true, SortOrder = 1 }, new Answer { Content = "Sai", SortOrder = 2 }],
             };
             db.Questions.Add(question);
-            var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = teacher.Id, Name = "Bài chơi Gióng", Status = QuizStatus.PUBLISHED, AccessCode = "KT111111" };
+            var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = teacher.Id, Name = "Bài chơi Gióng", Status = QuizStatus.PUBLISHED };
             db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();
+            await TestQuizSessions.EnsureAsync(db, quiz.Id);
             db.QuizQuestions.Add(new QuizQuestion { QuizId = quiz.Id, QuestionId = question.Id, SortOrder = 1, Point = 1 });
             await db.SaveChangesAsync();
             return 0;

@@ -11,9 +11,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace DSVHVN.Api.Controllers;
 
 /// <summary>
-/// Khu Giáo viên: bài học cho lớp theo cấp (màn hình Bài học của tôi, Tạo bài học, Soạn bài học, Mã bài học, Nhân bản bài học sang lớp khác).
-/// Giáo viên chỉ thấy và sửa bài do chính mình tạo ở lớp của mình; bài của giáo viên khác hoặc trường khác trả 404. Quản trị trường và
-/// quản trị hệ thống nhận 403. Bài dành cho đúng một lớp; cấp của bài là cấp của lớp.
+/// Khu Giáo viên: bài học theo môn của khối (màn hình Bài học của tôi, Tạo bài học, Soạn bài học, Mã bài học, Nhân bản bài học).
+/// Giáo viên chỉ thấy và sửa bài do chính mình tạo ở trường mình; bài của giáo viên khác hoặc trường khác trả 404. Quản trị trường và
+/// quản trị hệ thống nhận 403. Bài viết một lần cho một môn của một khối (cấp của bài là cấp của khối) rồi giao cho nhiều lớp qua
+/// <c>api/v1/teacher/lessons/{id}/assignments</c>; mỗi lớp có mã bài học riêng.
 /// </summary>
 [Route("api/v1/teacher/lessons")]
 [Authorize(Policy = Policies.Teacher)]
@@ -22,17 +23,19 @@ namespace DSVHVN.Api.Controllers;
 public sealed class TeacherLessonsController(
     LessonService lessons, LessonAiService ai, LessonSampleService samples, StudentLessonService studentView, StudentNotificationService notifications) : ApiControllerBase
 {
-    /// <summary>Danh sách bài học của giáo viên ở mọi lớp: tiêu đề, lớp, di sản, trạng thái, mã bài học, số bài kiểm tra. Lọc theo lớp, trạng thái, loại di sản, độ khó (EASY, MEDIUM, HARD), từ khóa trong tiêu đề. Độ khó không lưu: là mức khó chiếm nhiều câu nhất trong các bài kiểm tra của bài (hòa thì lấy mức cao hơn); bài chưa có bài kiểm tra nào có câu hiện "Chưa có bài kiểm tra" và không khớp bộ lọc nào.</summary>
+    /// <summary>Danh sách bài học của giáo viên: tiêu đề, môn của khối, các lớp đã giao kèm mã, di sản, trạng thái, số bài kiểm tra. Lọc theo lớp đã giao, môn của khối, khối, trạng thái, loại di sản, độ khó (EASY, MEDIUM, HARD), từ khóa trong tiêu đề. Độ khó không lưu: là mức khó chiếm nhiều câu nhất trong các bài kiểm tra của bài (hòa thì lấy mức cao hơn); bài chưa có bài kiểm tra nào có câu hiện "Chưa có bài kiểm tra" và không khớp bộ lọc nào.</summary>
     [HttpGet]
     [ProducesResponseType<ApiResponse<LessonPageDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<LessonPageDto>>> List(
         [FromQuery] long? classId, [FromQuery] ContentStatus? status, [FromQuery] HeritageType? heritageType, [FromQuery] string? keyword,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] DifficultyLevel? difficulty, CancellationToken ct)
-        => OkEnvelope(await lessons.ListAsync(CurrentActor, new LessonListQuery(classId, status, heritageType, keyword, page, pageSize, difficulty), ct));
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] DifficultyLevel? difficulty, [FromQuery] int? gradeSubjectId, [FromQuery] int? grade,
+        CancellationToken ct)
+        => OkEnvelope(await lessons.ListAsync(CurrentActor,
+            new LessonListQuery(classId, status, heritageType, keyword, page, pageSize, difficulty, gradeSubjectId, grade), ct));
 
     /// <summary>
-    /// Tạo bài học nháp cho một lớp của giáo viên với 1-10 di sản đã xuất bản. Cần gói còn hiệu lực. Cấp của bài là cấp của lớp,
-    /// không chọn tay; lớp không đổi sau khi tạo.
+    /// Tạo bài học nháp cho một môn của một khối (<c>gradeSubjectId</c>, tùy chọn <c>curriculumTopicId</c> là chủ đề chương trình cùng môn của khối)
+    /// với 1-10 di sản đã xuất bản. Cần gói còn hiệu lực. Cấp của bài là cấp của khối. Bài chưa giao lớp nào.
     /// </summary>
     [HttpPost]
     [ProducesResponseType<ApiResponse<LessonDetailDto>>(StatusCodes.Status201Created)]
@@ -99,8 +102,8 @@ public sealed class TeacherLessonsController(
     }
 
     /// <summary>
-    /// Xuất bản bài Nháp hoặc xuất bản lại bài Lưu trữ khi đủ điều kiện. Lần đầu sinh MỘT mã bài học (BH + 6 ký tự) để đưa cho lớp;
-    /// xuất bản lại giữ nguyên mã. Không cần gói hiệu lực.
+    /// Xuất bản bài Nháp hoặc xuất bản lại bài Lưu trữ khi đủ điều kiện. Mã bài học (BH + 6 ký tự) thuộc từng lớp được giao: lớp nào đã giao mà chưa có mã
+    /// thì được sinh mã lúc này; xuất bản lại giữ nguyên mã. Chưa giao lớp nào thì lời báo nhắc bấm "Giao cho lớp". Không cần gói hiệu lực.
     /// </summary>
     [HttpPost("{lessonId:long}/publish")]
     [ProducesResponseType<ApiResponse<PublishLessonResultDto>>(StatusCodes.Status200OK)]
@@ -114,7 +117,7 @@ public sealed class TeacherLessonsController(
 
     /// <summary>
     /// Gửi thông báo cho cả lớp về bài đã xuất bản (giao bài về nhà): em thấy ở nút Thông báo và mở bài ngay, không phải gõ mã. Lời nhắn tùy chọn, tối đa 500 ký tự.
-    /// Bài chưa xuất bản hoặc lớp chưa có học sinh là 422.
+    /// <c>classId</c>: lớp đã được giao bài mà giáo viên đang dạy; để trống được khi chỉ có đúng một lớp như vậy. Bài chưa xuất bản, chưa giao lớp nào hoặc lớp chưa có học sinh là 422.
     /// </summary>
     [HttpPost("{lessonId:long}/notify-class")]
     [ProducesResponseType<ApiResponse<NotifyClassResultDto>>(StatusCodes.Status200OK)]
@@ -136,8 +139,9 @@ public sealed class TeacherLessonsController(
         => OkEnvelope(await lessons.ArchiveAsync(CurrentActor, lessonId, ct), Messages.Success("Lưu trữ bài học").Text);
 
     /// <summary>
-    /// Nhân bản bài sang một lớp khác của chính giáo viên: tạo bài Nháp mới chưa có mã, chép nội dung, các phần và di sản đang xuất bản. <c>includeQuizzes</c> = true chép kèm các bài kiểm tra thành bản nháp (giờ mở, giờ đóng để trống; câu đã ẩn hoặc không hợp cấp của lớp đích bị bỏ và báo số câu).
-    /// Cần gói hiệu lực, không tốn lượt AI. Lớp đích khác cấp thì vẫn chép kèm lời nhắc xem lại.
+    /// Nhân bản bài thành bài Nháp mới chưa giao lớp nào, cho môn của khối <c>gradeSubjectId</c> (để trống là cùng môn của khối với bài gốc): chép nội dung, các phần và di sản đang xuất bản.
+    /// <c>includeQuizzes</c> = true chép kèm các bài kiểm tra thành bản nháp (giờ mở, giờ đóng để trống; câu đã ẩn hoặc không hợp cấp của khối đích bị bỏ và báo số câu).
+    /// Cần gói hiệu lực, không tốn lượt AI. Khối đích khác cấp thì vẫn chép kèm lời nhắc xem lại.
     /// </summary>
     [HttpPost("{lessonId:long}/duplicate")]
     [ProducesResponseType<ApiResponse<DuplicateLessonResultDto>>(StatusCodes.Status201Created)]

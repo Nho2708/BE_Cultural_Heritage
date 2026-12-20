@@ -2,7 +2,8 @@
 
 Backend hiện thực CSDL của DiViet bằng EF Core 9 trên SQL Server 2019: **43 bảng** trong 10 nhóm, mô tả ở `docs/so-do/dsvhvn.dbml` và khớp ảnh chụp mô hình
 `AppDbContextModelSnapshot.cs`. Lược đồ đầu tiên (27 bảng) tạo bằng migration `KhoiTaoCsdl` ngày 28/09/2026; từ đó mỗi luồng thêm bảng, cột hay ràng buộc bằng một migration mới,
-nay là **15 migration**. Các mục 3 đến 16 bên dưới ghi từng đợt thay đổi và giữ số liệu của thời điểm đó (mục 3 đối chiếu thiết kế 27 bảng ban đầu); số liệu hiện tại ở bảng sau.
+nay là **21 migration**, **52 bảng**. Các mục 3 đến 20 bên dưới ghi từng đợt thay đổi và giữ số liệu của thời điểm đó (mục 3 đối chiếu thiết kế 27 bảng ban đầu); bảng sau giữ số liệu ngày 10/11/2026,
+số liệu mới nhất (16/12/2026: 52 bảng, 90 khóa ngoại, 62 CHECK) ở cuối mục 20.
 
 | Mục | Giá trị |
 |---|---|
@@ -323,3 +324,130 @@ Số liệu sau migration: 45 bảng, 412 cột trong database (thêm 14), 73 kh
 
 Migration `BoChuDeChuongTrinhTieuHoc` (08/12/2026): hệ thống chỉ phục vụ cấp 2 và cấp 3, nên xóa các chủ đề có `grade` < 6 (30 chủ đề Lịch sử và Địa lí lớp 4, lớp 5; liên kết với di sản xóa theo khóa ngoại CASCADE)
 và đổi `CK_curriculum_topics_grade` thành 6-12. Không bảng, cột, khóa ngoại nào đổi. Down trả ràng buộc về 1-12 và nạp lại đúng 30 chủ đề cũ bằng cùng câu lệnh của migration tạo bảng. `seed-data/chu-de-chuong-trinh.json` chỉ còn 10 chủ đề lớp 10.
+
+## 19. Phần CSDL của luồng "Khối, môn học và năm học"
+
+Migration `ThemKhoiMonHocVaNamHoc` (16/12/2026), làm theo góp ý của hội đồng (thiết kế dữ liệu quá mỏng): khối, môn học và năm học thành bảng riêng thay cho cột chữ.
+Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')` để chạy được trong script idempotent; chạy thử trên bản sao CSDL có dữ liệu thật rồi xóa bản sao.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `grades` | `id` (tinyint, là số khối 1-12, không identity), `name` (nvarchar(20) NOT NULL, "Khối 1"…), `school_level` (tinyint NOT NULL, 1-3) | CHECK `CK_grades_id` (1-12), `CK_grades_school_level` (1-3); nạp sẵn 12 dòng |
+| `subjects` | `id` (int, identity), `name` (nvarchar(100) NOT NULL), `is_active` (bit, mặc định 1), `sort_order` (int NOT NULL), `created_at`, `updated_at` | UNIQUE thường `UX_subjects_name` (collation Vietnamese_CI_AI nên không phân biệt hoa thường và dấu); nạp sẵn 3 môn: Tự nhiên và Xã hội (1), Lịch sử và Địa lí (2), Lịch sử (3) |
+| `grade_subjects` | `id` (int, identity), `grade_id` (tinyint NOT NULL), `subject_id` (int NOT NULL), `is_active` (bit, mặc định 1) | UNIQUE thường `UX_grade_subjects_grade_subject` (`grade_id`, `subject_id`); khóa ngoại tới `grades`, `subjects` (NO ACTION); nạp sẵn 12 dòng, mã = số khối (khối 1-3 môn 1, 4-9 môn 2, 10-12 môn 3) |
+| `school_years` | `id` (bigint, identity), `organization_id` (bigint NOT NULL), `name` (nvarchar(20) NOT NULL, dạng `YYYY-YYYY` hai năm liên tiếp), `start_date`, `end_date` (date NOT NULL), `status` (nvarchar(20) NOT NULL: `ACTIVE`, `CLOSED`), `created_at`, `updated_at` | UNIQUE thường `UX_school_years_organization_name`; CHECK `CK_school_years_name`, `CK_school_years_dates` (bắt đầu trước kết thúc), `CK_school_years_status`; `fk_school_years_organization_id` (NO ACTION) |
+
+- `classes`: thêm `school_year_id` (bigint NOT NULL, `fk_classes_school_year_id`), **bỏ** `school_year`; `grade` thành khóa ngoại `fk_classes_grade` tới `grades`.
+  Chuyển dữ liệu: cắt khoảng trắng; giá trị trống hoặc sai dạng lấy năm học chứa `created_at` (từ tháng 8 tính là năm học mới); mỗi cặp (trường, năm học) thành một dòng `school_years` đang mở, ngày mặc định 05/09 - 31/05.
+- `curriculum_topics`: thêm `grade_subject_id` (int NOT NULL, `fk_curriculum_topics_grade_subject_id`), **bỏ** `subject`, `grade` và `CK_curriculum_topics_grade`;
+  `UX_curriculum_topics_grade_subject_group_title` giữ tên, đổi thành (`grade_subject_id`, `group_title`, `title`). Môn trống lấy môn mặc định của khối; môn chưa có thì thêm vào `subjects` (thứ tự từ 110), cặp khối - môn chưa có thì thêm vào `grade_subjects`.
+- Down thêm lại `classes.school_year`, `curriculum_topics.subject`, `grade` (đổ dữ liệu từ bảng mới), dựng lại UNIQUE và CHECK cũ (6-12) rồi xóa bốn bảng.
+- Mã thao tác mới của `audit_logs.action`: `SUBJECT_CREATED`, `SUBJECT_UPDATED`, `SUBJECT_DEACTIVATED`, `SUBJECT_ACTIVATED`, `GRADE_SUBJECT_ADDED`, `GRADE_SUBJECT_DEACTIVATED`, `GRADE_SUBJECT_ACTIVATED`,
+  `SCHOOL_YEAR_CREATED`, `SCHOOL_YEAR_UPDATED`, `SCHOOL_YEAR_CLOSED`, `SCHOOL_YEAR_REOPENED`; đối tượng `subjects`, `grade_subjects`, `school_years`.
+
+Số liệu sau migration: 49 bảng, 433 cột, 79 khóa ngoại (thêm 6), 61 CHECK (thêm 5, bớt 1), 11 UNIQUE có lọc, 25 UNIQUE thường (thêm 3). Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 20. Phần CSDL của luồng "Giao bài học cho nhiều lớp theo kế hoạch dạy học"
+
+Migration `GiaoBaiHocChoNhieuLopTheoKeHoach` (16/12/2026), tiếp góp ý của hội đồng: bài học viết một lần cho **một môn của một khối** rồi giao cho nhiều lớp,
+nằm trong **kế hoạch dạy học** có thứ tự của từng năm học; mã bài học thuộc từng lần giao cho lớp. Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')`.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `teaching_plans` | `id` (bigint, identity), `school_year_id` (bigint NOT NULL), `grade_subject_id` (int NOT NULL), `created_by` (bigint NOT NULL), `created_at`, `updated_at` | UNIQUE thường `UX_teaching_plans_school_year_grade_subject`; khóa ngoại tới `school_years`, `grade_subjects`, `users` (NO ACTION) |
+| `planned_lessons` | `id` (bigint, identity), `teaching_plan_id` (bigint NOT NULL), `lesson_id` (bigint NOT NULL), `sort_order` (int NOT NULL), `requires_previous` (bit, mặc định 0) | UNIQUE thường `UX_planned_lessons_plan_lesson` (`teaching_plan_id`, `lesson_id`); chỉ mục `IX_planned_lessons_plan_order`; khóa ngoại tới `teaching_plans`, `lessons` (NO ACTION) |
+| `assigned_lessons` | `id` (bigint, identity), `planned_lesson_id` (bigint NOT NULL), `class_id` (bigint NOT NULL), `access_code` (nvarchar(10) NULL), `open_at`, `due_at` (`datetime2(3)` NULL), `assigned_by` (bigint NOT NULL), `assigned_at` (`datetime2(3)` NOT NULL), `notified_at` (`datetime2(3)` NULL) | UNIQUE thường `UX_assigned_lessons_planned_lesson_class`; UNIQUE có lọc `UX_assigned_lessons_access_code` WHERE `access_code IS NOT NULL` (không lọc xóa mềm: mã không cấp lại); CHECK `CK_assigned_lessons_due_after_open`; khóa ngoại tới `planned_lessons`, `classes`, `users` (NO ACTION) |
+
+- `lessons`: **bỏ** `class_id`, `access_code` (cùng `UX_lessons_access_code`, `IX_lessons_class_id`, `fk_lessons_class_id`); thêm `organization_id` (bigint NOT NULL), `grade_subject_id` (int NOT NULL),
+  `curriculum_topic_id` (int NULL), khóa ngoại `fk_lessons_organization_id`, `fk_lessons_grade_subject_id`, `fk_lessons_curriculum_topic_id` (NO ACTION).
+- `student_notifications`: thêm `assigned_lesson_id` (bigint NULL, `fk_student_notifications_assigned_lesson_id`, NO ACTION).
+- Chuyển dữ liệu: trường của bài là trường của lớp cũ, môn của khối là môn nạp sẵn của khối của lớp (mã bằng số khối); mỗi cặp (năm học của lớp, môn của khối) một kế hoạch
+  (người tạo là giáo viên của bài tạo sớm nhất); bài vào kế hoạch theo thứ tự tạo, `requires_previous` = 0; mỗi bài (kể cả đã xóa mềm) được giao cho lớp cũ **giữ nguyên mã cũ**
+  (bài nháp mã để trống, xuất bản sẽ sinh mã); `notified_at` là lần gửi thông báo bài học gần nhất; thông báo cũ trỏ tới lần giao cho lớp của em nhận. Trạng thái thư viện bài mẫu không đổi.
+- Down thêm lại `lessons.class_id`, `access_code` lấy từ lần giao sớm nhất của bài (các lần giao khác mất); bài chưa giao lớp nào lấy một lớp của trường, ưu tiên đúng khối; rồi xóa ba bảng mới.
+- Kiểm thử migration trên SQL Server: `Integration/TeachingPlanMigrationTests` (dữ liệu cũ đi lên, đi xuống, áp lại). Đã chạy thử trên bản sao của CSDL demo (6 bài, 3 lớp):
+  lên thì 3 kế hoạch, mỗi bài giao cho lớp cũ giữ nguyên mã; xuống thì lớp và mã của bài trở lại như cũ.
+
+Số liệu sau migration: 52 bảng, 455 cột, 90 khóa ngoại (thêm 12, bớt 1), 62 CHECK, 11 UNIQUE có lọc, 28 UNIQUE thường. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 21. Phần CSDL của luồng "Ghi danh, phân công giảng dạy và đợt kiểm tra theo lớp"
+
+Migration `GhiDanhPhanCongVaDotKiemTra` (16/12/2026), tiếp góp ý của hội đồng: học sinh thuộc lớp qua **ghi danh** (giữ lịch sử khi chuyển lớp, lên lớp),
+lớp có **giáo viên dạy từng môn** bên cạnh giáo viên chủ nhiệm, và mỗi bài kiểm tra có **một đợt cho mỗi lớp được giao bài** với giờ mở, giờ đóng, mã riêng.
+Câu lệnh chuyển dữ liệu bọc `EXEC(N'...')`.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `enrollments` | `id` (bigint, identity), `student_id`, `class_id` (bigint NOT NULL), `status` (nvarchar(20) NOT NULL: `ACTIVE`, `TRANSFERRED`, `COMPLETED`), `enrolled_at` (`datetime2(3)` NOT NULL), `left_at` (`datetime2(3)` NULL) | UNIQUE thường `UX_enrollments_student_class`; UNIQUE có lọc `UX_enrollments_student_active` WHERE `status = 'ACTIVE'` (mỗi em tối đa một lớp hiện tại); chỉ mục `IX_enrollments_class_status`; CHECK `CK_enrollments_status`, `CK_enrollments_left_after_enrolled`; khóa ngoại tới `students`, `classes` (NO ACTION) |
+| `teaching_assignments` | `id` (bigint, identity), `teacher_id` (bigint NOT NULL), `class_id` (bigint NOT NULL), `grade_subject_id` (int NOT NULL), `assigned_at` (`datetime2(3)` NOT NULL) | UNIQUE thường `UX_teaching_assignments_class_grade_subject` (mỗi môn của lớp một giáo viên); chỉ mục `IX_teaching_assignments_teacher_id`; khóa ngoại tới `users`, `classes`, `grade_subjects` (NO ACTION) |
+| `quiz_sessions` | `id` (bigint, identity), `quiz_id`, `assigned_lesson_id` (bigint NOT NULL), `open_at`, `close_at` (`datetime2(3)` NULL), `access_code` (nvarchar(10) NULL), `status` (nvarchar(20) NOT NULL: `ACTIVE`, `CLOSED`), `created_at` (`datetime2(3)` NOT NULL) | UNIQUE thường `UX_quiz_sessions_quiz_assigned_lesson`; UNIQUE có lọc `UX_quiz_sessions_access_code` WHERE `access_code IS NOT NULL`; chỉ mục `IX_quiz_sessions_assigned_lesson_id`; CHECK `CK_quiz_sessions_status`, `CK_quiz_sessions_close_after_open`; khóa ngoại tới `quizzes`, `assigned_lessons` (NO ACTION) |
+
+- `students`: **bỏ** `class_id` (cùng `IX_students_class_id`, `fk_students_class_id`); thêm `organization_id` (bigint NOT NULL, `IX_students_organization_id`, `fk_students_organization_id`).
+- `quizzes`: **bỏ** `open_at`, `close_at`, `access_code` (cùng `UX_quizzes_access_code`): giờ và mã nằm ở đợt kiểm tra của từng lớp.
+- `attempts`: thêm `quiz_session_id` (bigint NOT NULL, `fk_attempts_quiz_session_id`); `UX_attempts_quiz_student` đổi thành chỉ mục thường `IX_attempts_quiz_student`
+  và UNIQUE mới `UX_attempts_quiz_session_student` (mỗi em một lượt trong đợt của lớp; em chuyển lớp làm được bài ở đợt của lớp mới).
+- Chuyển dữ liệu: trường của học sinh là trường của lớp cũ; mỗi em một ghi danh `ACTIVE` vào lớp cũ (ngày ghi danh là ngày tạo tài khoản); mỗi lớp một phân công cho giáo viên
+  chủ nhiệm dạy môn nạp sẵn của khối (mã bằng số khối); mỗi bài kiểm tra một đợt cho mỗi lần giao bài học của nó, chép giờ mở, giờ đóng của bài, `CLOSED` nếu bài đã đóng;
+  mã bài kiểm tra cũ thuộc đợt của lần giao sớm nhất (các đợt khác chưa có mã, giáo viên phát hành lại hoặc hệ thống sinh khi cần); lượt làm bài gắn vào đợt của lớp hiện tại của em,
+  không có thì vào đợt sớm nhất. Còn lượt nào chưa gắn được đợt thì migration dừng lại báo lỗi.
+- Down thêm lại `students.class_id` (lớp đang học, không có thì lớp ghi danh gần nhất, không có nữa thì một lớp của trường), `quizzes.open_at`, `close_at`, `access_code`
+  lấy từ đợt sớm nhất; xóa các lượt làm bài thừa của cùng em trong cùng bài (giữ lượt có mã nhỏ nhất, xóa cả câu trả lời của lượt bị xóa) để dựng lại `UX_attempts_quiz_student`; rồi xóa ba bảng mới.
+- Kiểm thử migration trên SQL Server: `Integration/EnrollmentMigrationTests` (dữ liệu cũ đi lên, chuyển lớp rồi đi xuống, áp lại).
+
+Số liệu sau migration: 55 bảng, 472 cột, 98 khóa ngoại, 66 CHECK, 11 UNIQUE có lọc, 31 UNIQUE thường. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 22. Phần CSDL của luồng "Học liệu cho câu hỏi và phần bài học"
+
+Migration `ThemHocLieuChoCauHoiVaPhanBaiHoc` (16/12/2026), theo góp ý của hội đồng: câu hỏi và phần bài học mang được **ảnh, âm thanh, video, mô hình 3D**.
+Không chuyển dữ liệu: `questions.image_url`, `answers.image_url`, `lesson_sections.image_url` giữ nguyên cách dùng cũ. Down xóa ba bảng (tệp đã tải lên vẫn nằm trong kho).
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `learning_resources` | `id` (bigint, identity), `organization_id` (bigint NULL: NULL là học liệu chung), `resource_type` (nvarchar(20) NOT NULL: `IMAGE`, `AUDIO`, `VIDEO`, `MODEL_3D`), `media_id`, `heritage_model_id` (bigint NULL), `file_url` (nvarchar(500) NULL), `title` (nvarchar(255) NOT NULL), `alt_text`, `credit` (nvarchar(500) NULL), `start_second`, `end_second` (int NULL), `camera_orbit` (nvarchar(64) NULL), `created_by` (bigint NOT NULL), `created_at` (`datetime2(3)` NOT NULL), `updated_at`, `deleted_at` (`datetime2(3)` NULL) | CHECK `CK_learning_resources_resource_type`; `CK_learning_resources_one_source` (đúng một trong `media_id`, `heritage_model_id`, `file_url`); `CK_learning_resources_model_source` (`MODEL_3D` khi và chỉ khi có `heritage_model_id`); `CK_learning_resources_alt_text` (ảnh, mô hình 3D phải có `alt_text`); `CK_learning_resources_clip` (đoạn phát chỉ ở âm thanh, video; giây ≥ 0, kết thúc > 0, bắt đầu < kết thúc); `CK_learning_resources_camera_orbit` (chỉ ở mô hình 3D); chỉ mục `IX_learning_resources_organization` (`organization_id`, `deleted_at`), `IX_learning_resources_media_id`, `IX_learning_resources_heritage_model_id`, `IX_learning_resources_created_by`; khóa ngoại tới `organizations`, `media`, `heritage_models`, `users` (NO ACTION) |
+| `question_resources` | `question_id`, `resource_id` (bigint NOT NULL, khóa chính ghép), `sort_order` (int NOT NULL) | CHECK `CK_question_resources_sort_order` (1-3) + UNIQUE thường `UX_question_resources_question_sort_order` ⇒ tối đa 3 học liệu một câu; chỉ mục `IX_question_resources_resource_id`; khóa ngoại tới `questions`, `learning_resources` (NO ACTION) |
+| `lesson_section_resources` | `section_id`, `resource_id` (bigint NOT NULL, khóa chính ghép), `sort_order` (int NOT NULL) | CHECK `CK_lesson_section_resources_sort_order` (1-3) + UNIQUE thường `UX_lesson_section_resources_section_sort_order`; chỉ mục `IX_lesson_section_resources_resource_id`; khóa ngoại tới `lesson_sections` (**CASCADE**: phần bài học dựng lại mỗi lần lưu) và `learning_resources` (NO ACTION) |
+
+- Quy tắc nằm ở dịch vụ (khác bảng nên không CHECK được): loại của dòng `media` phải khớp loại học liệu; mô hình 3D phải đang xuất bản (`PUBLISHED`, chưa gỡ, di sản đang xuất bản)
+  khi tạo và khi gắn; học liệu lấy từ di sản gắn vào câu thì phải thuộc di sản của câu, gắn vào phần bài học thì thuộc một di sản của bài; chỉ gắn học liệu của trường mình hoặc học liệu chung.
+- Gỡ một dòng `media` khỏi thư viện (xóa ảnh, xóa sự kiện, xóa giai đoạn): học liệu lấy từ dòng đó chuyển sang giữ `file_url` = đường dẫn và `credit` = ghi công của ảnh, nên vẫn hiện.
+- Kiểm thử migration trên SQL Server: `Integration/LearningResourceMigrationTests` (ràng buộc, hoàn tác, áp lại).
+
+Số liệu sau migration: 58 bảng, 494 cột, 106 khóa ngoại, 74 CHECK, 11 UNIQUE có lọc, 33 UNIQUE thường, 23 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 23. Phần CSDL của luồng "Thẩm định sự kiện và hồ sơ dựng mô hình 3D"
+
+Migration `ThamDinhSuKienVaHoSoDung3D` (17/12/2026), theo góp ý của hội đồng: sự kiện của dòng thời gian được người thẩm định xác nhận trước khi dùng, và việc dựng 3D
+đi theo một hồ sơ truy được nguồn. Không chuyển dữ liệu. Down xóa sáu bảng và cột `heritage_models.reconstruction_id`.
+
+| Bảng mới | Cột | Ràng buộc |
+|---|---|---|
+| `event_verifications` | `id`, `event_id`, `reviewer_name` (nvarchar(255) NOT NULL: chuyên gia, quản trị hệ thống ghi hộ), `recorded_by` (bigint NOT NULL), `result` (nvarchar(20) NOT NULL: `CONFIRMED`, `REJECTED`, `NEEDS_MORE_SOURCES`), `note` (nvarchar(2000) NULL), `verified_at`, `created_at` (NOT NULL) | CHECK `CK_event_verifications_result`; chỉ mục `IX_event_verifications_event_verified_at`; khóa ngoại tới `events` (**CASCADE**: xóa sự kiện xóa lịch sử thẩm định), `users` (NO ACTION) |
+| `event_verification_references` | `verification_id`, `reference_id` (khóa chính ghép) | khóa ngoại tới `event_verifications`, `heritage_references` (cả hai **CASCADE**: xóa nguồn chỉ gỡ dòng nối) |
+| `reconstructions` | `id`, `heritage_id`, `title`, `target_period` (nvarchar(255) NOT NULL), `method` (`FROM_PHOTOS`, `FROM_DRAWINGS`, `FROM_TEMPLATE`), `status` (`COLLECTING`, `MODELING`, `REVIEWING`, `PUBLISHED`, `CANCELLED`), `heritage_model_id` (NULL), `template_key` (nvarchar(50) NULL), `template_params` (nvarchar(max) NULL, đối tượng JSON), `note`, `status_note` (nvarchar(2000) NULL), `created_by`, `created_at`, `updated_at`, `published_at`, `deleted_at` | CHECK cách dựng, trạng thái; `CK_reconstructions_template` (khuôn mẫu chỉ ở `FROM_TEMPLATE`); `CK_reconstructions_published_at`; chỉ mục `IX_reconstructions_heritage_status`, `IX_reconstructions_heritage_model_id`; khóa ngoại tới `heritages`, `heritage_models`, `users` (NO ACTION) |
+| `reconstruction_events` | `reconstruction_id`, `event_id` (khóa chính ghép) | khóa ngoại tới `reconstructions` (CASCADE), `events` (NO ACTION: sự kiện là căn cứ của hồ sơ chưa xóa thì không xóa được, dịch vụ báo 422) |
+| `reconstruction_materials` | `id`, `reconstruction_id`, `material_type` (`MAP`, `DRAWING`, `PHOTO`, `TEXT`), `title`, `file_url`, `source_url` (nvarchar(500) NULL), `source_name`, `license_name`, `note`, `created_at` | CHECK loại; `CK_reconstruction_materials_source` (có tệp hoặc đường dẫn nguồn) |
+| `reconstruction_steps` | `id`, `reconstruction_id`, `sort_order`, `name`, `status` (`TODO`, `DOING`, `DONE`), `result_image_url`, `note`, `completed_at` | CHECK trạng thái; `CK_reconstruction_steps_completed_at` (đã xong ⇔ có thời điểm xong); UNIQUE thường `UX_reconstruction_steps_reconstruction_sort_order` |
+
+Cột mới `heritage_models.reconstruction_id` (bigint NULL, khóa ngoại NO ACTION; UNIQUE có lọc `UX_heritage_models_reconstruction`: một mô hình là kết quả của tối đa một hồ sơ): hồ sơ đã xuất bản ra mô hình.
+Quy tắc ở dịch vụ: nguồn đối chiếu và sự kiện phải của chính di sản; lần thẩm định mới nhất (ngày thẩm định muộn nhất, cùng ngày thì ghi sau) là trạng thái của sự kiện;
+các bước chuyển giai đoạn xem `docs/mo-hinh-3d.md` mục 8. Tệp PDF tư liệu nằm ở thư mục kho mới `tu-lieu/` (Cloudinary lưu raw).
+Kiểm thử migration trên SQL Server: `Integration/ReconstructionMigrationTests`.
+
+Số liệu sau migration: 64 bảng, 541 cột, 118 khóa ngoại, 83 CHECK, 12 UNIQUE có lọc, 34 UNIQUE thường, 24 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 24. Phần CSDL của luồng "Người duyệt hồ sơ dựng 3D và khuôn mẫu thành mô hình Three.js"
+
+Migration `NguoiDuyetHoSoVaMoHinhKhuonMau` (17/12/2026), sau `AddThreeJsHeritageModels` (thêm `heritage_models.scene_config_json` và giá trị `THREEJS` của `file_format`). Chỉ đổi bảng `reconstructions`:
+
+| Cột | Thay đổi |
+|---|---|
+| `template_key`, `template_params` | **Bỏ** (cùng CHECK `CK_reconstructions_template`): khuôn mẫu và tham số nằm ở `heritage_models.scene_config_json` của mô hình kết quả |
+| `reviewed_by` (bigint NULL), `reviewed_at` (datetime2(3) NULL) | **Thêm**: người và thời điểm của quyết định duyệt gần nhất. Khóa ngoại tới `users` (NO ACTION), chỉ mục `IX_reconstructions_reviewed_by`, CHECK `CK_reconstructions_review` (cùng có hoặc cùng trống). Quy tắc khác người lập do dịch vụ kiểm |
+
+Chuyển dữ liệu (Up): mỗi hồ sơ đã chọn khuôn mẫu mà chưa có mô hình nhận một mô hình Three.js **bản nháp** cùng khuôn mẫu, tham số; ghi công theo người lập, giấy phép "Mô hình nhóm tự dựng"; không mô hình nào tự hiện công khai.
+Hồ sơ đã xóa mềm thì mô hình cũng xóa mềm; chỉ mô hình của hồ sơ đã xuất bản có `reconstruction_id`. Down dựng lại hai cột từ mô hình Three.js đang gắn, giữ các mô hình đã tạo, bỏ người duyệt; áp lại không tạo thêm mô hình.
+
+**Thứ tự trên máy chủ.** Máy chủ đã chạy `20261217105821_AddThreeJsHeritageModels` trước năm migration của đợt góp ý hội đồng (`20261216144336` đến `20261216172113`) dù mã của chúng nhỏ hơn. EF Core áp mọi migration còn thiếu
+theo thứ tự mã, nên năm migration đó rồi migration này chạy tiếp được; `Integration/ReconstructionReviewMigrationTests` dựng đúng tình huống đó với dữ liệu cũ và một mô hình Three.js đang hiển thị.
+
+Số liệu sau migration: 64 bảng, 542 cột, 119 khóa ngoại, 83 CHECK, 12 UNIQUE có lọc, 34 UNIQUE thường, 26 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.

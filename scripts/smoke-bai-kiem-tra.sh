@@ -156,6 +156,11 @@ step 11-gv2-dat-mk         200 POST /api/v1/auth/set-password set-hai.json
 step 12-gv2-login          200 POST /api/v1/auth/login login-hai.json
 HAI=$(val 12-gv2-login.json accessToken)
 
+json nam-hoc.json '{"name":"2026-2027"}'
+step nam-hoc-2026-2027      201 POST /api/v1/org/school-years nam-hoc.json "$THU"
+NAM_HOC=$(val nam-hoc-2026-2027.json id)
+# Lớp gắn với năm học bằng mã năm học của trường.
+for f in class*.json; do sed -i "s/\"schoolYear\":\"2026-2027\"/\"schoolYearId\":$NAM_HOC/" "$f"; done
 step 13-lop-cap-1          201 POST /api/v1/teacher/classes class1.json "$LINH"; C1=$(val 13-lop-cap-1.json id)
 step 14-lop-cap-2          201 POST /api/v1/teacher/classes class2.json "$LINH"; C2=$(val 14-lop-cap-2.json id)
 step 15-lop-cap-3          201 POST /api/v1/teacher/classes class3.json "$LINH"; C3=$(val 15-lop-cap-3.json id)
@@ -164,18 +169,21 @@ step 16-lop-cap-2-khac     201 POST /api/v1/teacher/classes class4.json "$LINH";
 # Mỗi lớp một bài học đã xuất bản (AI soạn bản giả lập) để có mã bài học.
 LES=(); CODES=()
 n=0
+GRADES=(3 8 11)   # môn nạp sẵn của khối g có mã môn của khối là g
 for C in "$C1" "$C2" "$C3"; do
-  n=$((n+1))
-  json "lesson-$n.json" "{\"classId\":$C,\"title\":\"Di sản qua bài kiểm tra cấp $n\",\"heritageIds\":[$H]}"
+  n=$((n+1)); G=${GRADES[$((n-1))]}
+  json "lesson-$n.json" "{\"gradeSubjectId\":$G,\"title\":\"Di sản qua bài kiểm tra cấp $n\",\"heritageIds\":[$H]}"
   step "17-tao-bai-cap-$n"   201 POST /api/v1/teacher/lessons "lesson-$n.json" "$LINH"
   L=$(val "17-tao-bai-cap-$n.json" id); LES+=("$L")
   step "17-ai-soan-cap-$n"   200 POST "/api/v1/teacher/lessons/$L/ai/compose" length-detailed.json "$LINH"
   draft_to_update "17-ai-soan-cap-$n.json" "update-$n.json"
   step "17-luu-bai-cap-$n"   200 PUT "/api/v1/teacher/lessons/$L" "update-$n.json" "$LINH"
   step "17-xuat-ban-cap-$n"  200 POST "/api/v1/teacher/lessons/$L/publish" "" "$LINH"
-  CODES+=("$(val "17-xuat-ban-cap-$n.json" accessCode)")
+  json "assign-$n.json" "{\"classIds\":[$C]}"
+  step "17-giao-lop-cap-$n"  200 POST "/api/v1/teacher/lessons/$L/assignments" "assign-$n.json" "$LINH"
+  CODES+=("$(val "17-giao-lop-cap-$n.json" assignments.0.accessCode)")
 done
-json lesson-draft.json "{\"classId\":$C2,\"title\":\"Bài còn nháp\",\"heritageIds\":[$H]}"
+json lesson-draft.json "{\"gradeSubjectId\":8,\"title\":\"Bài còn nháp\",\"heritageIds\":[$H]}"
 step 18-bai-nhap           201 POST /api/v1/teacher/lessons lesson-draft.json "$LINH"; LD=$(val 18-bai-nhap.json id)
 
 # ---- Câu hỏi mẫu cho từng cấp ----
@@ -247,6 +255,10 @@ step 56-khoa-bo-cau        422 DELETE "/api/v1/teacher/quizzes/$QUIZ_C2/question
 step 57-khoa-xoa-quiz      422 DELETE "/api/v1/teacher/quizzes/$QUIZ_C2" "" "$LINH"
 step 59-doc-bai-da-phat-hanh 200 GET "/api/v1/teacher/quizzes/$QUIZ_C2" "" "$LINH"
 OPEN2=$(val 59-doc-bai-da-phat-hanh.json openAt)
+# Mỗi lớp được giao bài có một đợt kiểm tra riêng: mã bài kiểm tra, giờ mở và giờ đóng của lớp.
+step 59a-dot-kiem-tra-cua-lop 200 GET "/api/v1/teacher/quizzes/$QUIZ_C2/sessions" "" "$LINH"
+check 59a-mot-dot-co-ma "len(d['items'])==1 and d['items'][0]['classId']==$C2 and d['items'][0]['accessCode'].startswith('KT') and d['items'][0]['status']=='ACTIVE' and d['items'][0]['openState']=='OPEN'" 59a-dot-kiem-tra-cua-lop.json
+step 59b-gv-khac-xem-dot     404 GET "/api/v1/teacher/quizzes/$QUIZ_C2/sessions" "" "$HAI"
 json settings2-locked.json "{\"name\":\"Kiểm tra 15 phút về Hoàng thành\",\"difficultyLevel\":\"MEDIUM\",\"timeLimitMinutes\":30,\"openAt\":\"$OPEN2\",\"closeAt\":\"$(at 180)\",\"showAnswersAfterSubmit\":true}"
 step 58-khoa-doi-gio-lam   422 PUT "/api/v1/teacher/quizzes/$QUIZ_C2" settings2-locked.json "$LINH"
 json settings2-edit.json "{\"name\":\"Kiểm tra 15 phút (đã sửa tên)\",\"description\":\"Mô tả mới.\",\"difficultyLevel\":\"MEDIUM\",\"timeLimitMinutes\":15,\"openAt\":\"$OPEN2\",\"closeAt\":\"$(at 240)\",\"showAnswersAfterSubmit\":true}"
@@ -265,7 +277,7 @@ json hs-pw.json "{\"newPassword\":\"$NEWPW\",\"confirmNewPassword\":\"$NEWPW\"}"
 step 65-hs-doi-mk          200 PUT /api/v1/student/me/password hs-pw.json "$HS1"
 HS=$(val 65-hs-doi-mk.json accessToken)
 step 66-hs-mo-bai-bang-ma  200 GET "/api/v1/student/lessons/${CODES[1]}" "" "$HS"
-check 66-thay-quiz-dang-mo "len(d['quizzes'])==1 and d['quizzes'][0]['state']=='OPEN' and d['quizzes'][0]['questionCount']==4 and d['quizzes'][0]['timeLimitMinutes']==15" 66-hs-mo-bai-bang-ma.json
+check 66-thay-quiz-dang-mo "len(d['quizzes'])==1 and d['quizzes'][0]['state']=='OPEN' and d['quizzes'][0]['questionCount']==4 and d['quizzes'][0]['timeLimitMinutes']==15 and d['quizzes'][0]['quizSessionId']==$(val 59a-dot-kiem-tra-cua-lop.json items.0.id)" 66-hs-mo-bai-bang-ma.json
 step 67-hs-khong-vao-gv    403 GET /api/v1/teacher/quizzes "" "$HS"
 
 # ---- Đóng, nhân bản ----

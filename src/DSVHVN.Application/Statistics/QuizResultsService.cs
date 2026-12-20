@@ -1,3 +1,4 @@
+using DSVHVN.Application.Classes;
 using DSVHVN.Application.Attempts;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Questions;
@@ -26,13 +27,34 @@ public sealed class QuizResultsService(IAppDbContext db)
         decimal? Score, decimal? TotalPoint, int? CorrectCount, int? TotalQuestions);
 
     private async Task<Quiz> LoadQuizAsync(Actor actor, long quizId, CancellationToken ct) =>
-        await db.QuizzesOf(actor).AsNoTracking().Include(q => q.Lesson).ThenInclude(l => l!.Class)
+        await db.QuizzesOf(actor).AsNoTracking().Include(q => q.Lesson).ThenInclude(l => l!.GradeSubject)
             .SingleOrDefaultAsync(q => q.Id == quizId, ct)
         ?? throw AppException.NotFound(Messages.NotFound(Action, "bài kiểm tra của bạn"));
 
-    private async Task<List<AttemptRow>> LoadAttemptsAsync(long quizId, CancellationToken ct) =>
+    /// <summary>
+    /// Phạm vi lớp của kết quả: <paramref name="classId"/> có giá trị thì đúng lớp đó (phải là lớp đã được giao bài học của bài kiểm tra, không thì 404);
+    /// để trống thì mọi lớp đã được giao bài. Tên lớp là tên lớp đó, hoặc tên các lớp nối nhau; mã lớp chỉ có khi phạm vi là một lớp.
+    /// </summary>
+    private async Task<(List<long> ClassIds, long? ClassId, string? ClassName)> ScopeAsync(Quiz quiz, long? classId, CancellationToken ct)
+    {
+        var classes = await QuizDetailBuilder.ClassesOfAsync(db, quiz.LessonId, ct);
+        if (classId is { } id)
+        {
+            var only = classes.FirstOrDefault(c => c.ClassId == id) ?? throw AppException.NotFound(Messages.NotFound(Action, "lớp đã được giao bài học này"));
+            return ([id], id, only.ClassName);
+        }
+        var single = classes.Count == 1 ? classes[0] : null;
+        return (classes.Select(c => c.ClassId).ToList(), single?.ClassId, single?.ClassName ?? QuizDetailBuilder.ClassNamesOf(classes));
+    }
+
+    /// <summary>Mẫu số của kết quả: học sinh còn hoạt động là thành viên của các lớp (đang học hoặc đã học xong lớp).</summary>
+    private IQueryable<Domain.Classes.Student> ActiveStudentsOf(IReadOnlyCollection<long> classIds) => db.MembersOf(classIds);
+
+    private async Task<List<AttemptRow>> LoadAttemptsAsync(long quizId, CancellationToken ct, IReadOnlyCollection<long>? classIds = null) =>
         await db.Attempts.AsNoTracking()
-            .Where(a => a.QuizId == quizId && a.Student!.DeletedAt == null && a.Student.IsActive)
+            // Lượt tính cho lớp làm bài: lớp của đợt kiểm tra của lượt.
+            .Where(a => a.QuizId == quizId && a.Student!.DeletedAt == null && a.Student.IsActive
+                        && (classIds == null || classIds.Contains(a.QuizSession!.AssignedLesson!.ClassId)))
             .OrderBy(a => a.Id)
             .Select(a => new AttemptRow(a.Id, a.StudentId, a.Status, a.StartedAt, a.SubmittedAt, a.DurationSeconds, a.Score, a.TotalPoint, a.CorrectCount, a.TotalQuestions))
             .ToListAsync(ct);
@@ -41,13 +63,13 @@ public sealed class QuizResultsService(IAppDbContext db)
 
     // ---- Tổng quan ----
 
-    public async Task<QuizResultsOverviewDto> OverviewAsync(Actor actor, long quizId, CancellationToken ct)
+    public async Task<QuizResultsOverviewDto> OverviewAsync(Actor actor, long quizId, CancellationToken ct, long? classId = null)
     {
         var quiz = await LoadQuizAsync(actor, quizId, ct);
-        var schoolClass = quiz.Lesson!.Class!;
-        var level = SchoolClass.SchoolLevelOf(schoolClass.Grade);
-        var enrolled = await db.ActiveStudents(schoolClass.Id).CountAsync(ct);
-        var attempts = await LoadAttemptsAsync(quizId, ct);
+        var (classIds, scopeClassId, className) = await ScopeAsync(quiz, classId, ct);
+        var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
+        var enrolled = await ActiveStudentsOf(classIds).CountAsync(ct);
+        var attempts = await LoadAttemptsAsync(quizId, ct, classIds);
         var questionCount = await db.QuizQuestions.CountAsync(x => x.QuizId == quizId, ct);
 
         var finished = attempts.Where(IsFinished).ToList();
@@ -70,7 +92,7 @@ public sealed class QuizResultsService(IAppDbContext db)
         }
 
         return new QuizResultsOverviewDto(
-            quiz.Id, quiz.Name, quiz.Status, quiz.LessonId, quiz.Lesson.Title, schoolClass.Id, schoolClass.Name, level, SchoolLevels.NameOf(level),
+            quiz.Id, quiz.Name, quiz.Status, quiz.LessonId, quiz.Lesson.Title, scopeClassId, className, level, SchoolLevels.NameOf(level),
             quiz.TotalPoint, questionCount, enrolled, submitted, expired, finished.Count, inProgress, notStarted,
             avgScore, maxScore, minScore, avgPercent, maxPercent, minPercent, StatsMath.Distribution(percents),
             finished.Count == 0 ? Messages.ClassNoResultsYet : null);
@@ -78,16 +100,16 @@ public sealed class QuizResultsService(IAppDbContext db)
 
     // ---- Từng học sinh ----
 
-    public async Task<QuizStudentsDto> StudentsAsync(Actor actor, long quizId, CancellationToken ct)
+    public async Task<QuizStudentsDto> StudentsAsync(Actor actor, long quizId, CancellationToken ct, long? classId = null)
     {
         var quiz = await LoadQuizAsync(actor, quizId, ct);
-        var schoolClass = quiz.Lesson!.Class!;
-        var level = SchoolClass.SchoolLevelOf(schoolClass.Grade);
-        var students = await db.ActiveStudents(schoolClass.Id).AsNoTracking()
+        var (classIds, _, _) = await ScopeAsync(quiz, classId, ct);
+        var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
+        var students = await ActiveStudentsOf(classIds).AsNoTracking()
             .OrderBy(s => s.StudentCode).ThenBy(s => s.Id)
             .Select(s => new { s.Id, s.StudentCode, s.FullName })
             .ToListAsync(ct);
-        var attempts = (await LoadAttemptsAsync(quizId, ct)).ToDictionary(a => a.StudentId);
+        var attempts = (await LoadAttemptsAsync(quizId, ct, classIds)).ToDictionary(a => a.StudentId);
 
         var rows = students.Select(s =>
         {
@@ -161,14 +183,15 @@ public sealed class QuizResultsService(IAppDbContext db)
         const string action = "xem chi tiết bài làm";
         var attempt = await db.Attempts.AsNoTracking()
             .Include(a => a.Student)
-            .Include(a => a.Quiz).ThenInclude(q => q!.Lesson).ThenInclude(l => l!.Class)
+            .Include(a => a.QuizSession).ThenInclude(x => x!.AssignedLesson).ThenInclude(al => al!.Class)
+            .Include(a => a.Quiz).ThenInclude(q => q!.Lesson).ThenInclude(l => l!.GradeSubject)
             .FirstOrDefaultAsync(a => a.Id == attemptId && db.QuizzesOf(actor).Any(q => q.Id == a.QuizId), ct);
         if (attempt?.Student is null || attempt.Student.DeletedAt is not null) throw AppException.NotFound(Messages.NotFound(action, "bài làm của lớp bạn"));
         if (attempt.Status == AttemptStatus.IN_PROGRESS) throw new AppException(409, Messages.Blocked(action, "Học sinh chưa nộp bài này."));
 
         var quiz = attempt.Quiz!;
-        var schoolClass = quiz.Lesson!.Class!;
-        var level = SchoolClass.SchoolLevelOf(schoolClass.Grade);
+        var schoolClass = attempt.QuizSession!.AssignedLesson!.Class!;
+        var level = SchoolClass.SchoolLevelOf(quiz.Lesson!.GradeSubject!.GradeId);
         var items = await AttemptFinisher.LoadQuizQuestionsAsync(db, quiz.Id, ct);
         var answers = await AttemptFinisher.LoadAnswersAsync(db, attemptId, ct);
         var layouts = items.ToDictionary(i => i.QuestionId, i => QuestionLayout.Build(i.Question!, attempt.Id));
@@ -176,6 +199,7 @@ public sealed class QuizResultsService(IAppDbContext db)
 
         var review = new List<StudentQuestionReviewDto>();
         var ordered = QuestionLayout.OrderQuestions(items, quiz.ShuffleQuestions, attempt.Id);
+        var resources = await DSVHVN.Application.Resources.LearningResourceReader.StudentForQuestionsAsync(db, items.Select(x => x.QuestionId).ToList(), ct);
         for (var i = 0; i < ordered.Count; i++)
         {
             var item = ordered[i];
@@ -183,7 +207,8 @@ public sealed class QuizResultsService(IAppDbContext db)
             var row = rows[item.QuestionId];
             var shown = AttemptAnswerCodec.ToShown(layout, AttemptAnswerCodec.ToStored(layout, row));
             review.Add(new StudentQuestionReviewDto(
-                AttemptViews.Question(layout, i + 1, item.Point, shown), AttemptViews.CorrectAnswer(layout), item.Question!.Explanation,
+                AttemptViews.Question(layout, i + 1, item.Point, shown) with { Resources = resources.GetValueOrDefault(item.QuestionId) ?? [] },
+                AttemptViews.CorrectAnswer(layout), item.Question!.Explanation,
                 row?.IsCorrect ?? false, row?.PartsCorrect, row?.PartsTotal, row?.PointEarned ?? 0m));
         }
 

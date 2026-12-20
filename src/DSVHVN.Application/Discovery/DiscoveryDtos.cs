@@ -95,7 +95,7 @@ public sealed record PublicMediaDto(
     bool IsThumbnail,
     string? PreviewUrl = null);
 
-/// <summary>Giai đoạn rút gọn ở trang chi tiết: tên, khoảng năm (chữ hiển thị sẵn) và số sự kiện.</summary>
+/// <summary>Giai đoạn rút gọn ở trang chi tiết: tên, khoảng năm (chữ hiển thị sẵn) và số sự kiện đang hiện (không tính sự kiện "Không xác nhận").</summary>
 public sealed record TimelinePhaseSummaryDto(
     long Id,
     string? Name,
@@ -135,7 +135,8 @@ public sealed record PublicHeritageDetailDto(
 
 /// <summary>
 /// Sự kiện của giai đoạn. Năm âm là trước Công nguyên. <c>DateLabel</c> là chữ hiển thị sẵn ("15/03/1010", "1010",
-/// "1945 – 1954", "179 TCN") theo quy tắc năm-tháng-ngày của timeline.
+/// "1945 – 1954", "179 TCN") theo quy tắc năm-tháng-ngày của timeline. <c>Verification</c> có khi lần thẩm định mới nhất là "Đã xác nhận" (nhãn "Đã thẩm định"),
+/// null khi chưa thẩm định hoặc cần thêm nguồn; sự kiện "Không xác nhận" không được trả ra.
 /// </summary>
 public sealed record PublicEventDto(
     long Id,
@@ -148,7 +149,14 @@ public sealed record PublicEventDto(
     short? EndMonth,
     short? EndDay,
     string DateLabel,
-    IReadOnlyList<PublicMediaDto> Media);
+    IReadOnlyList<PublicMediaDto> Media,
+    PublicVerificationDto? Verification);
+
+/// <summary>Sự kiện đã được thẩm định xác nhận: ngày thẩm định và các nguồn đã đối chiếu. Không có tên người thẩm định.</summary>
+public sealed record PublicVerificationDto(DateTime VerifiedAt, IReadOnlyList<PublicVerificationSourceDto> Sources);
+
+/// <summary>Nguồn đối chiếu của lần thẩm định (nguồn tham chiếu của di sản).</summary>
+public sealed record PublicVerificationSourceDto(string? Title, string? Url);
 
 /// <summary>Giai đoạn theo thứ tự hiển thị, kèm sự kiện xếp theo năm-tháng-ngày rồi thứ tự. <c>RangeLabel</c> vd "1010 – 1821", "1962 – nay".</summary>
 public sealed record PublicPhaseDto(

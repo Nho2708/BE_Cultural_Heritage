@@ -16,16 +16,19 @@ public static partial class HeritageModelRules
     public const int CreditMaxLength = 500;
     public const int SceneConfigMaxLength = 32_768;
 
-    /// <summary>Các khuôn mẫu kiến trúc Three.js hợp lệ mà web học tập và web quản trị hỗ trợ dựng trực tiếp.</summary>
-    public static readonly IReadOnlySet<string> ThreeJsTemplates = new HashSet<string>(StringComparer.Ordinal)
+    /// <summary>
+    /// Các khuôn mẫu kiến trúc Three.js (khóa và tên) mà web học tập và web quản trị dựng trực tiếp được. Đây là danh sách duy nhất, dùng chung cho tab Mô hình 3D
+    /// và hồ sơ dựng từ khuôn mẫu: thêm khuôn mẫu mới ở web thì thêm khóa ở đây.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> ThreeJsTemplates = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        "stele-pavilion",
-        "citadel-gate",
-        "ancient-tower",
-        "lake-tower",
-        "pagoda-tower",
-        "communal-house",
-        "custom-scene",
+        ["stele-pavilion"] = "Nhà bia",
+        ["citadel-gate"] = "Cổng thành",
+        ["ancient-tower"] = "Tháp cổ",
+        ["lake-tower"] = "Tháp giữa hồ",
+        ["pagoda-tower"] = "Tháp chùa",
+        ["communal-house"] = "Đình làng",
+        ["custom-scene"] = "Cảnh dựng riêng",
     };
 
     /// <summary>Kiểm tra JSON cấu hình Three.js hợp lệ và trả về mã khuôn mẫu (<c>template</c>), hoặc null nếu không hợp lệ.</summary>
@@ -39,7 +42,7 @@ public static partial class HeritageModelRules
             if (!doc.RootElement.TryGetProperty("template", out var templateProp) || templateProp.ValueKind != JsonValueKind.String)
                 return null;
             var template = templateProp.GetString()?.Trim();
-            return template is not null && ThreeJsTemplates.Contains(template) ? template : null;
+            return template is not null && ThreeJsTemplates.ContainsKey(template) ? template : null;
         }
         catch (JsonException)
         {

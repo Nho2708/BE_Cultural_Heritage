@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using DSVHVN.Api.Common;
 using DSVHVN.Application.Auth;
 using DSVHVN.Application.Common;
+using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Identity;
 using DSVHVN.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -97,7 +98,12 @@ public static class JwtAuthentication
                 u.PasswordHash,
                 u.MustChangePassword,
                 Student = db.Students.Where(s => s.UserId == u.Id)
-                    .Select(s => new { s.IsActive, Deleted = s.DeletedAt != null, ClassDeleted = s.Class!.DeletedAt != null })
+                    // Không còn lớp đang học (ghi danh đang học ở lớp chưa xóa) thì chặn như lớp đã xóa.
+                    .Select(s => new
+                    {
+                        s.IsActive, Deleted = s.DeletedAt != null,
+                        ClassDeleted = !s.Enrollments.Any(e => e.Status == EnrollmentStatus.ACTIVE && e.Class!.DeletedAt == null),
+                    })
                     .FirstOrDefault(),
             })
             .SingleOrDefaultAsync(ctx.HttpContext.RequestAborted);

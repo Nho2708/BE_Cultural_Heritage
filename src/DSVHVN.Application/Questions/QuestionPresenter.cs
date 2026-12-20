@@ -1,5 +1,6 @@
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Lessons;
+using DSVHVN.Application.Resources;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Identity;
 using DSVHVN.Domain.Questions;
@@ -54,9 +55,13 @@ public static class QuestionAccessRules
 /// <summary>Dựng chi tiết và dòng danh sách của câu hỏi cho giao diện (giáo viên và quản trị hệ thống dùng chung).</summary>
 public sealed class QuestionPresenter(IAppDbContext db, LessonMaterialService materialService)
 {
-    /// <summary>Câu cần nạp sẵn <c>Answers</c>, <c>Heritage</c>, <c>Creator</c> (kèm trường) và <c>Reviewer</c>.</summary>
-    public async Task<QuestionDetailDto> DetailAsync(Question q, QuestionAccessDto access, int quizCount, CancellationToken ct)
+    /// <summary>
+    /// Câu cần nạp sẵn <c>Answers</c>, <c>Heritage</c>, <c>Creator</c> (kèm trường) và <c>Reviewer</c>. Học liệu của câu nạp ở đây;
+    /// <paramref name="viewerId"/> để đánh dấu học liệu của người xem.
+    /// </summary>
+    public async Task<QuestionDetailDto> DetailAsync(Question q, QuestionAccessDto access, int quizCount, CancellationToken ct, long? viewerId = null)
     {
+        var resources = (await LearningResourceReader.ForQuestionsAsync(db, [q.Id], viewerId, ct)).GetValueOrDefault(q.Id) ?? [];
         var shape = QuestionShape.Of(q);
         var type = q.QuestionType ?? QuestionType.SINGLE_CHOICE;
         var materials = await materialService.LoadAsync([q.HeritageId], ct);
@@ -70,7 +75,10 @@ public sealed class QuestionPresenter(IAppDbContext db, LessonMaterialService ma
             shape.Blanks, shape.Distractors, shape.WordBank, shape.Statements, QuestionGrader.PartsTotal(type, q.Answers), images,
             q.Source, q.ReviewStatus, q.CreatedBy, q.Creator?.FullName, q.Creator?.Organization?.Name, q.AiGenerationId, q.ReviewedBy,
             q.ReviewedAt, quizCount, access, q.CreatedAt, q.UpdatedAt,
-            AudioUrl: q.AudioUrl, VideoUrl: q.VideoUrl, Model3d: QuestionShape.Model3dOf(q.HeritageModel));
+            AudioUrl: q.AudioUrl, VideoUrl: q.VideoUrl, Model3d: QuestionShape.Model3dOf(q.HeritageModel))
+        {
+            Resources = resources,
+        };
     }
 
     /// <summary>Số bài kiểm tra chưa xóa đang dùng câu này; bài kiểm tra nháp đã xóa không còn giữ câu ở trạng thái chỉ đọc.</summary>

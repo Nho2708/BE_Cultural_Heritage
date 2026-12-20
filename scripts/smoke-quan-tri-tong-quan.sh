@@ -126,6 +126,11 @@ json set-tuan.json "{\"token\":\"$(mail_token "tuan.$S@lequydon.edu.vn")\",\"new
 step 10-gv-dat-mk          200 POST /api/v1/auth/set-password set-tuan.json
 step 11-gv-login           200 POST /api/v1/auth/login login-tuan.json
 TUAN=$(val 11-gv-login.json accessToken)
+json nam-hoc.json '{"name":"2026-2027"}'
+step nam-hoc-2026-2027      201 POST /api/v1/org/school-years nam-hoc.json "$HONG"
+NAM_HOC=$(val nam-hoc-2026-2027.json id)
+# Lớp gắn với năm học bằng mã năm học của trường.
+for f in class*.json; do sed -i "s/\"schoolYear\":\"2026-2027\"/\"schoolYearId\":$NAM_HOC/" "$f"; done
 step 12-lop-cap-2          201 POST /api/v1/teacher/classes class1.json "$TUAN"; C1=$(val 12-lop-cap-2.json id)
 step 13-lop-cap-1          201 POST /api/v1/teacher/classes class2.json "$TUAN"
 step 14-hoc-sinh-1         201 POST "/api/v1/teacher/classes/$C1/students" student1.json "$TUAN"

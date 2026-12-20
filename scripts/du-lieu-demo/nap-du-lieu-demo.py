@@ -427,12 +427,14 @@ def main():
         lg, _ = call("POST", "/auth/login", {"emailOrUsername": t["username"], "password": DEMO_PASSWORD}, expect=200)
         tokens.append(lg["accessToken"])
     print("Đã tạo trường, quản trị trường và 2 giáo viên")
+    school_year, _ = call("POST", "/org/school-years", {"name": "2026-2027"}, token=oa["accessToken"], expect=201)
+    print("Đã tạo năm học 2026-2027")
 
     # ---- Lớp và học sinh ----
     classes = {}
     students = {}
     for grade, name, teacher in CLASSES:
-        c, _ = call("POST", "/teacher/classes", {"name": name, "grade": grade, "schoolYear": "2026-2027"}, token=tokens[teacher], expect=201)
+        c, _ = call("POST", "/teacher/classes", {"name": name, "grade": grade, "schoolYearId": school_year["id"]}, token=tokens[teacher], expect=201)
         classes[grade] = c["id"]
         students[grade] = []
         for full_name in STUDENT_NAMES[grade]:
@@ -445,18 +447,28 @@ def main():
             students[grade].append({"studentCode": e["studentCode"], "fullName": full_name})
     print("Đã tạo 3 lớp và 24 học sinh (đã đổi sang mật khẩu demo)")
 
+    # ---- Phân công giảng dạy: giáo viên chủ nhiệm dạy môn nạp sẵn của khối ở lớp mình (mã môn của khối bằng số khối) ----
+    for grade, name, teacher in CLASSES:
+        me, _ = call("GET", "/me", token=tokens[teacher], expect=200)
+        call("POST", "/org/teaching-assignments", {"classId": classes[grade], "gradeSubjectId": grade, "teacherId": me["id"]},
+             token=oa["accessToken"], expect=201)
+    print("Đã phân công giáo viên dạy môn của khối cho 3 lớp")
+
     # ---- Bài học, câu hỏi, bài kiểm tra ----
     lessons = []
     for spec in question_sets():
         grade, hid = spec["grade"], spec["heritage"]
         teacher = next(t for g, _, t in CLASSES if g == grade)
         T = tokens[teacher]
-        les, _ = call("POST", "/teacher/lessons", {"classId": classes[grade], "title": spec["title"], "heritageIds": [hid]}, token=T, expect=201)
+        # Bài viết cho môn nạp sẵn của khối (mã môn của khối bằng số khối), xuất bản rồi giao cho lớp: mã bài học thuộc lớp được giao.
+        les, _ = call("POST", "/teacher/lessons", {"gradeSubjectId": grade, "title": spec["title"], "heritageIds": [hid]}, token=T, expect=201)
         draft, _ = call("POST", f"/teacher/lessons/{les['id']}/ai/compose", {"length": "DETAILED"}, token=T, expect=200)
         body = {"summary": draft["summary"], "keyPoints": draft["keyPoints"], "sections": [
             {k: s[k] for k in ("type", "title", "body", "imageUrl", "milestoneYear", "eventId", "sourceCitation")} for s in draft["sections"]]}
         call("PUT", f"/teacher/lessons/{les['id']}", body, token=T, expect=200)
-        pub_lesson, _ = call("POST", f"/teacher/lessons/{les['id']}/publish", token=T, expect=200)
+        call("POST", f"/teacher/lessons/{les['id']}/publish", token=T, expect=200)
+        assigned, _ = call("POST", f"/teacher/lessons/{les['id']}/assignments", {"classIds": [classes[grade]]}, token=T, expect=200)
+        lesson_code = assigned["assignments"][0]["accessCode"]
 
         materials, _ = call("GET", f"/teacher/lessons/{les['id']}/materials", token=T, expect=200)
         images = materials["images"]
@@ -488,7 +500,7 @@ def main():
         pub_quiz, _ = call("POST", f"/teacher/quizzes/{quiz['id']}/publish", token=T, expect=200)
         # Thông báo tới học sinh do giáo viên bấm gửi: gửi một thông báo giao bài cho cả lớp.
         call("POST", f"/teacher/lessons/{les['id']}/notify-class", {"message": None}, token=T, expect=200)
-        lessons.append({"grade": grade, "lessonId": les["id"], "title": spec["title"], "code": pub_lesson["accessCode"],
+        lessons.append({"grade": grade, "lessonId": les["id"], "title": spec["title"], "code": lesson_code,
                         "quizId": quiz["id"], "quizCode": pub_quiz["quiz"]["accessCode"], "quizName": spec["quiz"], "questions": qdefs, "questionIds": qids})
     print(f"Đã tạo {len(lessons)} bài học đã phát hành, {sum(len(x['questionIds']) for x in lessons)} câu hỏi, {len(lessons)} bài kiểm tra đang mở")
 

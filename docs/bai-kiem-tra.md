@@ -49,6 +49,9 @@ giờ trả về là UTC (`Z`), giao diện đổi sang giờ Việt Nam khi hi�
 | POST | `/teacher/quizzes/{id}/publish` | — | 200 `{ quiz, message }` | 404; 422 `NOT_READY` (kèm danh sách còn thiếu), `PLAN_REQUIRED`, `BLOCKED` (đã đóng) |
 | POST | `/teacher/quizzes/{id}/close` | — | 200 `{ quiz, expiredAttempts, message }` | 404; 422 (bài nháp) |
 | POST | `/teacher/quizzes/{id}/duplicate` | `{ name? }` (có thể bỏ trống toàn bộ) | 201 `{ quiz, skippedQuestions, message }`, bài nháp mới trong cùng bài học | 400 (tên); 404; 422 `PLAN_REQUIRED`, `BLOCKED` (bài học Lưu trữ) |
+| GET | `/teacher/quizzes/{id}/sessions` | — | 200 `{ quizId, quizName, quizStatus, items[{ id, quizId, assignedLessonId, classId, className, accessCode, openAt, closeAt, status, openState, openStateLabel, needsSchedule, studentCount, submittedCount, inProgressCount, createdAt }] }`: một **đợt kiểm tra** cho mỗi lớp được giao bài học | 404 |
+| PUT | `/teacher/quiz-sessions/{sessionId}` | `{ openAt, closeAt }` (để trống là bỏ giờ đó; bài đã phát hành ở cấp 2, 3 phải có đủ hai giờ) | 200 đợt sau khi sửa | 400 (giờ đóng không sau giờ mở, giờ đóng đã qua); 404; 422 (đợt đã đóng; bài đã phát hành mà đổi giờ mở khi lớp đã có em bắt đầu làm) |
+| POST | `/teacher/quiz-sessions/{sessionId}/close` | — | 200 `{ session, expiredAttempts, quizClosed, message }`; đóng đợt của **một lớp**, tự nộp lượt dở của lớp đó; đợt cuối cùng đóng thì bài cũng đóng | 404; 422 (bài nháp) |
 
 ### 2.2 Chi tiết bài kiểm tra
 
@@ -125,6 +128,19 @@ Phát hành bài đã phát hành không đổi gì và không ghi thêm nhật 
 - **Tự đóng khi quá giờ đóng**: tác vụ nền `QuizAutoCloseService` (mặc định chạy mỗi 60 giây, `Quizzes:AutoCloseIntervalSeconds`; ≤ 0 thì tắt) chuyển mọi bài `PUBLISHED` có `close_at` đã qua sang `CLOSED`, tự nộp lượt đang dở, ghi `QUIZ_CLOSED` với vai trò `SYSTEM`. Chạy lặp an toàn.
   Trong lúc chờ tác vụ, `openState` đã là `ENDED` và học sinh thấy bài là "Đã đóng" (tính theo giờ).
 - Bài kiểm tra đang mở (đã phát hành, chưa tới giờ đóng) vẫn **chặn lưu trữ bài học và xóa lớp** (đã có từ luồng bài học và luồng lớp).
+
+### 3.6a Đợt kiểm tra của từng lớp
+
+Từ migration `GhiDanhPhanCongVaDotKiemTra`, giờ mở, giờ đóng và mã bài kiểm tra nằm ở **đợt kiểm tra** (`quiz_sessions`) của từng lớp được giao bài học, không còn ở bài kiểm tra.
+
+- Mỗi bài kiểm tra (nháp hay đã phát hành) có đúng một đợt cho mỗi lần giao bài học cho lớp; giao bài học cho lớp mới thì đợt tự thêm (bài đã phát hành thì có mã ngay),
+  rút lại lần giao chưa ai học thì đợt của lớp đó bị bỏ.
+- `openAt`, `closeAt` khi tạo hoặc sửa bài là **giờ chung**: áp cho mọi đợt đang có giờ giống nhau; giáo viên đặt giờ riêng cho từng lớp ở `PUT /teacher/quiz-sessions/{id}`.
+  Chi tiết bài trả `openAt`, `closeAt` khi mọi đợt cùng giờ, `accessCode` khi bài chỉ có một đợt, và `sessions[]` đầy đủ.
+- Phát hành sinh mã `KT` riêng cho từng đợt; lời báo phát hành liệt kê mã của từng lớp.
+- Cấp 2, 3: đợt chưa đặt giờ thì học sinh thấy "Chưa mở" (`needsSchedule` = true). Cấp 1 không cần giờ.
+- Học sinh thấy và làm bài ở đợt của **lớp hiện tại** của em; mã bài kiểm tra chỉ mở được đợt của lớp mình. Mỗi em một lượt trong một đợt, nên em chuyển lớp làm được bài ở đợt của lớp mới.
+- Kết quả và thống kê của lớp tính các lượt làm trong đợt của lớp đó. `POST /teacher/quizzes/{id}/close` vẫn đóng mọi đợt một lần; tác vụ tự đóng đóng từng đợt quá giờ đóng.
 
 ### 3.7 Xóa
 

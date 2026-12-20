@@ -50,6 +50,10 @@ public class HeritageModel : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     public int? SortOrder { get; set; }
 
+    /// <summary>Hồ sơ dựng 3D đã xuất bản ra mô hình này; NULL với mô hình tải từ nguồn ngoài.</summary>
+    public long? ReconstructionId { get; set; }
+    public Reconstruction? Reconstruction { get; set; }
+
     public DateTime? CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
 

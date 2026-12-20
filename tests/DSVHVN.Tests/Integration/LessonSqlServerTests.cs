@@ -107,11 +107,18 @@ public sealed class LessonSqlServerTests(SqlServerApiFactory factory) : IClassFi
         await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync(
             $"INSERT INTO ai_generations (task_type, heritage_id, requested_by, status) VALUES ('HERITAGE_SUMMARY', {h.Id}, {school.Teacher.Id}, 'SUCCEEDED')"));
 
-        // Mã bài học: duy nhất khi có giá trị (kể cả khác hoa thường, theo collation CI), nhiều bài chưa có mã thì được.
-        await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lessons SET access_code = 'BH7F3K2Q' WHERE id = {lesson.Id}"));
-        await Fails($"UPDATE lessons SET access_code = 'bh7f3k2q' WHERE id = {other.Id}", "UX_lessons_access_code");
-        await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lessons SET access_code = NULL WHERE id = {lesson.Id}"));   // gỡ mã thì mã được dùng lại
-        await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync($"UPDATE lessons SET access_code = 'BH7F3K2Q' WHERE id = {other.Id}"));
+        // Mã bài học thuộc lần giao bài cho lớp: duy nhất khi có giá trị (kể cả khác hoa thường, theo collation CI), nhiều lần giao chưa có mã thì được.
+        await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync(
+            $"UPDATE a SET access_code = 'BH7F3K2Q' FROM assigned_lessons a JOIN planned_lessons p ON p.id = a.planned_lesson_id WHERE p.lesson_id = {lesson.Id}"));
+        await Fails($"UPDATE a SET access_code = 'bh7f3k2q' FROM assigned_lessons a JOIN planned_lessons p ON p.id = a.planned_lesson_id WHERE p.lesson_id = {other.Id}",
+            "UX_assigned_lessons_access_code");
+        await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync(   // gỡ mã thì mã được dùng lại
+            $"UPDATE a SET access_code = NULL FROM assigned_lessons a JOIN planned_lessons p ON p.id = a.planned_lesson_id WHERE p.lesson_id = {lesson.Id}"));
+        await factory.WithDbAsync(db => db.Database.ExecuteSqlAsync(
+            $"UPDATE a SET access_code = 'BH7F3K2Q' FROM assigned_lessons a JOIN planned_lessons p ON p.id = a.planned_lesson_id WHERE p.lesson_id = {other.Id}"));
+        // Hạn học xong phải sau giờ mở.
+        await Fails($"UPDATE a SET open_at = '2026-12-20', due_at = '2026-12-19' FROM assigned_lessons a JOIN planned_lessons p ON p.id = a.planned_lesson_id WHERE p.lesson_id = {other.Id}",
+            "CK_assigned_lessons_due_after_open");
     }
 
     [LocalDbFact]

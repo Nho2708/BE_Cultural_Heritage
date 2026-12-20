@@ -33,7 +33,7 @@ public sealed class StudentSqlServerTests(SqlServerApiFactory factory) : IClassF
         Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.Response.StatusCode));
         Assert.Equal(60, results.Sum(r => r.Body.Data!.AddedCount));
         Assert.Equal([20, 40], results.Select(r => r.Body.Data!.AddedCount).Order());
-        Assert.Equal(60, await factory.WithDbAsync(db => db.Students.CountAsync(s => s.ClassId == schoolClass.Id && s.IsActive)));
+        Assert.Equal(60, await factory.WithDbAsync(db => db.Students.InClass(schoolClass.Id).CountAsync(s => s.IsActive)));
 
         var codes = await factory.WithDbAsync(db => db.Students.Select(s => s.StudentCode).ToListAsync());
         Assert.Equal(codes.Count, codes.Distinct(StringComparer.OrdinalIgnoreCase).Count());
@@ -51,7 +51,7 @@ public sealed class StudentSqlServerTests(SqlServerApiFactory factory) : IClassF
 
         Assert.Equal(10, results.Count(r => r.Response.StatusCode == HttpStatusCode.Created));
         Assert.Equal(6, results.Count(r => r.Response.StatusCode == HttpStatusCode.UnprocessableEntity));
-        Assert.Equal(60, await factory.WithDbAsync(db => db.Students.CountAsync(s => s.ClassId == schoolClass.Id && s.IsActive)));
+        Assert.Equal(60, await factory.WithDbAsync(db => db.Students.InClass(schoolClass.Id).CountAsync(s => s.IsActive)));
     }
 
     [LocalDbFact]
@@ -81,7 +81,7 @@ public sealed class StudentSqlServerTests(SqlServerApiFactory factory) : IClassF
             var user = new User { OrganizationId = school.OrgId, RoleId = Roles.StudentId, Username = "TAI.SU.DUNG", FullName = "Em khác", Status = Domain.Enums.UserStatus.ACTIVE };
             db.Users.Add(user);
             await db.SaveChangesAsync();
-            db.Students.Add(new Student { ClassId = schoolClass.Id, UserId = user.Id, StudentCode = entry.StudentCode, FullName = "Em khác" });
+            db.Students.Add(new Student { OrganizationId = school.OrgId, Enrollments = TestEnrollments.ActiveIn(schoolClass.Id), UserId = user.Id, StudentCode = entry.StudentCode, FullName = "Em khác" });
             return await db.SaveChangesAsync();
         }));
 
@@ -99,7 +99,7 @@ public sealed class StudentSqlServerTests(SqlServerApiFactory factory) : IClassF
         var school = await _c.SchoolAsync();
         await _c.CreateClassAsync(school.TeacherToken, "8A1");
         var (dup, body) = await Http.PostAsync<object>("/api/v1/teacher/classes",
-            new { name = "8a1", grade = 8, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "8a1", grade = 8, schoolYearId = await _c.SchoolYearIdAsync(school.TeacherToken) }, school.TeacherToken);
         Assert.Equal((HttpStatusCode.Conflict, "DUPLICATE"), (dup.StatusCode, body.ErrorCode));
 
         var schoolClass = (await _c.CreateClassAsync(school.TeacherToken, "9B", 9));

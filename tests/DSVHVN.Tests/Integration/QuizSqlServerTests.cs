@@ -28,8 +28,8 @@ public sealed class QuizSqlServerTests(SqlServerApiFactory factory) : IClassFixt
 
         Assert.Equal(new[]
         {
-            "id bigint NOT NULL", "lesson_id bigint NOT NULL", "created_by bigint NOT NULL", "name nvarchar NULL", "description nvarchar NULL", "access_code nvarchar NULL",
-            "difficulty_level nvarchar NULL", "time_limit_minutes int NULL", "open_at datetime2 NULL", "close_at datetime2 NULL",
+            "id bigint NOT NULL", "lesson_id bigint NOT NULL", "created_by bigint NOT NULL", "name nvarchar NULL", "description nvarchar NULL",
+            "difficulty_level nvarchar NULL", "time_limit_minutes int NULL",
             "shuffle_questions bit NOT NULL", "show_answers_after_submit bit NOT NULL", "total_point decimal NULL", "status nvarchar NULL",
             "published_at datetime2 NULL", "created_at datetime2 NULL", "updated_at datetime2 NULL", "deleted_at datetime2 NULL",
         }.Order(), (await SqlAsync<string>($"""
@@ -44,13 +44,27 @@ public sealed class QuizSqlServerTests(SqlServerApiFactory factory) : IClassFixt
                 """)).Order());
         Assert.Equal(["CK_quizzes_difficulty_level", "CK_quizzes_status"],
             await SqlAsync<string>($"SELECT name AS [Value] FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID('quizzes') ORDER BY name"));
-        Assert.Equal(["UX_attempt_answers_attempt_question", "UX_attempts_quiz_student"],
+        Assert.Equal(["UX_attempt_answers_attempt_question", "UX_attempts_quiz_session_student"],
             await SqlAsync<string>($"SELECT name AS [Value] FROM sys.indexes WHERE is_unique = 1 AND is_primary_key = 0 AND object_id IN (OBJECT_ID('attempts'), OBJECT_ID('attempt_answers')) ORDER BY name"));
         Assert.Equal(["quiz_id,question_id"], await SqlAsync<string>($"""
             SELECT STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) AS [Value]
             FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
             WHERE i.object_id = OBJECT_ID('quiz_questions') AND i.is_primary_key = 1
             """));
+
+        // Đợt kiểm tra của từng lớp: giờ mở, giờ đóng, mã riêng (không trùng khi có), mỗi bài kiểm tra một đợt cho mỗi lớp được giao bài.
+        Assert.Equal(new[]
+        {
+            "id bigint NOT NULL", "quiz_id bigint NOT NULL", "assigned_lesson_id bigint NOT NULL", "open_at datetime2 NULL", "close_at datetime2 NULL",
+            "access_code nvarchar NULL", "status nvarchar NOT NULL", "created_at datetime2 NOT NULL",
+        }.Order(), (await SqlAsync<string>($"""
+            SELECT c.name + ' ' + TYPE_NAME(c.user_type_id) + CASE WHEN c.is_nullable = 1 THEN ' NULL' ELSE ' NOT NULL' END AS [Value]
+            FROM sys.columns c WHERE c.object_id = OBJECT_ID('quiz_sessions')
+            """)).Order());
+        Assert.Equal(["CK_quiz_sessions_close_after_open", "CK_quiz_sessions_status"],
+            await SqlAsync<string>($"SELECT name AS [Value] FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID('quiz_sessions') ORDER BY name"));
+        Assert.Equal(["UX_quiz_sessions_access_code|([access_code] IS NOT NULL)", "UX_quiz_sessions_quiz_assigned_lesson|-"],
+            await SqlAsync<string>($"SELECT name + '|' + COALESCE(filter_definition, '-') AS [Value] FROM sys.indexes WHERE is_unique = 1 AND is_primary_key = 0 AND object_id = OBJECT_ID('quiz_sessions') ORDER BY name"));
     }
 
     [LocalDbFact]
@@ -127,7 +141,7 @@ public sealed class QuizSqlServerTests(SqlServerApiFactory factory) : IClassFixt
         var target = await _k.Questions.Lesson.Classroom.CreateClassAsync(s.Token, "9A1", 9);
 
         var result = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{LessonTestKit.Teacher}/{s.LessonId}/duplicate",
-            new { targetClassId = target.Id, includeQuizzes = true }, s.Token), HttpStatusCode.Created);
+            new { gradeSubjectId = target.Grade, includeQuizzes = true }, s.Token), HttpStatusCode.Created);
         Assert.Equal((1, 1), (result.CopiedQuizzes, result.SkippedQuestions));
 
         var hardPage = await DiscoveryTestKit.Expect(Http.GetAsync<LessonPageDto>($"{LessonTestKit.Teacher}?difficulty=HARD&pageSize=100", s.Token));
@@ -158,14 +172,22 @@ public sealed class QuizSqlServerTests(SqlServerApiFactory factory) : IClassFixt
         var s = await _k.SetupAsync(2);
         var quiz = await _k.PublishedQuizAsync(s);
         await _k.AddAttemptAsync(s, quiz.Id, AttemptStatus.SUBMITTED, "Hoàng Văn Em");
-        var studentId = (await SqlAsync<long>($"SELECT id AS [Value] FROM students WHERE full_name = N'Hoàng Văn Em' AND class_id = {s.ClassId}")).Single();
+        var studentId = (await SqlAsync<long>($"""
+            SELECT s.id AS [Value] FROM students s JOIN enrollments e ON e.student_id = s.id AND e.status = 'ACTIVE'
+            WHERE s.full_name = N'Hoàng Văn Em' AND e.class_id = {s.ClassId}
+            """)).Single();
 
+        // Mỗi em một lượt trong đợt kiểm tra của lớp.
         var duplicate = await Assert.ThrowsAnyAsync<DbUpdateException>(() => factory.WithDbAsync(async db =>
         {
-            db.Attempts.Add(new DSVHVN.Domain.Quizzes.Attempt { QuizId = quiz.Id, StudentId = studentId, Status = AttemptStatus.IN_PROGRESS, StartedAt = DateTime.UtcNow });
+            db.Attempts.Add(new DSVHVN.Domain.Quizzes.Attempt
+            {
+                QuizId = quiz.Id, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, quiz.Id, studentId), StudentId = studentId,
+                Status = AttemptStatus.IN_PROGRESS, StartedAt = DateTime.UtcNow,
+            });
             return await db.SaveChangesAsync();
         }));
-        Assert.Contains("UX_attempts_quiz_student", duplicate.InnerException!.Message);
+        Assert.Contains("UX_attempts_quiz_session_student", duplicate.InnerException!.Message);
 
         var bad = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() =>
             factory.WithDbAsync(db => db.Database.ExecuteSqlAsync($"UPDATE quizzes SET status = 'ARCHIVED' WHERE id = {quiz.Id}")));

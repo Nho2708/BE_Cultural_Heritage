@@ -1,3 +1,4 @@
+using DSVHVN.Application.Classes;
 using System.Collections.Concurrent;
 using DSVHVN.Application.Attempts;
 using DSVHVN.Application.Common;
@@ -221,9 +222,8 @@ public sealed class SpeechTextPolicy(IAppDbContext db, IMemoryCache cache, IOpti
     {
         if (actor.Role != RoleCode.STUDENT) return AllowedSpeechTexts.Empty;
 
-        var student = await db.Students.AsNoTracking()
-            .Where(s => s.UserId == actor.UserId && s.DeletedAt == null && s.IsActive && s.Class!.DeletedAt == null)
-            .Select(s => new { s.Id, s.ClassId, s.Class!.Grade, ClassName = s.Class.Name, TeacherName = s.Class.Teacher!.FullName })
+        var student = await db.CurrentEnrollmentOf(actor.UserId)
+            .Select(e => new { Id = e.StudentId, e.ClassId, e.Class!.Grade, ClassName = e.Class.Name, TeacherName = e.Class.Teacher!.FullName })
             .SingleOrDefaultAsync(ct);
         if (student is null) return AllowedSpeechTexts.Empty;
 
@@ -232,7 +232,7 @@ public sealed class SpeechTextPolicy(IAppDbContext db, IMemoryCache cache, IOpti
         {
             // Cấp 2 và 3: chỉ nút "Nghe bài đọc" của bài học (nội dung chính và các phần Bài đọc).
             var readingLessons = await db.Lessons.AsNoTracking().Include(l => l.Sections)
-                .Where(l => l.ClassId == student.ClassId && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
+                .Where(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)) && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
                 .ToListAsync(ct);
             foreach (var lesson in readingLessons) builder.AddReadingLesson(lesson.Summary, lesson.Sections);
             return builder.Build();
@@ -240,7 +240,7 @@ public sealed class SpeechTextPolicy(IAppDbContext db, IMemoryCache cache, IOpti
 
         // Bài học Đã xuất bản, chưa xóa của lớp em: đúng những bài em mở được bằng mã.
         var lessons = await db.Lessons.AsNoTracking().Include(l => l.Sections)
-            .Where(l => l.ClassId == student.ClassId && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
+            .Where(l => l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)) && l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED)
             .ToListAsync(ct);
         var lessonIds = lessons.Select(l => l.Id).ToList();
 

@@ -9,8 +9,8 @@ public sealed class CreateLessonRequestValidator : AbstractValidator<CreateLesso
 {
     public CreateLessonRequestValidator()
     {
-        var classRequired = Messages.Required("lớp");
-        RuleFor(x => x.ClassId).NotNull().WithErrorCode(classRequired.Code).WithMessage(classRequired.Text);
+        var gradeSubjectRequired = Messages.Required("môn học của khối");
+        RuleFor(x => x.GradeSubjectId).NotNull().WithErrorCode(gradeSubjectRequired.Code).WithMessage(gradeSubjectRequired.Text);
         RuleFor(x => x.Title).RequiredText("tiêu đề bài học", "Tiêu đề bài học", LessonRules.TitleMaxLength);
         RuleFor(x => x.HeritageIds).Custom(LessonValidation.Heritages);
     }
@@ -33,8 +33,8 @@ public sealed class DuplicateLessonRequestValidator : AbstractValidator<Duplicat
 {
     public DuplicateLessonRequestValidator()
     {
-        var required = Messages.Required("lớp đích");
-        RuleFor(x => x.TargetClassId).NotNull().WithErrorCode(required.Code).WithMessage(required.Text);
+        RuleFor(x => x.GradeSubjectId).Must(id => id is null or > 0)
+            .WithAppMessage(Messages.Invalid("Môn học của khối", "phải là mã môn học của khối hợp lệ"));
     }
 }
 

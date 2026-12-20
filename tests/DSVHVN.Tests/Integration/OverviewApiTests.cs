@@ -77,7 +77,7 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
     }
 
     [Fact]
-    public async Task Only_submitted_attempts_of_active_students_in_live_classes_count_and_a_deleted_class_disappears()
+    public async Task Only_submitted_attempts_of_active_students_in_live_classes_count_and_a_deleted_class_drops_its_students_but_not_the_lessons()
     {
         var (quiz, _) = await SchoolSceneAsync();
         var s = quiz.Setup;
@@ -94,7 +94,11 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var extra = await _k.StudentIdAsync(s.ClassId, "Em 3");
         await factory.WithDbAsync(async db =>
         {
-            db.Attempts.Add(new DSVHVN.Domain.Quizzes.Attempt { QuizId = quiz.Id, StudentId = extra, StartedAt = DateTime.UtcNow, Status = AttemptStatus.IN_PROGRESS });
+            db.Attempts.Add(new DSVHVN.Domain.Quizzes.Attempt
+            {
+                QuizId = quiz.Id, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, quiz.Id, extra), StudentId = extra, StartedAt = DateTime.UtcNow,
+                Status = AttemptStatus.IN_PROGRESS,
+            });
             return await db.SaveChangesAsync();
         });
         Assert.Equal(2, (await SchoolAsync(token)).Attempts.Finished);
@@ -105,14 +109,14 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Equal((0, 0, 0, (decimal?)null), (noQuiz.Quizzes.Published, noQuiz.Quizzes.Open, noQuiz.Attempts.Finished, noQuiz.Attempts.AveragePercent));
         Assert.Equal(em1, await _k.StudentIdAsync(s.ClassId, "Em 1"));
 
-        // Lớp đã xóa mềm biến khỏi tổng quan cùng học sinh và bài học của lớp.
+        // Lớp đã xóa mềm biến khỏi tổng quan cùng học sinh của lớp; bài học thuộc trường (môn của khối) nên vẫn được đếm.
         await factory.WithDbAsync(async db =>
         {
             (await db.Classes.SingleAsync(c => c.Id == s.ClassId)).DeletedAt = DateTime.UtcNow;
             return await db.SaveChangesAsync();
         });
         var gone = await SchoolAsync(token);
-        Assert.Equal((0, 0, 0, 0), (gone.ClassCount, gone.Students.Active, gone.Lessons.Total, gone.Quizzes.Published));
+        Assert.Equal((0, 0, 1, 0), (gone.ClassCount, gone.Students.Active, gone.Lessons.Total, gone.Quizzes.Published));
     }
 
     [Fact]
@@ -369,7 +373,7 @@ public sealed class OverviewApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var s = await _k.Quizzes.SetupAsync(2);
         var quiz = await _k.QuizAsync(s, "Em 1", [QuestionType.SINGLE_CHOICE]);
         await _k.Quizzes.Questions.Lesson.Classroom.ImportAsync(s.Token, s.ClassId, Enumerable.Range(2, 5).Select(i => $"Em {i}"));
-        var ids = await factory.WithDbAsync(db => db.Students.Where(x => x.ClassId == s.ClassId).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync());
+        var ids = await factory.WithDbAsync(db => db.Students.InClass(s.ClassId).OrderBy(x => x.Id).Select(x => x.Id).ToListAsync());
 
         // Giờ Việt Nam = UTC + 7: 16:59:59Z còn ở ngày đó, 17:00:00Z đã sang ngày sau.
         var times = new[]

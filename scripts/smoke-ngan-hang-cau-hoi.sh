@@ -141,14 +141,20 @@ step 11-gv2-dat-mk         200 POST /api/v1/auth/set-password set-hai.json
 step 12-gv2-login          200 POST /api/v1/auth/login login-hai.json
 HAI=$(val 12-gv2-login.json accessToken)
 
+json nam-hoc.json '{"name":"2026-2027"}'
+step nam-hoc-2026-2027      201 POST /api/v1/org/school-years nam-hoc.json "$THU"
+NAM_HOC=$(val nam-hoc-2026-2027.json id)
+# Lớp gắn với năm học bằng mã năm học của trường.
+for f in class*.json; do sed -i "s/\"schoolYear\":\"2026-2027\"/\"schoolYearId\":$NAM_HOC/" "$f"; done
 step 13-tao-lop-cap-1      201 POST /api/v1/teacher/classes class1.json "$LINH"; C1=$(val 13-tao-lop-cap-1.json id)
 step 14-tao-lop-cap-2      201 POST /api/v1/teacher/classes class2.json "$LINH"; C2=$(val 14-tao-lop-cap-2.json id)
 step 15-tao-lop-cap-3      201 POST /api/v1/teacher/classes class3.json "$LINH"; C3=$(val 15-tao-lop-cap-3.json id)
 LES=()
 n=0
+GRADES=(3 8 11)   # môn nạp sẵn của khối g có mã môn của khối là g
 for C in "$C1" "$C2" "$C3"; do
-  n=$((n+1))
-  json "lesson-$n.json" "{\"classId\":$C,\"title\":\"Di sản qua câu hỏi cấp $n\",\"heritageIds\":[$H]}"
+  n=$((n+1)); G=${GRADES[$((n-1))]}
+  json "lesson-$n.json" "{\"gradeSubjectId\":$G,\"title\":\"Di sản qua câu hỏi cấp $n\",\"heritageIds\":[$H]}"
   step "16-tao-bai-cap-$n"   201 POST /api/v1/teacher/lessons "lesson-$n.json" "$LINH"
   LES+=("$(val "16-tao-bai-cap-$n.json" id)")
 done

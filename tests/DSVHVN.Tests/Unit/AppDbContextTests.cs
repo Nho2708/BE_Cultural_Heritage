@@ -22,15 +22,17 @@ public sealed class AppDbContextTests : IDisposable
 
     public static readonly string[] Tables =
     [
-        "ad_unlocks", "ai_generations", "answers", "attempt_answer_parts", "attempt_answers", "attempts", "audit_logs", "classes", "curriculum_topics", "event_translations", "events",
-        "guest_activities", "guest_devices", "heritage_curriculum_topics", "heritage_models", "heritage_narrations", "heritage_references", "heritage_summaries", "heritage_translations", "heritages", "invoices", "lesson_completions", "lesson_heritages", "lesson_sections", "lesson_visits",
-        "lessons", "media", "media_translations", "organizations", "password_reset_tokens", "payment_providers", "payments", "plans",
-        "provinces", "questions", "quiz_questions", "quizzes", "roles", "speech_clips", "student_notifications", "students", "subscriptions", "timeline_translations", "timelines",
-        "users",
+        "ad_unlocks", "ai_generations", "answers", "assigned_lessons", "attempt_answer_parts", "attempt_answers", "attempts", "audit_logs", "classes", "curriculum_topics",
+        "enrollments", "event_translations", "event_verification_references", "event_verifications", "events", "grade_subjects", "grades", "guest_activities", "guest_devices",
+        "heritage_curriculum_topics", "heritage_models", "heritage_narrations", "heritage_references", "heritage_summaries", "heritage_translations", "heritages", "invoices",
+        "learning_resources", "lesson_completions", "lesson_heritages", "lesson_section_resources", "lesson_sections", "lesson_visits", "lessons", "media", "media_translations",
+        "organizations", "password_reset_tokens", "payment_providers", "payments", "planned_lessons", "plans", "provinces", "question_resources", "questions", "quiz_questions",
+        "quiz_sessions", "quizzes", "reconstruction_events", "reconstruction_materials", "reconstruction_steps", "reconstructions", "roles", "school_years", "speech_clips",
+        "student_notifications", "students", "subjects", "subscriptions", "teaching_assignments", "teaching_plans", "timeline_translations", "timelines", "users",
     ];
 
     [Fact]
-    public async Task Model_has_the_45_tables_and_the_column_names_of_the_database_design()
+    public async Task Model_has_the_64_tables_and_the_column_names_of_the_database_design()
     {
         var (tables, userColumns, fkCount, checkCount) = await _h.QueryAsync(db => Task.FromResult((
             db.Model.GetEntityTypes().Select(e => e.GetTableName()).OrderBy(n => n, StringComparer.Ordinal).ToList(),
@@ -39,8 +41,10 @@ public sealed class AppDbContextTests : IDisposable
             db.GetService<IDesignTimeModel>().Model.GetEntityTypes().Sum(e => e.GetCheckConstraints().Count()))));
 
         Assert.Equal(Tables, tables);
-        Assert.Equal(74, fkCount);   // 2 khóa ngoại của hai bảng chủ đề chương trình (heritage_curriculum_topics.heritage_id, topic_id) + 2 khóa ngoại của thư viện bài mẫu (lessons.sample_reviewed_by, lessons.source_lesson_id) + 43 + 9 khóa ngoại của năm bảng đa ngôn ngữ + 1 của mô hình 3D + 1 của questions.heritage_model_id + 3 của attempt_answer_parts + 2 của guest_activities + 2 của ad_unlocks + 1 của thuyết minh tạo sẵn + 2 của lesson_completions + 2 của lesson_visits + 4 của student_notifications
-        Assert.Equal(57, checkCount);   // CK_curriculum_topics_grade + CK_lessons_sample_status + CK_student_notifications_kind + 25 + 10 CHECK của năm bảng đa ngôn ngữ (mã ngôn ngữ, trạng thái theo ngôn ngữ, không có dòng tiếng Việt ở bảng con) + 3 CHECK của mô hình 3D (định dạng, trạng thái, dung lượng) + CK_attempt_answers_parts, CK_attempt_answer_parts_target (luồng học tập) + 5 CHECK của khách tham quan (nền tảng và ngôn ngữ của thiết bị, loại lượt và ngôn ngữ của lượt, CK_guest_activities_target) + 4 CHECK của ad_unlocks (nền tảng, mạng quảng cáo, CK_ad_unlocks_network_platform, CK_ad_unlocks_expiry) + 3 CHECK của heritage_narrations (mã ngôn ngữ, phần được đọc, thời lượng) + 2 CHECK của speech_clips (thời lượng, dung lượng)
+        Assert.Equal(120, fkCount);   // questions.heritage_model_id + reconstructions.reviewed_by + 12 khóa ngoại của thẩm định sự kiện và hồ sơ dựng 3D + 8 khóa ngoại của học liệu (learning_resources.organization_id, media_id, heritage_model_id, created_by; question_resources, lesson_section_resources mỗi bảng 2) + 8 khóa ngoại của ghi danh, phân công giảng dạy, đợt kiểm tra (enrollments.student_id, class_id; teaching_assignments.teacher_id, class_id, grade_subject_id; quiz_sessions.quiz_id, assigned_lesson_id; attempts.quiz_session_id), students.class_id đổi thành students.organization_id + 12 khóa ngoại của giao bài theo kế hoạch dạy học (lessons.organization_id, grade_subject_id, curriculum_topic_id; teaching_plans.school_year_id,
+                                     // grade_subject_id, created_by; planned_lessons.teaching_plan_id, lesson_id; assigned_lessons.planned_lesson_id, class_id, assigned_by;
+                                     // student_notifications.assigned_lesson_id), bỏ lessons.class_id + 6 khóa ngoại của khối, môn học, năm học (classes.grade, classes.school_year_id, curriculum_topics.grade_subject_id, grade_subjects.grade_id, grade_subjects.subject_id, school_years.organization_id) + 2 khóa ngoại của hai bảng chủ đề chương trình (heritage_curriculum_topics.heritage_id, topic_id) + 2 khóa ngoại của thư viện bài mẫu (lessons.sample_reviewed_by, lessons.source_lesson_id) + 43 + 9 khóa ngoại của năm bảng đa ngôn ngữ + 1 của mô hình 3D + 3 của attempt_answer_parts + 2 của guest_activities + 2 của ad_unlocks + 1 của thuyết minh tạo sẵn + 2 của lesson_completions + 2 của lesson_visits + 4 của student_notifications
+        Assert.Equal(83, checkCount);   // 9 CHECK của thẩm định sự kiện và hồ sơ dựng 3D + 6 CHECK của learning_resources + CHECK thứ tự của question_resources, lesson_section_resources + CK_enrollments_status, CK_enrollments_left_after_enrolled, CK_quiz_sessions_status, CK_quiz_sessions_close_after_open + CK_assigned_lessons_due_after_open + 5 CHECK của khối và năm học (CK_grades_id, CK_grades_school_level, CK_school_years_status, CK_school_years_name, CK_school_years_dates; CK_curriculum_topics_grade đã bỏ) + CK_lessons_sample_status + CK_student_notifications_kind + 25 + 10 CHECK của năm bảng đa ngôn ngữ (mã ngôn ngữ, trạng thái theo ngôn ngữ, không có dòng tiếng Việt ở bảng con) + 3 CHECK của mô hình 3D (định dạng, trạng thái, dung lượng) + CK_attempt_answers_parts, CK_attempt_answer_parts_target (luồng học tập) + 5 CHECK của khách tham quan (nền tảng và ngôn ngữ của thiết bị, loại lượt và ngôn ngữ của lượt, CK_guest_activities_target) + 4 CHECK của ad_unlocks (nền tảng, mạng quảng cáo, CK_ad_unlocks_network_platform, CK_ad_unlocks_expiry) + 3 CHECK của heritage_narrations (mã ngôn ngữ, phần được đọc, thời lượng) + 2 CHECK của speech_clips (thời lượng, dung lượng)
         Assert.Contains("organization_id", userColumns);
         Assert.Contains("must_change_password", userColumns);
         Assert.Contains("last_login_at", userColumns);
@@ -139,7 +143,7 @@ public sealed class AppDbContextTests : IDisposable
         await Assert.ThrowsAsync<DbUpdateException>(() => _h.QueryAsync(async db =>
         {
             var schoolClass = await db.Classes.FirstAsync();
-            db.Students.Add(new Student { ClassId = schoolClass.Id, UserId = first.Id, StudentCode = "HS2ZZZ22", FullName = "Trùng" });
+            db.Students.Add(new Student { OrganizationId = schoolClass.OrganizationId, Enrollments = TestEnrollments.ActiveIn(schoolClass.Id), UserId = first.Id, StudentCode = "HS2ZZZ22", FullName = "Trùng" });
             return await db.SaveChangesAsync();
         }));
     }
@@ -157,7 +161,7 @@ public sealed class AppDbContextTests : IDisposable
         // Khối lớp chỉ 1-12.
         await Assert.ThrowsAsync<DbUpdateException>(() => _h.QueryAsync(async db =>
         {
-            db.Classes.Add(new SchoolClass { OrganizationId = org.Id, TeacherId = user.Id, Name = "13A", Grade = 13 });
+            db.Classes.Add(new SchoolClass { OrganizationId = org.Id, TeacherId = user.Id, Name = "13A", Grade = 13, SchoolYear = TestSchoolYears.For(db, org.Id) });
             return await db.SaveChangesAsync();
         }));
 

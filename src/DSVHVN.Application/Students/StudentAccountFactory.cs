@@ -28,7 +28,7 @@ public static partial class StudentNames
 
 /// <summary>
 /// Tạo tài khoản học sinh: với mỗi em sinh mã học sinh (không trùng toàn hệ thống), mật khẩu, tài khoản vai trò học sinh
-/// (tên đăng nhập là mã học sinh, không email, hoạt động) và bản ghi học sinh nối với tài khoản và lớp. Lớp cấp 1 (khối 1-5) nhận mật khẩu đơn giản 6 chữ số
+/// (tên đăng nhập là mã học sinh, không email, hoạt động), bản ghi học sinh của trường nối với tài khoản và một ghi danh đang học vào lớp. Lớp cấp 1 (khối 1-5) nhận mật khẩu đơn giản 6 chữ số
 /// và không bị buộc đổi mật khẩu; lớp cấp 2, 3 nhận mật khẩu tạm và phải đổi ở lần đăng nhập đầu.
 /// Không tự mở giao dịch: người gọi bọc việc khóa lớp, kiểm sĩ số và bước này trong cùng một giao dịch.
 /// Ghi một dòng nhật ký cho cả lần thêm, kèm số học sinh (không ghi mật khẩu tạm).
@@ -38,7 +38,8 @@ public sealed class StudentAccountFactory(
     IPasswordHasher hasher,
     IStudentCredentialGenerator generator,
     IAuditLogger audit,
-    ILogger<StudentAccountFactory> logger)
+    ILogger<StudentAccountFactory> logger,
+    TimeProvider? clock = null)
 {
     /// <summary>Mã bị trùng thì sinh mã khác và thử lại tối đa 5 lần; vẫn trùng thì báo lỗi hệ thống và ghi log.</summary>
     public const int MaxCodeAttempts = 5;
@@ -54,6 +55,8 @@ public sealed class StudentAccountFactory(
         // PBKDF2 tốn thời gian (khoảng vài chục mili giây mỗi mật khẩu): băm song song để 60 học sinh vẫn xong trong vài giây.
         Parallel.For(0, passwords.Length, i => hashes[i] = hasher.Hash(passwords[i]));
 
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
         for (var attempt = 1; attempt <= MaxCodeAttempts; attempt++)
         {
             var codes = await NewFreeCodesAsync(fullNames.Count, ct);
@@ -73,7 +76,8 @@ public sealed class StudentAccountFactory(
                 };
                 var student = new Student
                 {
-                    ClassId = schoolClass.Id, User = user, StudentCode = codes[i], FullName = fullNames[i], IsActive = true,
+                    OrganizationId = schoolClass.OrganizationId, User = user, StudentCode = codes[i], FullName = fullNames[i], IsActive = true,
+                    Enrollments = [new Enrollment { ClassId = schoolClass.Id, EnrolledAt = now, Status = EnrollmentStatus.ACTIVE }],
                 };
                 db.Students.Add(student);
                 created.Add(new NewStudentAccount(student, passwords[i]));
@@ -90,6 +94,7 @@ public sealed class StudentAccountFactory(
                 foreach (var item in created)
                 {
                     db.Students.Entry(item.Student).State = EntityState.Detached;
+                    foreach (var e in item.Student.Enrollments) db.Enrollments.Entry(e).State = EntityState.Detached;
                     if (item.Student.User is { } u) db.Users.Entry(u).State = EntityState.Detached;
                 }
                 continue;

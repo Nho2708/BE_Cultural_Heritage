@@ -6,6 +6,7 @@ using DSVHVN.Application.Heritages;
 using DSVHVN.Application.Lessons;
 using DSVHVN.Domain.Audit;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -40,13 +41,16 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
 
     private Task<string> AdminAsync() => _l.Discovery.Api.AdminTokenAsync();
 
-    private static object Body(string title, int grade = 8, string subject = "Lịch sử", string group = "Chủ đề lớn thử", bool local = false, int order = 1,
+    /// <summary>Mã môn của khối (khối, tên môn); chưa có môn hoặc liên kết thì thêm thẳng vào CSDL như quản trị hệ thống đã gắn.</summary>
+    private Task<int> GradeSubjectIdAsync(int grade, string subject) => factory.WithDbAsync(db => TestGradeSubjects.IdAsync(db, grade, subject));
+
+    private async Task<object> BodyAsync(string title, int grade = 8, string subject = "Lịch sử", string group = "Chủ đề lớn thử", bool local = false, int order = 1,
         string? description = "Mô tả thử", string? sourceUrl = "https://example.org/chuong-trinh") =>
-        new { subject, grade, groupTitle = group, title, description, localProvince = local, sortOrder = order, sourceUrl };
+        new { gradeSubjectId = await GradeSubjectIdAsync(grade, subject), groupTitle = group, title, description, localProvince = local, sortOrder = order, sourceUrl };
 
     private async Task<AdminCurriculumTopicDto> CreateAsync(string admin, int grade = 8, string? title = null, string subject = "Lịch sử",
         string group = "Chủ đề lớn thử", bool local = false, int order = 1) =>
-        await DiscoveryTestKit.Expect(Http.PostAsync<AdminCurriculumTopicDto>(Adm, Body(title ?? "Chủ đề " + Unique(), grade, subject, group, local, order), admin),
+        await DiscoveryTestKit.Expect(Http.PostAsync<AdminCurriculumTopicDto>(Adm, await BodyAsync(title ?? "Chủ đề " + Unique(), grade, subject, group, local, order), admin),
             HttpStatusCode.Created);
 
     private async Task<AdminCurriculumTopicHeritagesDto> SetHeritagesAsync(string admin, int topicId, params long[] heritageIds) =>
@@ -73,7 +77,7 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
         var title = "  Chủ đề thêm mới " + Unique() + "  ";
 
         var topic = await DiscoveryTestKit.Expect(Http.PostAsync<AdminCurriculumTopicDto>(Adm,
-            Body(title, 7, "Lịch sử", " Việt Nam từ thế kỉ X đến thế kỉ XVI ", local: true, order: 7, description: "  ", sourceUrl: " https://example.org/nguon "), admin), HttpStatusCode.Created);
+            await BodyAsync(title, 7, "Lịch sử", " Việt Nam từ thế kỉ X đến thế kỉ XVI ", local: true, order: 7, description: "  ", sourceUrl: " https://example.org/nguon "), admin), HttpStatusCode.Created);
 
         Assert.Equal((title.Trim(), 7, "Lịch sử", "Việt Nam từ thế kỉ X đến thế kỉ XVI", true, 7, true, 0, null, "https://example.org/nguon"),
             (topic.Title, topic.Grade, topic.Subject, topic.GroupTitle, topic.LocalProvince, topic.SortOrder, topic.IsActive, topic.HeritageCount,
@@ -92,7 +96,7 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
         var title = "Thăng Long " + Unique();
         var first = await CreateAsync(admin, 6, title, "Lịch sử và Địa lí", "Đồng bằng Bắc Bộ");
 
-        var (res, body) = await Http.PostAsync<object>(Adm, Body(title.ToUpperInvariant(), 6, "LICH SU VA DIA LI", "dong bang bac bo"), admin);
+        var (res, body) = await Http.PostAsync<object>(Adm, await BodyAsync(title.ToUpperInvariant(), 6, "LICH SU VA DIA LI", "dong bang bac bo"), admin);
         Assert.Equal((HttpStatusCode.Conflict, MessageCodes.Duplicate), (res.StatusCode, body.ErrorCode));
         Assert.Contains(title.ToUpperInvariant(), body.Errors!["title"]);
         Assert.Equal(body.Message, body.Errors["title"]);
@@ -103,20 +107,20 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
     }
 
     [Theory]
-    [InlineData("subject", "", "subject", "Vui lòng nhập môn học.")]
-    [InlineData("grade", 0, "grade", "Khối không hợp lệ: phải là số nguyên từ 6 đến 12.")]
-    [InlineData("grade", 5, "grade", "Khối không hợp lệ: phải là số nguyên từ 6 đến 12.")]
-    [InlineData("grade", 13, "grade", "Khối không hợp lệ: phải là số nguyên từ 6 đến 12.")]
+    [InlineData("gradeSubjectId", null, "gradeSubjectId", "Vui lòng nhập môn học của khối.")]
+    [InlineData("gradeSubjectId", 0, "gradeSubjectId", "Môn học của khối không hợp lệ: phải là mã môn học của khối hợp lệ.")]
+    [InlineData("gradeSubjectId", 5, "gradeSubjectId", "Môn học của khối không hợp lệ: chủ đề chương trình chỉ thuộc khối 6 đến 12.")]   // môn nạp sẵn của khối 5
+    [InlineData("gradeSubjectId", 987654, "gradeSubjectId", "Môn học của khối không hợp lệ: không tồn tại.")]
     [InlineData("groupTitle", " ", "groupTitle", "Vui lòng nhập chủ đề lớn.")]
     [InlineData("title", "", "title", "Vui lòng nhập nội dung chủ đề.")]
     [InlineData("sortOrder", -1, "sortOrder", "Thứ tự không hợp lệ: phải là số nguyên từ 0 đến 1.000.000.")]
     [InlineData("sortOrder", 1_000_001, "sortOrder", "Thứ tự không hợp lệ: phải là số nguyên từ 0 đến 1.000.000.")]
-    public async Task Invalid_fields_are_rejected_per_field_in_vietnamese(string field, object value, string errorField, string message)
+    public async Task Invalid_fields_are_rejected_per_field_in_vietnamese(string field, object? value, string errorField, string message)
     {
         var admin = await AdminAsync();
         var body = new Dictionary<string, object?>
         {
-            ["subject"] = "Lịch sử", ["grade"] = 8, ["groupTitle"] = "Nhóm", ["title"] = "Chủ đề " + Unique(), ["localProvince"] = false, ["sortOrder"] = 1,
+            ["gradeSubjectId"] = await GradeSubjectIdAsync(8, "Lịch sử"), ["groupTitle"] = "Nhóm", ["title"] = "Chủ đề " + Unique(), ["localProvince"] = false, ["sortOrder"] = 1,
         };
         body[field] = value;
 
@@ -139,18 +143,17 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
             return resp.Errors!;
         }
 
-        Assert.Equal("Môn học không hợp lệ: tối đa 100 ký tự.", (await Errors(Body("t" + Unique(), subject: Ok(101))))["subject"]);
-        Assert.Equal("Chủ đề lớn không hợp lệ: tối đa 255 ký tự.", (await Errors(Body("t" + Unique(), group: Ok(256))))["groupTitle"]);
-        Assert.Equal("Nội dung chủ đề không hợp lệ: tối đa 255 ký tự.", (await Errors(Body(Ok(256))))["title"]);
-        Assert.Equal("Mô tả không hợp lệ: tối đa 1000 ký tự.", (await Errors(Body("t" + Unique(), description: Ok(1001))))["description"]);
-        Assert.Equal("Nguồn không hợp lệ: tối đa 500 ký tự.", (await Errors(Body("t" + Unique(), sourceUrl: Ok(501))))["sourceUrl"]);
+        Assert.Equal("Chủ đề lớn không hợp lệ: tối đa 255 ký tự.", (await Errors(await BodyAsync("t" + Unique(), group: Ok(256))))["groupTitle"]);
+        Assert.Equal("Nội dung chủ đề không hợp lệ: tối đa 255 ký tự.", (await Errors(await BodyAsync(Ok(256))))["title"]);
+        Assert.Equal("Mô tả không hợp lệ: tối đa 1000 ký tự.", (await Errors(await BodyAsync("t" + Unique(), description: Ok(1001))))["description"]);
+        Assert.Equal("Nguồn không hợp lệ: tối đa 500 ký tự.", (await Errors(await BodyAsync("t" + Unique(), sourceUrl: Ok(501))))["sourceUrl"]);
 
-        var missing = await Errors(new { subject = "Lịch sử", groupTitle = "Nhóm", title = "t" + Unique() });
-        Assert.Equal(["grade", "localProvince", "sortOrder"], missing.Keys.Order().ToArray());
+        var missing = await Errors(new { groupTitle = "Nhóm", title = "t" + Unique() });
+        Assert.Equal(["gradeSubjectId", "localProvince", "sortOrder"], missing.Keys.Order().ToArray());
 
         // Đúng giới hạn thì lưu được.
         await DiscoveryTestKit.Expect(Http.PostAsync<AdminCurriculumTopicDto>(Adm,
-            Body(Ok(255), 8, Ok(100), Ok(255), description: Ok(1000), sourceUrl: Ok(500)), admin), HttpStatusCode.Created);
+            await BodyAsync(Ok(255), 8, Ok(100), Ok(255), description: Ok(1000), sourceUrl: Ok(500)), admin), HttpStatusCode.Created);
     }
 
     [Fact]
@@ -163,7 +166,7 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
         await DiscoveryTestKit.Expect(Http.PostAsync<AdminCurriculumTopicDto>($"{Adm}/{topic.Id}/deactivate", null, admin));
         var newTitle = "Đã sửa " + Unique();
 
-        var edited = await DiscoveryTestKit.Expect(Http.PutAsync<AdminCurriculumTopicDto>($"{Adm}/{topic.Id}", Body(newTitle, 9, "Lịch sử", "Nhóm mới", order: 3), admin));
+        var edited = await DiscoveryTestKit.Expect(Http.PutAsync<AdminCurriculumTopicDto>($"{Adm}/{topic.Id}", await BodyAsync(newTitle, 9, "Lịch sử", "Nhóm mới", order: 3), admin));
 
         Assert.Equal((newTitle, 9, "Nhóm mới", 3, false, 1), (edited.Title, edited.Grade, edited.GroupTitle, edited.SortOrder, edited.IsActive, edited.HeritageCount));
         var log = Assert.Single(await AuditAsync(AuditAction.CURRICULUM_TOPIC_UPDATED, topic.Id));
@@ -178,11 +181,11 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
         var a = await CreateAsync(admin, 8, "Chủ đề A " + Unique());
         var b = await CreateAsync(admin, 8, "Chủ đề B " + Unique());
 
-        await DiscoveryTestKit.Expect(Http.PutAsync<AdminCurriculumTopicDto>($"{Adm}/{a.Id}", Body(a.Title, 8, a.Subject, a.GroupTitle), admin));
-        var (res, body) = await Http.PutAsync<object>($"{Adm}/{b.Id}", Body(a.Title, 8, a.Subject, a.GroupTitle), admin);
+        await DiscoveryTestKit.Expect(Http.PutAsync<AdminCurriculumTopicDto>($"{Adm}/{a.Id}", await BodyAsync(a.Title, 8, a.Subject, a.GroupTitle), admin));
+        var (res, body) = await Http.PutAsync<object>($"{Adm}/{b.Id}", await BodyAsync(a.Title, 8, a.Subject, a.GroupTitle), admin);
         Assert.Equal((HttpStatusCode.Conflict, MessageCodes.Duplicate), (res.StatusCode, body.ErrorCode));
 
-        await FailAsync(Http.PutAsync<object>($"{Adm}/999999", Body("x" + Unique()), admin), HttpStatusCode.NotFound, MessageCodes.Blocked);
+        await FailAsync(Http.PutAsync<object>($"{Adm}/999999", await BodyAsync("x" + Unique()), admin), HttpStatusCode.NotFound, MessageCodes.Blocked);
         await FailAsync(Http.PostAsync<object>($"{Adm}/999999/deactivate", null, admin), HttpStatusCode.NotFound, MessageCodes.Blocked);
         await FailAsync(Http.GetAsync<object>($"{Adm}/999999/heritages", admin), HttpStatusCode.NotFound, MessageCodes.Blocked);
         await FailAsync(Http.PutAsync<object>($"{Adm}/999999/heritages", new { heritageIds = Array.Empty<long>() }, admin), HttpStatusCode.NotFound, MessageCodes.Blocked);
@@ -495,7 +498,7 @@ public sealed class CurriculumTopicApiTests(ApiFactory factory) : IClassFixture<
         var (school, schoolClass) = await _l.SchoolWithClassAsync(2);
         var studentToken = await _l.StudentTokenAsync(school.TeacherToken, schoolClass.Id);
         var topic = await CreateAsync(admin, 8);
-        var body = Body("x" + Unique());
+        var body = await BodyAsync("x" + Unique());
 
         // Giáo viên không quản lý.
         foreach (var call in new Func<Task<(HttpResponseMessage Response, Envelope<object> Body)>>[]

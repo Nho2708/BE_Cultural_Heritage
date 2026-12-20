@@ -55,20 +55,39 @@ public sealed class QuestionAiService(
         if (lesson.Status == ContentStatus.ARCHIVED)
             throw AppException.BusinessRule(Messages.Blocked(Action, "Bài học đã lưu trữ."));
 
-        var level = SchoolClass.SchoolLevelOf(lesson.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         var types = ResolveTypes(request.Types, level);
 
         var lessonHeritageIds = await db.LessonHeritages.AsNoTracking()
             .Where(lh => lh.LessonId == lessonId && lh.Heritage!.DeletedAt == null && lh.Heritage.Status == ContentStatus.PUBLISHED)
             .OrderBy(lh => lh.HeritageId).Select(lh => lh.HeritageId).ToListAsync(ct);
-        if (lessonHeritageIds.Count == 0)
-            throw AppException.BusinessRule(Messages.Blocked(Action, "Bài học cần ít nhất một di sản đã xuất bản."));
-        var heritageIds = lessonHeritageIds;
-        if (request.HeritageId is { } chosen)
+
+        List<long> heritageIds;
+        if (request.HeritageIds is { Count: > 0 } chosenList)
         {
-            if (!lessonHeritageIds.Contains(chosen))
-                throw AppException.Validation("heritageId", Messages.Invalid("Di sản", "phải là một trong các di sản đã xuất bản của bài học"));
+            var distinctIds = chosenList.Distinct().ToList();
+            if (distinctIds.Count > LessonRules.MaxHeritages)
+                throw AppException.Validation("heritageIds", Messages.Invalid("Di sản", $"chọn tối đa {LessonRules.MaxHeritages} di sản mỗi lần sinh"));
+            var publishedMap = await db.Heritages.AsNoTracking()
+                .Where(h => distinctIds.Contains(h.Id) && h.DeletedAt == null && h.Status == ContentStatus.PUBLISHED)
+                .Select(h => h.Id).ToListAsync(ct);
+            if (publishedMap.Count != distinctIds.Count)
+                throw AppException.Validation("heritageIds", Messages.Invalid("Di sản", "chỉ chọn được các di sản đã xuất bản"));
+            heritageIds = distinctIds;
+        }
+        else if (request.HeritageId is { } chosen)
+        {
+            var isPublished = await db.Heritages.AsNoTracking()
+                .AnyAsync(h => h.Id == chosen && h.DeletedAt == null && h.Status == ContentStatus.PUBLISHED, ct);
+            if (!isPublished)
+                throw AppException.Validation("heritageId", Messages.Invalid("Di sản", "phải là di sản đã xuất bản"));
             heritageIds = [chosen];
+        }
+        else
+        {
+            if (lessonHeritageIds.Count == 0)
+                throw AppException.BusinessRule(Messages.Blocked(Action, "Bài học cần ít nhất một di sản đã xuất bản."));
+            heritageIds = lessonHeritageIds;
         }
 
         var orgId = actor.RequireOrganizationId();

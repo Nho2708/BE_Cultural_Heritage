@@ -4,6 +4,7 @@ using DSVHVN.Domain.Audit;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Lessons;
 using DSVHVN.Domain.Quizzes;
+using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -18,14 +19,16 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
     public async Task Teacher_creates_lists_reads_and_updates_own_class_with_school_level()
     {
         var school = await _c.SchoolAsync();
+        var yearId = await _c.SchoolYearIdAsync(school.TeacherToken);
 
         var (res, body) = await Http.PostAsync<ClassDto>("/api/v1/teacher/classes",
-            new { name = "  8A1 ", grade = 8, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "  8A1 ", grade = 8, schoolYearId = yearId }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.Created, res.StatusCode);
         Assert.Equal("Tạo lớp thành công.", body.Message);
         var created = body.Data!;
         Assert.Equal(("8A1", 8, 2, "Cấp 2", "2026-2027", 0, 60), (created.Name, created.Grade, created.SchoolLevel,
             created.SchoolLevelName, created.SchoolYear, created.ActiveStudentCount, created.MaxStudents));
+        Assert.Equal((yearId, SchoolYearStatus.ACTIVE), (created.SchoolYearId, created.SchoolYearStatus));
 
         await _c.CreateClassAsync(school.TeacherToken, "1B", 1);
         await _c.CreateClassAsync(school.TeacherToken, "12C", 12, "2025-2026");
@@ -38,15 +41,17 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
         var (filtered, filteredBody) = await Http.GetAsync<ClassPageDto>("/api/v1/teacher/classes?schoolYear=2025-2026&keyword=12", school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
         Assert.Equal("12C", Assert.Single(filteredBody.Data!.Items).Name);
+        var (_, byId) = await Http.GetAsync<ClassPageDto>($"/api/v1/teacher/classes?schoolYearId={yearId}", school.TeacherToken);
+        Assert.Equal(["1B", "8A1"], byId.Data!.Items.Select(c => c.Name));
 
         var (put, putBody) = await Http.PutAsync<ClassDto>($"/api/v1/teacher/classes/{created.Id}",
-            new { name = "8A2", grade = 9, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "8A2", grade = 9, schoolYearId = yearId }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Equal(("8A2", 9, 2), (putBody.Data!.Name, putBody.Data.Grade, putBody.Data.SchoolLevel));
 
         var (get, getBody) = await Http.GetAsync<ClassDto>($"/api/v1/teacher/classes/{created.Id}", school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
-        Assert.Equal("8A2", getBody.Data!.Name);
+        Assert.Equal(("8A2", "2026-2027", yearId), (getBody.Data!.Name, getBody.Data.SchoolYear, getBody.Data.SchoolYearId));
 
         // Lớp thuộc trường và giáo viên tạo, không đổi người phụ trách.
         var row = await factory.WithDbAsync(db => db.Classes.SingleAsync(c => c.Id == created.Id));
@@ -54,18 +59,16 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
     }
 
     [Theory]
-    [InlineData("", 8, "2026-2027", "name", "REQUIRED")]
-    [InlineData("8A1", null, "2026-2027", "grade", "REQUIRED")]
-    [InlineData("8A1", 0, "2026-2027", "grade", "INVALID")]
-    [InlineData("8A1", 13, "2026-2027", "grade", "INVALID")]
-    [InlineData("8A1", 8, "", "schoolYear", "REQUIRED")]
-    [InlineData("8A1", 8, "2026", "schoolYear", "INVALID")]
-    [InlineData("8A1", 8, "2026-2028", "schoolYear", "INVALID")]
-    [InlineData("8A1", 8, "2027-2026", "schoolYear", "INVALID")]
-    public async Task Class_form_rejects_invalid_values(string name, int? grade, string schoolYear, string field, string code)
+    [InlineData("", 8, true, "name", "REQUIRED")]
+    [InlineData("8A1", null, true, "grade", "REQUIRED")]
+    [InlineData("8A1", 0, true, "grade", "INVALID")]
+    [InlineData("8A1", 13, true, "grade", "INVALID")]
+    [InlineData("8A1", 8, false, "schoolYearId", "REQUIRED")]
+    public async Task Class_form_rejects_invalid_values(string name, int? grade, bool withYear, string field, string code)
     {
         var school = await _c.SchoolAsync();
-        var (res, body) = await Http.PostAsync<object>("/api/v1/teacher/classes", new { name, grade, schoolYear }, school.TeacherToken);
+        long? schoolYearId = withYear ? await _c.SchoolYearIdAsync(school.TeacherToken) : null;
+        var (res, body) = await Http.PostAsync<object>("/api/v1/teacher/classes", new { name, grade, schoolYearId }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         Assert.Equal(code, body.ErrorCode);
         Assert.Contains(field, body.Errors!.Keys);
@@ -80,14 +83,14 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         var first = await _c.CreateClassAsync(school.TeacherToken, "8A1");
         var (dup, dupBody) = await Http.PostAsync<object>("/api/v1/teacher/classes",
-            new { name = "8a1", grade = 8, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "8a1", grade = 8, schoolYearId = first.SchoolYearId }, school.TeacherToken);
         Assert.Equal((HttpStatusCode.Conflict, "DUPLICATE"), (dup.StatusCode, dupBody.ErrorCode));
         Assert.Equal("Tên lớp \"8a1\" đã có trong năm học này.", dupBody.Message);
 
         await _c.CreateClassAsync(school.TeacherToken, "8A1", 8, "2027-2028");   // năm học khác
         await _c.CreateClassAsync(otherToken, "8A1");                               // giáo viên khác
         var (self, _) = await Http.PutAsync<ClassDto>($"/api/v1/teacher/classes/{first.Id}",
-            new { name = "8A1", grade = 8, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "8A1", grade = 8, schoolYearId = first.SchoolYearId }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, self.StatusCode);   // giữ nguyên tên của chính lớp này không tính là trùng
     }
 
@@ -103,7 +106,7 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
         {
             var (get, getBody) = await Http.GetAsync<object>($"/api/v1/teacher/classes/{mine.Id}", token);
             var (put, _) = await Http.PutAsync<object>($"/api/v1/teacher/classes/{mine.Id}",
-                new { name = "X", grade = 8, schoolYear = "2026-2027" }, token);
+                new { name = "X", grade = 8, schoolYearId = mine.SchoolYearId }, token);
             var (del, _) = await Http.DeleteAsync<object>($"/api/v1/teacher/classes/{mine.Id}", token);
             var (list, listBody) = await Http.GetAsync<ClassPageDto>("/api/v1/teacher/classes", token);
             Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound),
@@ -152,16 +155,15 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         // Chưa có bài học: đổi sang cấp khác không cần xác nhận.
         var (free, _) = await Http.PutAsync<ClassDto>($"/api/v1/teacher/classes/{schoolClass.Id}",
-            new { name = "5A", grade = 6, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "5A", grade = 6, schoolYearId = schoolClass.SchoolYearId }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, free.StatusCode);
 
         await factory.WithDbAsync(async db =>
         {
-            db.Lessons.Add(new Lesson { TeacherId = school.Teacher.Id, ClassId = schoolClass.Id, Title = "Hoàng thành Thăng Long" });
-            return await db.SaveChangesAsync();
+            return (await TestLessons.AddForClassAsync(db, new Lesson { TeacherId = school.Teacher.Id, Title = "Hoàng thành Thăng Long" }, schoolClass.Id)).Id;
         });
 
-        var body = new { name = "5A", grade = 10, schoolYear = "2026-2027" };
+        var body = new { name = "5A", grade = 10, schoolYearId = schoolClass.SchoolYearId };
         var (blocked, blockedBody) = await Http.PutAsync<object>($"/api/v1/teacher/classes/{schoolClass.Id}", body, school.TeacherToken);
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "CLASS_LEVEL_CHANGE_NEEDS_CONFIRMATION"), (blocked.StatusCode, blockedBody.ErrorCode));
         Assert.Equal("Lớp 5A sẽ chuyển từ cấp 2 sang cấp 3. Giao diện học của học sinh đổi theo cấp mới; bài học và bài kiểm tra đã có giữ nguyên nội dung. Bạn có chắc muốn đổi?",
@@ -169,10 +171,10 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         // Đổi trong cùng cấp không cần xác nhận; có xác nhận thì đổi được sang cấp khác.
         var (sameLevel, _) = await Http.PutAsync<ClassDto>($"/api/v1/teacher/classes/{schoolClass.Id}",
-            new { name = "5A", grade = 7, schoolYear = "2026-2027" }, school.TeacherToken);
+            new { name = "5A", grade = 7, schoolYearId = schoolClass.SchoolYearId }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, sameLevel.StatusCode);
         var (confirmed, confirmedBody) = await Http.PutAsync<ClassDto>($"/api/v1/teacher/classes/{schoolClass.Id}",
-            new { name = "5A", grade = 10, schoolYear = "2026-2027", confirmLevelChange = true }, school.TeacherToken);
+            new { name = "5A", grade = 10, schoolYearId = schoolClass.SchoolYearId, confirmLevelChange = true }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
         Assert.Equal((10, 3, 1), (confirmedBody.Data!.Grade, confirmedBody.Data.SchoolLevel, confirmedBody.Data.LessonCount));
     }
@@ -188,11 +190,12 @@ public sealed class ClassesApiTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         var lessonId = await factory.WithDbAsync(async db =>
         {
-            var lesson = new Lesson { TeacherId = school.Teacher.Id, ClassId = schoolClass.Id, Title = "Bài 1", Status = ContentStatus.PUBLISHED };
-            db.Lessons.Add(lesson);
+            var lesson = await TestLessons.AddForClassAsync(db,
+                new Lesson { TeacherId = school.Teacher.Id, Title = "Bài 1", Status = ContentStatus.PUBLISHED }, schoolClass.Id);
+            var quiz = new Quiz { LessonId = lesson.Id, CreatedBy = school.Teacher.Id, Name = "Kiểm tra 15 phút", Status = QuizStatus.PUBLISHED };
+            db.Quizzes.Add(quiz);
             await db.SaveChangesAsync();
-            db.Quizzes.Add(new Quiz { LessonId = lesson.Id, CreatedBy = school.Teacher.Id, Name = "Kiểm tra 15 phút", Status = QuizStatus.PUBLISHED });
-            await db.SaveChangesAsync();
+            await TestQuizSessions.EnsureAsync(db, quiz.Id);
             return lesson.Id;
         });
 

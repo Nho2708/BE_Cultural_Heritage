@@ -138,8 +138,16 @@ public sealed class QuizTestKit(ApiFactory factory)
     public Task SetQuizTimesAsync(long quizId, DateTime? openAt, DateTime? closeAt) =>
         Factory.WithDbAsync(async db =>
         {
-            var q = await db.Quizzes.SingleAsync(x => x.Id == quizId);
-            (q.OpenAt, q.CloseAt) = (openAt, closeAt);
+            await TestQuizSessions.SetTimesAsync(db, quizId, openAt, closeAt);
+            return 0;
+        });
+
+    /// <summary>Đổi môn của khối của bài học thẳng trong CSDL (môn nạp sẵn của khối g có mã g): cấp của bài và bài kiểm tra đổi theo.</summary>
+    public Task SetLessonGradeSubjectAsync(long lessonId, int gradeSubjectId) =>
+        Factory.WithDbAsync(async db =>
+        {
+            var lesson = await db.Lessons.SingleAsync(x => x.Id == lessonId);
+            lesson.GradeSubjectId = gradeSubjectId;
             return await db.SaveChangesAsync();
         });
 
@@ -157,8 +165,12 @@ public sealed class QuizTestKit(ApiFactory factory)
         await Questions.Lesson.StudentTokenAsync(s.Token, s.ClassId, fullName);
         return await Factory.WithDbAsync(async db =>
         {
-            var studentId = await db.Students.Where(x => x.ClassId == s.ClassId && x.FullName == fullName).OrderByDescending(x => x.Id).Select(x => x.Id).FirstAsync();
-            var attempt = new Attempt { QuizId = quizId, StudentId = studentId, StartedAt = DateTime.UtcNow.AddMinutes(-5), Status = status };
+            var studentId = await db.Students.InClass(s.ClassId).Where(x => x.FullName == fullName).OrderByDescending(x => x.Id).Select(x => x.Id).FirstAsync();
+            var attempt = new Attempt
+            {
+                QuizId = quizId, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, quizId, studentId), StudentId = studentId,
+                StartedAt = DateTime.UtcNow.AddMinutes(-5), Status = status,
+            };
             if (status != AttemptStatus.IN_PROGRESS) attempt.SubmittedAt = DateTime.UtcNow;
             db.Attempts.Add(attempt);
             await db.SaveChangesAsync();

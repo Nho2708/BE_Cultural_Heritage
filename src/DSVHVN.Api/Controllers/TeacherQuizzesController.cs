@@ -22,15 +22,15 @@ public sealed class TeacherQuizzesController(QuizService quizzes, StudentNotific
 {
     /// <summary>
     /// Danh sách bài kiểm tra của giáo viên: tên, bài học, lớp, trạng thái (Nháp, Đang phát hành, Đã đóng), giờ mở và đóng, số câu, tổng điểm, số đã nộp trên sĩ số.
-    /// Lọc theo bài học, lớp, trạng thái, từ khóa trong tên; mới sửa trước.
+    /// Lọc theo bài học, môn của khối (<c>gradeSubjectId</c>), lớp, trạng thái, từ khóa trong tên; mới sửa trước.
     /// </summary>
     [HttpGet]
     [ProducesResponseType<ApiResponse<QuizPageDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ApiResponse<QuizPageDto>>> List(
         [FromQuery] long? lessonId, [FromQuery] long? classId, [FromQuery] QuizStatus? status, [FromQuery] string? keyword,
-        [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
-        => OkEnvelope(await quizzes.ListAsync(CurrentActor, new QuizListQuery(lessonId, classId, status, keyword, page, pageSize), ct));
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] int? gradeSubjectId, CancellationToken ct)
+        => OkEnvelope(await quizzes.ListAsync(CurrentActor, new QuizListQuery(lessonId, classId, status, keyword, page, pageSize, gradeSubjectId), ct));
 
     /// <summary>
     /// Tạo bài kiểm tra nháp cho một bài học của giáo viên (bài Nháp hoặc Đã xuất bản, không phải bài Lưu trữ). Cần gói còn hiệu lực. Lớp là lớp của bài học.
@@ -45,8 +45,8 @@ public sealed class TeacherQuizzesController(QuizService quizzes, StudentNotific
         => CreatedEnvelope(await quizzes.CreateAsync(CurrentActor, request, ct), Messages.Success("Tạo bài kiểm tra").Text);
 
     /// <summary>
-    /// Gửi thông báo cho cả lớp về bài đang phát hành và chưa hết hạn nhận bài: em thấy ở nút Thông báo và vào bài ngay. Lời nhắn tùy chọn, tối đa 500 ký tự.
-    /// Bài Nháp, bài đã đóng hoặc lớp chưa có học sinh là 422.
+    /// Gửi thông báo cho các lớp về bài đang phát hành và chưa hết hạn nhận bài: em thấy ở nút Thông báo và vào bài ngay. Lời nhắn tùy chọn, tối đa 500 ký tự.
+    /// <c>classId</c>: một lớp đã được giao bài học mà giáo viên đang dạy; để trống là gửi mọi lớp như vậy. Bài Nháp, bài đã đóng, bài học chưa giao lớp nào hoặc lớp chưa có học sinh là 422.
     /// </summary>
     [HttpPost("{quizId:long}/notify-class")]
     [ProducesResponseType<ApiResponse<NotifyClassResultDto>>(StatusCodes.Status200OK)]
@@ -93,22 +93,22 @@ public sealed class TeacherQuizzesController(QuizService quizzes, StudentNotific
     }
 
     /// <summary>
-    /// Hộp "Chọn câu từ ngân hàng": câu đã duyệt, chưa xóa, dùng chung mọi trường, chỉ câu có dạng và cấp dùng được ở cấp của lớp. Luôn chỉ gồm câu về các di sản đã gắn với bài học
-    /// (<c>heritageId</c> không phải di sản của bài thì trả trang rỗng); lọc thêm dạng câu, độ khó, di sản, từ khóa. Câu đã có trong bài có <c>inQuiz</c> = true.
+    /// Hộp "Chọn câu từ ngân hàng": câu đã duyệt, chưa xóa, dùng chung mọi trường, chỉ câu có dạng và cấp dùng được ở cấp của lớp. Mặc định lấy câu của các di sản đã gắn với bài học;
+    /// truyền <c>heritageIds</c> hoặc bật <c>includeAllHeritages=true</c> để lọc câu từ nhiều di sản cho bài kiểm tra tổng hợp. Câu đã có trong bài có <c>inQuiz</c> = true.
     /// </summary>
     [HttpGet("{quizId:long}/question-candidates")]
     [ProducesResponseType<ApiResponse<QuizCandidatePageDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<QuizCandidatePageDto>>> Candidates(
         long quizId, [FromQuery] QuestionType? questionType, [FromQuery] DifficultyLevel? difficultyLevel, [FromQuery] long? heritageId,
+        [FromQuery] long[]? heritageIds, [FromQuery] bool includeAllHeritages,
         [FromQuery] string? keyword, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
         => OkEnvelope(await quizzes.CandidatesAsync(CurrentActor, quizId,
-            new QuizCandidateQuery(questionType, difficultyLevel, heritageId, keyword, page, pageSize), ct));
+            new QuizCandidateQuery(questionType, difficultyLevel, heritageId, keyword, page, pageSize, heritageIds, includeAllHeritages), ct));
 
     /// <summary>
-    /// Thêm câu từ ngân hàng vào cuối bài Nháp, mỗi câu <c>point</c> điểm (mặc định 1, bước 0,25, tối đa 100). Chỉ nhận câu đã duyệt, chưa xóa, về di sản đã gắn với bài học,
-    /// có dạng và cấp dùng được ở cấp của lớp, chưa có trong bài; tối đa 50 câu. Một câu sai thì không thêm câu nào (400 với câu không chọn được,
-    /// 422 với câu về di sản ngoài bài học hoặc không hợp cấp của lớp).
+    /// Thêm câu từ ngân hàng vào cuối bài Nháp, mỗi câu <c>point</c> điểm (mặc định 1, bước 0,25, tối đa 100). Chỉ nhận câu đã duyệt, chưa xóa, thuộc di sản đang xuất bản,
+    /// có dạng và cấp dùng được ở cấp của lớp, chưa có trong bài; tối đa 50 câu (cho phép ghép câu từ nhiều di sản khác nhau để tạo bài kiểm tra tổng hợp).
     /// </summary>
     [HttpPost("{quizId:long}/questions")]
     [ProducesResponseType<ApiResponse<QuizDetailDto>>(StatusCodes.Status200OK)]

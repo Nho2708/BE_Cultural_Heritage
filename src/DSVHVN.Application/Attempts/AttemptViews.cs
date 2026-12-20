@@ -43,9 +43,9 @@ internal static class AttemptViews
     public static QuestionSubmission CorrectAnswer(QuestionLayout l) =>
         AttemptAnswerCodec.ToShown(l, QuestionGrader.AnswerKey(l.Type, l.Rows)) ?? new QuestionSubmission();
 
-    /// <summary>Hết hạn nhận bài của một lượt đang làm tại <paramref name="now"/> (hạn nộp cộng ân hạn).</summary>
-    public static bool IsOverdue(Attempt attempt, Quiz quiz, int level, DateTime now) =>
-        attempt.Status == AttemptStatus.IN_PROGRESS && AttemptRules.IsOverdue(AttemptFinisher.DeadlineOf(attempt, quiz, level), now);
+    /// <summary>Hết hạn nhận bài của một lượt đang làm tại <paramref name="now"/> (hạn nộp cộng ân hạn, theo giờ đóng của đợt của lớp).</summary>
+    public static bool IsOverdue(Attempt attempt, Quiz quiz, QuizSession session, int level, DateTime now) =>
+        attempt.Status == AttemptStatus.IN_PROGRESS && AttemptRules.IsOverdue(AttemptFinisher.DeadlineOf(attempt, quiz, session, level), now);
 
     public static int? RemainingSeconds(DateTime? deadline, DateTime now) =>
         deadline is { } d ? (int)Math.Max(0, Math.Ceiling((d - now).TotalSeconds)) : null;

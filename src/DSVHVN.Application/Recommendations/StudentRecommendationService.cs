@@ -54,13 +54,18 @@ public sealed class StudentRecommendationService(IAppDbContext db, AttemptLifecy
 
         // Ứng viên: chỉ bài học đã xuất bản của lớp em.
         var lessons = await db.Lessons.AsNoTracking()
-            .Where(l => l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED && l.ClassId == student.ClassId)
-            .Select(l => new LessonRow(l.Id, l.Title, l.AccessCode, l.CreatedAt))
+            .Where(l => l.DeletedAt == null && l.Status == ContentStatus.PUBLISHED && l.Plannings.Any(pl => pl.Assignments.Any(al => al.ClassId == student.ClassId)))
+            .Select(l => new LessonRow(l.Id, l.Title,
+                db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == l.Id && a.ClassId == student.ClassId).Select(a => a.AccessCode).FirstOrDefault(),
+                l.CreatedAt))
             .ToListAsync(ct);
         var lessonIds = lessons.Select(l => l.Id).ToList();
-        var quizzes = await db.Quizzes.AsNoTracking()
-            .Where(q => q.DeletedAt == null && lessonIds.Contains(q.LessonId) && (q.Status == QuizStatus.PUBLISHED || q.Status == QuizStatus.CLOSED))
-            .Select(q => new QuizRow(q.Id, q.LessonId, q.Name, q.Status, q.OpenAt, q.CloseAt, q.DifficultyLevel))
+        // Giờ mở, giờ đóng là của đợt kiểm tra của lớp em; đợt đã đóng tính như bài đã đóng.
+        var quizzes = await db.QuizSessions.AsNoTracking()
+            .Where(x => x.AssignedLesson!.ClassId == student.ClassId && x.Quiz!.DeletedAt == null && lessonIds.Contains(x.Quiz.LessonId)
+                        && (x.Quiz.Status == QuizStatus.PUBLISHED || x.Quiz.Status == QuizStatus.CLOSED))
+            .Select(x => new QuizRow(x.QuizId, x.Quiz!.LessonId, x.Quiz.Name, x.Status == QuizSessionStatus.CLOSED ? QuizStatus.CLOSED : x.Quiz.Status,
+                x.OpenAt, x.CloseAt, x.Quiz.DifficultyLevel))
             .ToListAsync(ct);
         var quizIds = quizzes.Select(q => q.Id).ToList();
         var quizHeritages = (await db.QuizQuestions.AsNoTracking()
@@ -82,7 +87,7 @@ public sealed class StudentRecommendationService(IAppDbContext db, AttemptLifecy
         // em chưa có lượt nào: độ khó gần mức mục tiêu theo cấp trước, rồi hạn đóng gần.
         var openQuizzes = quizzes
             .Where(q => q.Status == QuizStatus.PUBLISHED && (q.OpenAt is null || q.OpenAt <= now) && (q.CloseAt is null || q.CloseAt > now)
-                        && !attemptedQuizzes.Contains(q.Id))
+                        && !QuizRules.NeedsSchedule(student.Level, q.OpenAt, q.CloseAt) && !attemptedQuizzes.Contains(q.Id))
             .Select(q => (Quiz: q, Weak: quizHeritages.GetValueOrDefault(q.Id)?.Count(weak.Contains) ?? 0));
         var nextQuizzes = OrderNextQuizzes(openQuizzes, hasAttempts, target)
             .ThenBy(x => x.Quiz.Id)

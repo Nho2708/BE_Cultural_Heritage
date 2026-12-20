@@ -62,8 +62,9 @@ public sealed class StudentAuthService(
         }
 
         var student = await FindStudentAsync(user.Id, tracking: false, ct);
+        // Em không còn lớp đang học (lớp đã xóa hoặc không có ghi danh đang học) thì chặn như lớp đã xóa.
         if (StudentAccess.BlockedReason(user.Status, user.Organization?.DeletedAt is not null, student?.IsActive,
-                student?.DeletedAt is not null, student?.Class?.DeletedAt is not null) is { } reason)
+                student?.DeletedAt is not null, student is not null && CurrentClassOf(student) is not { DeletedAt: null }) is { } reason)
             throw AppException.Forbidden(Messages.StudentCannotSignIn(reason));
 
         throttle.ResetFailedLogins(throttleKey);
@@ -95,10 +96,12 @@ public sealed class StudentAuthService(
 
         var student = await db.Students
             .Include(s => s.User)
-            .Include(s => s.Class).ThenInclude(c => c!.Teacher)
+            .Include(s => s.Enrollments.Where(e => e.Status == EnrollmentStatus.ACTIVE)).ThenInclude(e => e.Class).ThenInclude(c => c!.Teacher)
             .SingleOrDefaultAsync(s => s.StudentCode == code && s.DeletedAt == null && s.User!.DeletedAt == null, ct);
 
-        var teacher = student?.Class?.Teacher;
+        // Thư gửi giáo viên chủ nhiệm của lớp em đang học.
+        var currentClass = student is null ? null : CurrentClassOf(student);
+        var teacher = currentClass?.Teacher;
         if (student is not null && !string.IsNullOrWhiteSpace(teacher?.Email))
         {
             queue.Enqueue(new StudentResetNotice(
@@ -106,7 +109,7 @@ public sealed class StudentAuthService(
                 teacher.FullName ?? "Thầy/Cô",
                 student.StudentCode ?? code,
                 student.FullName ?? student.User?.FullName ?? "Học sinh",
-                student.Class?.Name ?? "Lớp"));
+                currentClass?.Name ?? "Lớp"));
         }
 
         return StudentForgotPasswordResultDto.Neutral;
@@ -125,7 +128,7 @@ public sealed class StudentAuthService(
     {
         var student = await FindStudentAsync(actor.UserId, tracking: false, ct)
                       ?? throw AppException.Unauthorized(Messages.Forbidden);
-        return StudentClassDto.From(student.Class!);
+        return StudentClassDto.From(CurrentClassOf(student) ?? throw AppException.Unauthorized(Messages.Forbidden));
     }
 
     /// <summary>
@@ -142,7 +145,7 @@ public sealed class StudentAuthService(
         var user = student.User!;
 
         // Lớp cấp 1: mật khẩu mới chỉ cần dài 6-64 ký tự; cấp 2, 3 theo quy tắc mật khẩu chung.
-        var level = SchoolClass.SchoolLevelOf(student.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf((CurrentClassOf(student) ?? throw AppException.Unauthorized(Messages.Forbidden)).Grade);
         if (!PasswordPolicy.IsSatisfiedByStudent(request.NewPassword, level))
             throw AppException.Validation("newPassword", level == 1 ? Messages.PasswordLengthOnly : Messages.PasswordPolicy);
 
@@ -174,16 +177,21 @@ public sealed class StudentAuthService(
     {
         var query = db.Students
             .Include(s => s.User).ThenInclude(u => u!.Organization)
-            .Include(s => s.Class).ThenInclude(c => c!.Teacher)
-            .Include(s => s.Class).ThenInclude(c => c!.Organization)
+            .Include(s => s.Enrollments.Where(e => e.Status == EnrollmentStatus.ACTIVE)).ThenInclude(e => e.Class).ThenInclude(c => c!.Teacher)
+            .Include(s => s.Enrollments.Where(e => e.Status == EnrollmentStatus.ACTIVE)).ThenInclude(e => e.Class).ThenInclude(c => c!.SchoolYear)
+            .Include(s => s.Enrollments.Where(e => e.Status == EnrollmentStatus.ACTIVE)).ThenInclude(e => e.Class).ThenInclude(c => c!.Organization)
             .Where(s => s.UserId == userId);
         if (!tracking) query = query.AsNoTracking();
         return query.SingleOrDefaultAsync(ct);
     }
 
+    /// <summary>Lớp em đang học: lớp của ghi danh đang học (đã nạp kèm học sinh). Không có thì null.</summary>
+    private static SchoolClass? CurrentClassOf(Student student) =>
+        student.Enrollments.FirstOrDefault(e => e.Status == EnrollmentStatus.ACTIVE)?.Class;
+
     private StudentSessionDto Session(User user, Student student)
     {
-        var level = SchoolClass.SchoolLevelOf(student.Class!.Grade);
+        var level = SchoolClass.SchoolLevelOf(CurrentClassOf(student)!.Grade);
         var issued = tokenIssuer.CreateAccessToken(new AccessTokenSubject(
             user.Id, user.Username ?? string.Empty, user.FullName ?? string.Empty, user.RoleCode, user.OrganizationId,
             SecurityStamps.From(user.PasswordHash), level));
@@ -192,7 +200,7 @@ public sealed class StudentAuthService(
 
     private static StudentProfileDto Profile(User user, Student student)
     {
-        var schoolClass = student.Class!;
+        var schoolClass = CurrentClassOf(student) ?? throw AppException.Unauthorized(Messages.Forbidden);
         var level = SchoolClass.SchoolLevelOf(schoolClass.Grade);
         return new StudentProfileDto(user.Id, student.Id, student.StudentCode, student.FullName ?? user.FullName, user.RoleCode,
             user.MustChangePassword, level, SchoolLevels.NameOf(level), StudentClassDto.From(schoolClass), user.LastLoginAt,

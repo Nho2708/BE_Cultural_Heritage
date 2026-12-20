@@ -57,37 +57,38 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
         var draft = await _k.Discovery.DraftAsync(await _k.Discovery.Api.AdminTokenAsync(), new DiscoveryTestKit.Spec("Di sản nháp " + DiscoveryTestKit.Unique()));
         var token = school.TeacherToken;
 
-        var (res, body) = await Http.PostAsync<object>(T, new { classId = schoolClass.Id, title = "", heritageIds = new[] { published.Id } }, token);
+        var (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 8, title = "", heritageIds = new[] { published.Id } }, token);
         AssertFail(res, body, HttpStatusCode.BadRequest, "REQUIRED");
         Assert.Equal("Vui lòng nhập tiêu đề bài học.", body.Errors!["title"]);
 
-        (res, body) = await Http.PostAsync<object>(T, new { classId = schoolClass.Id, title = new string('x', 256), heritageIds = new[] { published.Id } }, token);
+        (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 8, title = new string('x', 256), heritageIds = new[] { published.Id } }, token);
         AssertFail(res, body, HttpStatusCode.BadRequest, "INVALID");
 
-        (res, body) = await Http.PostAsync<object>(T, new { classId = schoolClass.Id, title = "A", heritageIds = Array.Empty<long>() }, token);
+        (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 8, title = "A", heritageIds = Array.Empty<long>() }, token);
         AssertFail(res, body, HttpStatusCode.BadRequest, "REQUIRED");
         Assert.True(body.Errors!.ContainsKey("heritageIds"));
 
         var eleven = Enumerable.Range(1, 11).Select(i => (long)i).ToArray();
-        (res, body) = await Http.PostAsync<object>(T, new { classId = schoolClass.Id, title = "A", heritageIds = eleven }, token);
+        (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 8, title = "A", heritageIds = eleven }, token);
         AssertFail(res, body, HttpStatusCode.BadRequest, "INVALID");
 
         // Di sản chưa xuất bản hoặc không tồn tại: không chọn được.
-        (res, body) = await Http.PostAsync<object>(T, new { classId = schoolClass.Id, title = "A", heritageIds = new[] { published.Id, draft.Id } }, token);
+        (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 8, title = "A", heritageIds = new[] { published.Id, draft.Id } }, token);
         AssertFail(res, body, HttpStatusCode.BadRequest, "INVALID");
         Assert.Contains("chỉ chọn được di sản đã xuất bản", body.Errors!["heritageIds"]);
 
-        (res, body) = await Http.PostAsync<object>(T, new { classId = (long?)null, title = "A", heritageIds = new[] { published.Id } }, token);
+        (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = (int?)null, title = "A", heritageIds = new[] { published.Id } }, token);
         AssertFail(res, body, HttpStatusCode.BadRequest, "REQUIRED");
+        Assert.True(body.Errors!.ContainsKey("gradeSubjectId"));
 
-        // Lớp không phải của mình (kể cả cùng trường) hoặc không tồn tại: 404.
-        var (other, otherToken) = await _k.Classroom.AnotherTeacherAsync(school);
-        var otherClass = await _k.Classroom.CreateClassAsync(otherToken, "Lớp bạn", 8);
-        (res, body) = await Http.PostAsync<object>(T, new { classId = otherClass.Id, title = "A", heritageIds = new[] { published.Id } }, token);
-        AssertFail(res, body, HttpStatusCode.NotFound, "BLOCKED");
-        (res, body) = await Http.PostAsync<object>(T, new { classId = 999_999, title = "A", heritageIds = new[] { published.Id } }, token);
-        AssertFail(res, body, HttpStatusCode.NotFound, "BLOCKED");
-        Assert.NotNull(other);
+        // Môn của khối không có: lỗi ở trường gradeSubjectId; chủ đề phải cùng môn của khối với bài.
+        (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 999_999, title = "A", heritageIds = new[] { published.Id } }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.True(body.Errors!.ContainsKey("gradeSubjectId"));
+        (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 8, title = "A", heritageIds = new[] { published.Id }, curriculumTopicId = 999_999 }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.True(body.Errors!.ContainsKey("curriculumTopicId"));
+        Assert.NotNull(schoolClass);
     }
 
     [Fact]
@@ -101,11 +102,11 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
 
         await ExpirePlanAsync(school.OrgId);
 
-        var (res, body) = await Http.PostAsync<object>(T, new { classId = schoolClass.Id, title = "Bài mới", heritageIds = new[] { h.Id } }, school.TeacherToken);
+        var (res, body) = await Http.PostAsync<object>(T, new { gradeSubjectId = 8, title = "Bài mới", heritageIds = new[] { h.Id } }, school.TeacherToken);
         AssertFail(res, body, HttpStatusCode.UnprocessableEntity, "PLAN_REQUIRED");
         Assert.StartsWith("Không thể tạo bài học.", body.Message);
 
-        (res, body) = await Http.PostAsync<object>($"{T}/{lesson.Id}/duplicate", new { targetClassId = secondClass.Id }, school.TeacherToken);
+        (res, body) = await Http.PostAsync<object>($"{T}/{lesson.Id}/duplicate", new { gradeSubjectId = (int)secondClass.Grade }, school.TeacherToken);
         AssertFail(res, body, HttpStatusCode.UnprocessableEntity, "PLAN_REQUIRED");
 
         // Xem, sửa, xuất bản, lưu trữ bài đã có vẫn được.
@@ -141,7 +142,7 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
             Assert.Equal("BLOCKED", body.ErrorCode);
         }
 
-        var (dup, _) = await Http.PostAsync<object>($"{T}/{lesson.Id}/duplicate", new { targetClassId = schoolClass.Id }, otherToken);
+        var (dup, _) = await Http.PostAsync<object>($"{T}/{lesson.Id}/duplicate", new { }, otherToken);
         Assert.Equal(HttpStatusCode.NotFound, dup.StatusCode);
 
         // Danh sách của giáo viên khác không có bài này.
@@ -313,7 +314,7 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
         Assert.True(published.CodeCreated);
         Assert.Equal(ContentStatus.PUBLISHED, published.Lesson.Status);
         Assert.Equal($"/bai-hoc/{code}", published.Lesson.AccessPath);
-        Assert.Equal($"Đã xuất bản bài học. Mã bài học: {code}. Hãy đưa mã hoặc đường dẫn cho học sinh lớp {schoolClass.Name}.", published.Message);
+        Assert.Equal($"Đã xuất bản bài học. Mã bài học của lớp {schoolClass.Name}: {code}. Hãy đưa mã hoặc đường dẫn cho học sinh của lớp.", published.Message);
 
         // Xuất bản lại bài đã xuất bản không đổi mã; sửa bài giữ mã; lưu trữ rồi xuất bản lại vẫn mã cũ.
         var again = await _k.PublishAsync(token, lesson.Id);
@@ -399,7 +400,7 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
     // ---- Nhân bản ----
 
     [Fact]
-    public async Task Duplicating_copies_content_into_a_draft_for_another_class_without_a_code()
+    public async Task Duplicating_copies_content_into_an_unassigned_draft_for_a_grade_subject_without_a_code()
     {
         var (school, class8) = await _k.SchoolWithClassAsync(2, "8A1");
         var token = school.TeacherToken;
@@ -410,35 +411,43 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
         var source = await _k.PublishedLessonAsync(token, class8.Id, [h1.Id, h2.Id], "Bài gốc");
         Assert.NotNull(source.AccessCode);
 
-        // Cùng lớp thì không; lớp chưa chọn thì không.
-        var (same, sameBody) = await Http.PostAsync<object>($"{T}/{source.Id}/duplicate", new { targetClassId = class8.Id }, token);
-        AssertFail(same, sameBody, HttpStatusCode.BadRequest, "INVALID");
-        var (none, noneBody) = await Http.PostAsync<object>($"{T}/{source.Id}/duplicate", new { }, token);
-        AssertFail(none, noneBody, HttpStatusCode.BadRequest, "REQUIRED");
+        // Môn của khối sai hoặc không có thì không.
+        var (bad, badBody) = await Http.PostAsync<object>($"{T}/{source.Id}/duplicate", new { gradeSubjectId = 0 }, token);
+        AssertFail(bad, badBody, HttpStatusCode.BadRequest, "INVALID");
+        var (missing, _) = await Http.PostAsync<object>($"{T}/{source.Id}/duplicate", new { gradeSubjectId = 999_999 }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+
+        // Để trống là cùng môn của khối với bài gốc: bản chép chưa giao lớp nào.
+        var sameSubject = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{T}/{source.Id}/duplicate", new { }, token), HttpStatusCode.Created);
+        Assert.Equal(("Đã tạo bài học nháp cho môn Lịch sử và Địa lí khối 8.", 8, null), (sameSubject.Message, sameSubject.Lesson.Grade, sameSubject.Lesson.ClassId));
+        Assert.Empty(sameSubject.Lesson.Assignments ?? []);
 
         // Cùng cấp: chép nguyên, không lời nhắc.
         var quotaBefore = (await _k.GetAsync(token, source.Id)).AiQuota.Used;
-        var res = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{T}/{source.Id}/duplicate", new { targetClassId = class9.Id }, token),
+        var res = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{T}/{source.Id}/duplicate", new { gradeSubjectId = 9 }, token),
             HttpStatusCode.Created);
         var copy = res.Lesson;
-        Assert.Equal(($"Đã tạo bài học nháp ở lớp 9A1.", null, 0), (res.Message, res.LevelNotice, res.SkippedHeritages));
-        Assert.Equal((ContentStatus.DRAFT, null, class9.Id, source.Title, source.Summary), (copy.Status, copy.AccessCode, copy.ClassId, copy.Title, copy.Summary));
+        Assert.Equal(("Đã tạo bài học nháp cho môn Lịch sử và Địa lí khối 9.", null, 0), (res.Message, res.LevelNotice, res.SkippedHeritages));
+        Assert.Equal((ContentStatus.DRAFT, null, (long?)null, 9, source.Title, source.Summary), (copy.Status, copy.AccessCode, copy.ClassId, copy.Grade, copy.Title, copy.Summary));
         Assert.Equal(source.KeyPoints, copy.KeyPoints);
         Assert.Equal(source.Sections.Select(s => (s.Type, s.Body, s.ImageUrl, s.MilestoneYear, s.EventId)),
             copy.Sections.Select(s => (s.Type, s.Body, s.ImageUrl, s.MilestoneYear, s.EventId)));
         Assert.Equal(source.Heritages.Select(h => h.Id).Order(), copy.Heritages.Select(h => h.Id).Order());
         Assert.Equal(quotaBefore, (await _k.GetAsync(token, source.Id)).AiQuota.Used); // nhân bản không tốn lượt AI
 
-        // Bài gốc không đổi; bản chép xuất bản có mã riêng.
+        // Bài gốc không đổi; bản chép xuất bản rồi giao cho lớp thì có mã riêng.
         var original = await _k.GetAsync(token, source.Id);
         Assert.Equal((source.AccessCode, ContentStatus.PUBLISHED), (original.AccessCode, original.Status));
         var published = await _k.PublishAsync(token, copy.Id);
-        Assert.NotEqual(source.AccessCode, published.AccessCode);
+        Assert.Equal((false, null), (published.CodeCreated, published.AccessCode));
+        var assigned = await _k.AssignAsync(token, copy.Id, class9.Id);
+        Assert.NotEqual(source.AccessCode, assigned.Assignments.Single().AccessCode);
 
-        // Lớp đích khác cấp: vẫn chép nguyên, kèm lời nhắc.
-        var cross = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{T}/{source.Id}/duplicate", new { targetClassId = class11.Id }, token),
+        // Khối đích khác cấp: vẫn chép nguyên, kèm lời nhắc.
+        var cross = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{T}/{source.Id}/duplicate", new { gradeSubjectId = 11 }, token),
             HttpStatusCode.Created);
-        Assert.Equal("Lớp 11A1 thuộc cấp 3, khác cấp 2 của bài gốc. Nội dung đang theo khung của cấp 2; bạn nên xem lại hoặc nhờ AI soạn lại.", cross.LevelNotice);
+        Assert.Equal("Môn Lịch sử khối 11 thuộc cấp 3, khác cấp 2 của bài gốc. Nội dung đang theo khung của cấp 2; bạn nên xem lại hoặc nhờ AI soạn lại.", cross.LevelNotice);
+        Assert.NotNull(class11);
         Assert.Equal(source.Sections.Count, cross.Lesson.Sections.Count);
         Assert.Equal(3, cross.Lesson.SchoolLevel);
         // Các phần cấp 2 không thuộc khung cấp 3 nên bài nháp ở lớp cấp 3 cảnh báo; chưa đủ điều kiện xuất bản.
@@ -473,10 +482,11 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
 
         await _k.ArchiveHeritageAsync(hidden.Id);
 
-        var res = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{T}/{lesson.Id}/duplicate", new { targetClassId = class9.Id }, token),
+        var res = await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{T}/{lesson.Id}/duplicate", new { gradeSubjectId = 9 }, token),
             HttpStatusCode.Created);
         Assert.Equal(1, res.SkippedHeritages);
-        Assert.Equal("Đã tạo bài học nháp ở lớp 9A1. Bỏ qua 1 di sản đã ẩn.", res.Message);
+        Assert.Equal("Đã tạo bài học nháp cho môn Lịch sử và Địa lí khối 9. Bỏ qua 1 di sản đã ẩn.", res.Message);
+        Assert.NotNull(class9);
         Assert.Equal([kept.Id], res.Lesson.Heritages.Select(h => h.Id));
         // Hình của di sản đã ẩn bị bỏ; mốc giữ năm và nội dung nhưng gỡ liên kết với sự kiện của di sản đã ẩn.
         Assert.Equal([LessonSectionType.IMAGE, LessonSectionType.MILESTONE], res.Lesson.Sections.Select(s => s.Type));

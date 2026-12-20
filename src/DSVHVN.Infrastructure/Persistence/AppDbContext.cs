@@ -39,6 +39,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     // 2. Lớp / Học sinh
     public DbSet<SchoolClass> Classes => Set<SchoolClass>();
     public DbSet<Student> Students => Set<Student>();
+    public DbSet<SchoolYear> SchoolYears => Set<SchoolYear>();
+    public DbSet<Enrollment> Enrollments => Set<Enrollment>();
+    public DbSet<TeachingAssignment> TeachingAssignments => Set<TeachingAssignment>();
+
+    // Danh mục khối và môn học
+    public DbSet<Grade> Grades => Set<Grade>();
+    public DbSet<Subject> Subjects => Set<Subject>();
+    public DbSet<GradeSubject> GradeSubjects => Set<GradeSubject>();
 
     // 3. Di sản
     public DbSet<Province> Provinces => Set<Province>();
@@ -58,6 +66,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<HeritageSummary> HeritageSummaries => Set<HeritageSummary>();
     public DbSet<HeritageNarration> HeritageNarrations => Set<HeritageNarration>();
     public DbSet<HeritageModel> HeritageModels => Set<HeritageModel>();
+    public DbSet<EventVerification> EventVerifications => Set<EventVerification>();
+    public DbSet<EventVerificationReference> EventVerificationReferences => Set<EventVerificationReference>();
+    public DbSet<Reconstruction> Reconstructions => Set<Reconstruction>();
+    public DbSet<ReconstructionEvent> ReconstructionEvents => Set<ReconstructionEvent>();
+    public DbSet<ReconstructionMaterial> ReconstructionMaterials => Set<ReconstructionMaterial>();
+    public DbSet<ReconstructionStep> ReconstructionSteps => Set<ReconstructionStep>();
 
     // Giọng đọc tự host (CSDL v4)
     public DbSet<SpeechClip> SpeechClips => Set<SpeechClip>();
@@ -73,6 +87,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<LessonSection> LessonSections => Set<LessonSection>();
     public DbSet<LessonCompletion> LessonCompletions => Set<LessonCompletion>();
     public DbSet<LessonVisit> LessonVisits => Set<LessonVisit>();
+    public DbSet<TeachingPlan> TeachingPlans => Set<TeachingPlan>();
+    public DbSet<PlannedLesson> PlannedLessons => Set<PlannedLesson>();
+    public DbSet<AssignedLesson> AssignedLessons => Set<AssignedLesson>();
     public DbSet<DSVHVN.Domain.Notifications.StudentNotification> StudentNotifications => Set<DSVHVN.Domain.Notifications.StudentNotification>();
     public DbSet<AiGeneration> AiGenerations => Set<AiGeneration>();
 
@@ -80,9 +97,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<Question> Questions => Set<Question>();
     public DbSet<Answer> Answers => Set<Answer>();
 
+    // Học liệu của câu hỏi và phần bài học
+    public DbSet<DSVHVN.Domain.Resources.LearningResource> LearningResources => Set<DSVHVN.Domain.Resources.LearningResource>();
+    public DbSet<DSVHVN.Domain.Resources.QuestionResource> QuestionResources => Set<DSVHVN.Domain.Resources.QuestionResource>();
+    public DbSet<DSVHVN.Domain.Resources.LessonSectionResource> LessonSectionResources => Set<DSVHVN.Domain.Resources.LessonSectionResource>();
+
     // 6. Quiz
     public DbSet<Quiz> Quizzes => Set<Quiz>();
     public DbSet<QuizQuestion> QuizQuestions => Set<QuizQuestion>();
+    public DbSet<QuizSession> QuizSessions => Set<QuizSession>();
 
     // 7. Làm bài / Kết quả
     public DbSet<Attempt> Attempts => Set<Attempt>();
@@ -108,6 +131,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         if (Database.IsSqlServer()) modelBuilder.UseCollation(VietnameseCollation);
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+        // SQLite (kiểm thử) không có mẫu [0-9] trong LIKE: CHECK tên năm học dùng GLOB thay cho LIKE, cùng ý nghĩa.
+        if (!Database.IsSqlServer())
+            modelBuilder.Entity<SchoolYear>().ToTable(t =>
+                t.HasCheckConstraint("CK_school_years_name", Configurations.SchoolYearConfiguration.NameCheckSql(sqlServer: false)));
         ApplySnakeCaseNames(modelBuilder);
     }
 
@@ -132,6 +159,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
         if (!Database.IsSqlServer()) return;
         await Database.ExecuteSqlInterpolatedAsync(
             $"SELECT id FROM classes WITH (UPDLOCK, HOLDLOCK) WHERE id = {classId}", cancellationToken);
+    }
+
+    /// <summary>Như <see cref="LockClassAsync"/> nhưng khóa dòng bài học, để các thao tác ghi trên bài kiểm tra của cùng một bài học chạy tuần tự.</summary>
+    public async Task LockLessonAsync(long lessonId, CancellationToken cancellationToken)
+    {
+        if (Database.CurrentTransaction is null)
+            throw new InvalidOperationException("LockLessonAsync phải được gọi bên trong giao dịch.");
+        if (!Database.IsSqlServer()) return;
+        await Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT id FROM lessons WITH (UPDLOCK, HOLDLOCK) WHERE id = {lessonId}", cancellationToken);
     }
 
     /// <summary>

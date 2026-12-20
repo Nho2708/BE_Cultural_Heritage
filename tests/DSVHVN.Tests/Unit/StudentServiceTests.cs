@@ -33,7 +33,8 @@ public sealed class StudentServiceTests : IDisposable
         var org = await _h.AddOrganizationAsync();
         var user = await _h.AddUserAsync("giaovien.a", RoleCode.TEACHER, org.Id);
         var actor = new Actor(user.Id, RoleCode.TEACHER, org.Id, Ip);
-        var created = await _h.Service<ClassService, ClassDto>(s => s.CreateAsync(actor, new ClassRequest("8A1", grade, "2026-2027"), default));
+        var yearId = await _h.SchoolYearIdAsync(org.Id);
+        var created = await _h.Service<ClassService, ClassDto>(s => s.CreateAsync(actor, new ClassRequest("8A1", grade, yearId), default));
         return (actor, await _h.QueryAsync(db => db.Classes.SingleAsync(c => c.Id == created.Id)));
     }
 

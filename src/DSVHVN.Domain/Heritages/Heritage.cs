@@ -129,6 +129,9 @@ public class TimelineEvent
     public int? SortOrder { get; set; }
 
     public List<Media> Media { get; set; } = [];
+
+    /// <summary>Các lần thẩm định; lần mới nhất (ngày thẩm định, rồi id) là trạng thái của sự kiện.</summary>
+    public List<EventVerification> Verifications { get; set; } = [];
 }
 
 /// <summary>

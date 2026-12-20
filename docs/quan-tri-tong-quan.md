@@ -43,7 +43,7 @@ Khuôn phản hồi chung `{ success, data, message, errorCode, traceId, errors 
 - `teachers`: `{ used, max, planName, canAddTeacher }` (bộ đếm "x / `max_teachers`", cùng nguồn với màn hình Giáo viên của trường).
 - `levels[]`: ba phần tử cấp 1, 2, 3: `{ schoolLevel, schoolLevelName, classCount, activeStudents, finishedAttempts, averagePercent }` (cấp không có lớp: các số 0, `averagePercent` null).
 - `students`: `{ active, loggedIn, neverLoggedIn }`. `lessons`: `{ total, published }`. `quizzes`: `{ published, open }`. `attempts`: `{ finished, averagePercent }`.
-- `classes[]`: `{ classId, className, grade, schoolLevel, schoolLevelName, schoolYear, activeStudents, finishedAttempts, averagePercent }`, xếp theo khối rồi tên lớp.
+- `classes[]`: `{ classId, className, grade, schoolLevel, schoolLevelName, schoolYear, activeStudents, finishedAttempts, averagePercent, schoolYearId }`, xếp theo khối rồi tên lớp.
 - `ai`: `{ hasEffectivePlan, planName, used, max, remaining, periodStart, periodEnd }` (cùng cách tính hạn mức AI theo kỳ gói với màn hình Gói và hạn mức).
 
 Endpoint `GET /api/v1/org/school-summary` của luồng Lớp và học sinh vẫn giữ nguyên (chỉ số lớp và học sinh theo cấp).

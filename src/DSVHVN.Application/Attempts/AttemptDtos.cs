@@ -52,7 +52,14 @@ public sealed record StudentQuizIntroDto(
     string ActionLabel,
     long? AttemptId,
     AttemptStatus? AttemptStatus,
-    string? Notice);
+    string? Notice)
+{
+    /// <summary>Đợt kiểm tra của lớp em (giờ mở, giờ đóng ở trên là của đợt này).</summary>
+    public long? QuizSessionId { get; init; }
+
+    /// <summary>Mã bài kiểm tra của lớp em.</summary>
+    public string? AccessCode { get; init; }
+}
 
 /// <summary>
 /// Một câu trong lượt làm bài, đúng như em thấy: không có đáp án đúng; các cột của ghép cặp, các mục của sắp xếp, thẻ hình và kho từ đã xáo theo
@@ -82,7 +89,14 @@ public sealed record StudentAttemptQuestionDto(
     bool Checked = false,
     string? AudioUrl = null,
     string? VideoUrl = null,
-    QuestionModel3dDto? Model3d = null);
+    QuestionModel3dDto? Model3d = null)
+{
+    /// <summary>
+    /// Học liệu của câu theo thứ tự (tối đa 3): loại (IMAGE, AUDIO, VIDEO, MODEL_3D), đường dẫn, ảnh xem trước, chữ thay thế, đoạn phát (giây),
+    /// góc nhìn 3D, tiêu đề, ghi công. Câu không có học liệu là mảng rỗng; app cũ bỏ qua trường này.
+    /// </summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>
 /// Lượt làm bài đang làm dở. <see cref="Deadline"/> là hạn nộp (lúc bắt đầu + thời gian làm, không muộn hơn giờ đóng; không có thì null);
@@ -278,7 +292,26 @@ public sealed record StudentProgressDto(
     int FinishedAttempts,
     int? TotalStars,
     IReadOnlyList<StudentMasteryDto> Mastery,
-    IReadOnlyList<StudentEarnedBadgeDto> Badges);
+    IReadOnlyList<StudentEarnedBadgeDto> Badges,
+    IReadOnlyList<StudentPlanLessonDto>? PlanLessons = null);
+
+/// <summary>
+/// Một bài học thầy cô đã giao cho lớp em, xếp theo thứ tự kế hoạch dạy học của môn. <see cref="Locked"/> bật khi bài yêu cầu học xong bài liền trước
+/// (<see cref="PreviousLessonTitle"/>) mà em chưa xong; <see cref="NotOpenYet"/> bật khi chưa tới giờ mở (<see cref="OpenAt"/>). <see cref="AccessCode"/> chỉ có khi
+/// em đã mở bài hoặc em học cấp 1 (cấp 2, 3 vẫn mở bài lần đầu bằng mã thầy cô đưa).
+/// </summary>
+public sealed record StudentPlanLessonDto(
+    long LessonId,
+    string? Title,
+    string? AccessCode,
+    int SortOrder,
+    bool RequiresPrevious,
+    bool Completed,
+    bool Locked,
+    string? PreviousLessonTitle,
+    DateTime? OpenAt,
+    DateTime? DueAt,
+    bool NotOpenYet);
 
 /// <summary>Lượt em đang làm dở, hiện ở trang học để làm tiếp.</summary>
 public sealed record StudentInProgressDto(
@@ -314,7 +347,8 @@ public sealed record StudentLessonRefDto(
     DateTime? LastAttemptAt);
 
 /// <summary>
-/// Cấp 1: một bài học thầy cô đã xuất bản cho lớp em, hiện thẳng trên con đường (em không phải gõ mã). Xếp theo thứ tự thầy cô tạo bài.
+/// Cấp 1: một bài học thầy cô đã giao cho lớp em, hiện thẳng trên con đường (em không phải gõ mã). Xếp theo thứ tự kế hoạch dạy học.
+/// <see cref="Locked"/> bật khi em cần học xong bài <see cref="PreviousLessonTitle"/> trước; <see cref="NotOpenYet"/> bật khi chưa tới giờ mở bài.
 /// <see cref="Stars"/> là số sao cao nhất (0-3) của các lượt em đã nộp ở bài, null khi em chưa nộp lượt nào.
 /// <see cref="Completed"/> bật khi em đã tới bước Nhận thẻ của bài hoặc đã làm hết các bài chơi đã phát hành của bài.
 /// </summary>
@@ -328,7 +362,10 @@ public sealed record StudentClassLessonDto(
     int QuizzesPublished,
     int QuizzesDone,
     int? Stars,
-    bool Completed);
+    bool Completed,
+    bool Locked = false,
+    string? PreviousLessonTitle = null,
+    bool NotOpenYet = false);
 
 /// <summary>Em tới bước Nhận thẻ của một bài cấp 1: <see cref="FirstTime"/> chỉ bật ở lần ghi đầu; thẻ di sản của bài đã vào album.</summary>
 public sealed record LessonCompletionDto(
@@ -389,4 +426,5 @@ public sealed record StudentHomeDto(
     int? AlbumCollected,
     int? AlbumTotal,
     int? StreakDays = null,
-    string? Cheer = null);
+    string? Cheer = null,
+    IReadOnlyList<StudentPlanLessonDto>? PlanLessons = null);

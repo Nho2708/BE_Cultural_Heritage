@@ -28,3 +28,33 @@ public static class CurriculumRules
     /// <summary>Khối hợp lệ của một chủ đề khi thêm hoặc sửa: 6-12.</summary>
     public static bool IsValidTopicGrade(int grade) => grade is >= MinTopicGrade and <= MaxTopicGrade;
 }
+
+/// <summary>
+/// Danh mục khối và môn học: tên khối, độ dài tên môn, thứ tự, và môn mặc định của từng khối theo chương trình phổ thông
+/// (khối 1-3 Tự nhiên và Xã hội, khối 4-9 Lịch sử và Địa lí, khối 10-12 Lịch sử). Môn mặc định dùng khi chuyển dữ liệu cũ
+/// chưa có môn (bài học, phân công giảng dạy) và là môn nạp sẵn của mỗi khối. Không chạm CSDL.
+/// </summary>
+public static class GradeSubjectRules
+{
+    public const string NatureAndSociety = "Tự nhiên và Xã hội";
+    public const string HistoryAndGeography = "Lịch sử và Địa lí";
+    public const string History = "Lịch sử";
+
+    public const int SubjectNameMaxLength = 100;
+
+    /// <summary>Thứ tự hiển thị của môn: số nguyên từ 0 đến 1.000.000.</summary>
+    public const int MaxSortOrder = 1_000_000;
+
+    /// <summary>Khối hợp lệ 1-12.</summary>
+    public static bool IsValidGrade(int grade) => grade is >= SchoolClass.MinGrade and <= SchoolClass.MaxGrade;
+
+    public static string GradeName(int grade) => $"Khối {grade}";
+
+    /// <summary>Môn mặc định của khối.</summary>
+    public static string DefaultSubjectOf(int grade) => grade switch
+    {
+        <= 3 => NatureAndSociety,
+        <= 9 => HistoryAndGeography,
+        _ => History,
+    };
+}

@@ -1,3 +1,4 @@
+using DSVHVN.Application.Classes;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Questions;
 using DSVHVN.Domain.Classes;
@@ -21,16 +22,21 @@ internal sealed record StudentContext(
 {
     public string LevelName => SchoolLevels.NameOf(Level);
 
-    /// <summary>Học sinh đang hoạt động của lớp chưa xóa, từ tài khoản của người gọi; không phải học sinh hoặc không còn hoạt động thì từ chối.</summary>
+    /// <summary>
+    /// Học sinh đang hoạt động, từ tài khoản của người gọi, với lớp hiện tại là lớp có ghi danh đang học (lớp chưa xóa); không phải học sinh, không còn hoạt động
+    /// hoặc không có lớp hiện tại thì từ chối.
+    /// </summary>
     public static async Task<StudentContext> LoadAsync(IAppDbContext db, Actor actor, CancellationToken ct)
     {
         if (actor.Role != RoleCode.STUDENT) throw AppException.Forbidden(Messages.Forbidden);
-        var student = await db.Students.AsNoTracking()
-            .Where(s => s.UserId == actor.UserId && s.DeletedAt == null && s.IsActive && s.Class!.DeletedAt == null)
-            .Select(s => new { s.Id, s.ClassId, s.Class!.Grade, s.FullName, s.StudentCode, ClassName = s.Class.Name, TeacherName = s.Class.Teacher!.FullName })
+        var student = await db.CurrentEnrollmentOf(actor.UserId)
+            .Select(e => new
+            {
+                e.StudentId, e.ClassId, e.Class!.Grade, e.Student!.FullName, e.Student.StudentCode, ClassName = e.Class.Name, TeacherName = e.Class.Teacher!.FullName,
+            })
             .SingleOrDefaultAsync(ct)
             ?? throw AppException.Unauthorized(Messages.Forbidden);
-        return new StudentContext(student.Id, student.ClassId, student.Grade, SchoolClass.SchoolLevelOf(student.Grade),
+        return new StudentContext(student.StudentId, student.ClassId, student.Grade, SchoolClass.SchoolLevelOf(student.Grade),
             student.FullName, student.StudentCode, student.ClassName, student.TeacherName);
     }
 }
@@ -42,11 +48,11 @@ internal sealed record StudentContext(
 /// </summary>
 internal static class AttemptFinisher
 {
-    /// <summary>Hạn nộp của một lượt theo cấp hiện tại của lớp: cấp 1 không có thời gian làm (hạn nộp là giờ đóng).</summary>
-    public static DateTime? DeadlineOf(Attempt attempt, Quiz quiz, int level) =>
+    /// <summary>Hạn nộp của một lượt theo cấp hiện tại của lớp: cấp 1 không có thời gian làm (hạn nộp là giờ đóng của đợt của lớp).</summary>
+    public static DateTime? DeadlineOf(Attempt attempt, Quiz quiz, QuizSession session, int level) =>
         attempt.StartedAt is { } started
-            ? AttemptRules.DeadlineOf(started, AttemptRules.EffectiveTimeLimit(level, quiz.TimeLimitMinutes), quiz.CloseAt)
-            : quiz.CloseAt;
+            ? AttemptRules.DeadlineOf(started, AttemptRules.EffectiveTimeLimit(level, quiz.TimeLimitMinutes), session.CloseAt)
+            : session.CloseAt;
 
     /// <summary>
     /// Nạp phần cần có để chốt: các câu của bài kiểm tra (kèm câu và đáp án) và các dòng trả lời (kèm các phần) của lượt.

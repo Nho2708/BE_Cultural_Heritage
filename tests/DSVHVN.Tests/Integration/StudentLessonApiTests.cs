@@ -114,7 +114,7 @@ public sealed class StudentLessonApiTests(ApiFactory factory) : IClassFixture<Ap
 
         // Giáo viên chuyển lớp từ khối 8 lên khối 11 (xác nhận đổi cấp): nội dung bài giữ nguyên, em thấy khung cấp 3.
         var (res, body) = await Http.PutAsync<ClassDto>($"/api/v1/teacher/classes/{schoolClass.Id}",
-            new { name = schoolClass.Name, grade = 11, schoolYear = schoolClass.SchoolYear, confirmLevelChange = true }, school.TeacherToken);
+            new { name = schoolClass.Name, grade = 11, schoolYearId = schoolClass.SchoolYearId, confirmLevelChange = true }, school.TeacherToken);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal(3, body.Data!.SchoolLevel);
 
@@ -124,10 +124,11 @@ public sealed class StudentLessonApiTests(ApiFactory factory) : IClassFixture<Ap
         Assert.Contains(dto.Sections, s => s.Type == LessonSectionType.MILESTONE);
         Assert.Equal(lesson.Summary, dto.Summary);
 
-        // Giáo viên vẫn thấy đủ các phần đã soạn và cảnh báo phần thuộc khung cấp khác.
+        // Bài viết cho môn của khối 8 nên với giáo viên bài vẫn theo khung cấp 2: đủ các phần đã soạn, không cảnh báo phần thuộc khung cấp khác.
         var teacherView = await _k.GetAsync(school.TeacherToken, lesson.Id);
         Assert.Equal(lesson.Sections.Count, teacherView.Sections.Count);
-        Assert.Contains(teacherView.Readiness.Warnings, w => w.Contains("thuộc khung của cấp khác"));
+        Assert.Equal(2, teacherView.SchoolLevel);
+        Assert.DoesNotContain(teacherView.Readiness.Warnings, w => w.Contains("thuộc khung của cấp khác"));
     }
 
     // ---- Điều kiện mở bài ----
@@ -215,8 +216,16 @@ public sealed class StudentLessonApiTests(ApiFactory factory) : IClassFixture<Ap
         var studentId = await factory.WithDbAsync(db => db.Students.Where(s => s.FullName == "Nguyễn Văn An").OrderByDescending(s => s.Id).Select(s => s.Id).FirstAsync());
         await factory.WithDbAsync(async db =>
         {
-            db.Attempts.Add(new Attempt { QuizId = done, StudentId = studentId, Status = AttemptStatus.SUBMITTED, StartedAt = now.AddMinutes(-30) });
-            db.Attempts.Add(new Attempt { QuizId = working, StudentId = studentId, Status = AttemptStatus.IN_PROGRESS, StartedAt = now.AddMinutes(-5) });
+            db.Attempts.Add(new Attempt
+            {
+                QuizId = done, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, done, studentId), StudentId = studentId, Status = AttemptStatus.SUBMITTED,
+                StartedAt = now.AddMinutes(-30),
+            });
+            db.Attempts.Add(new Attempt
+            {
+                QuizId = working, QuizSessionId = await TestQuizSessions.ForStudentAsync(db, working, studentId), StudentId = studentId,
+                Status = AttemptStatus.IN_PROGRESS, StartedAt = now.AddMinutes(-5),
+            });
             return await db.SaveChangesAsync();
         });
 

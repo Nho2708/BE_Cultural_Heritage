@@ -30,6 +30,13 @@ public interface IAppDbContext
 
     DbSet<SchoolClass> Classes { get; }
     DbSet<Student> Students { get; }
+    DbSet<SchoolYear> SchoolYears { get; }
+    DbSet<Enrollment> Enrollments { get; }
+    DbSet<TeachingAssignment> TeachingAssignments { get; }
+
+    DbSet<Grade> Grades { get; }
+    DbSet<Subject> Subjects { get; }
+    DbSet<GradeSubject> GradeSubjects { get; }
 
     DbSet<Province> Provinces { get; }
     DbSet<Heritage> Heritages { get; }
@@ -47,6 +54,12 @@ public interface IAppDbContext
     DbSet<HeritageSummary> HeritageSummaries { get; }
     DbSet<HeritageNarration> HeritageNarrations { get; }
     DbSet<HeritageModel> HeritageModels { get; }
+    DbSet<EventVerification> EventVerifications { get; }
+    DbSet<EventVerificationReference> EventVerificationReferences { get; }
+    DbSet<Reconstruction> Reconstructions { get; }
+    DbSet<ReconstructionEvent> ReconstructionEvents { get; }
+    DbSet<ReconstructionMaterial> ReconstructionMaterials { get; }
+    DbSet<ReconstructionStep> ReconstructionSteps { get; }
 
     DbSet<SpeechClip> SpeechClips { get; }
 
@@ -59,14 +72,22 @@ public interface IAppDbContext
     DbSet<LessonSection> LessonSections { get; }
     DbSet<LessonCompletion> LessonCompletions { get; }
     DbSet<LessonVisit> LessonVisits { get; }
+    DbSet<TeachingPlan> TeachingPlans { get; }
+    DbSet<PlannedLesson> PlannedLessons { get; }
+    DbSet<AssignedLesson> AssignedLessons { get; }
     DbSet<DSVHVN.Domain.Notifications.StudentNotification> StudentNotifications { get; }
     DbSet<AiGeneration> AiGenerations { get; }
 
     DbSet<Question> Questions { get; }
     DbSet<Answer> Answers { get; }
 
+    DbSet<DSVHVN.Domain.Resources.LearningResource> LearningResources { get; }
+    DbSet<DSVHVN.Domain.Resources.QuestionResource> QuestionResources { get; }
+    DbSet<DSVHVN.Domain.Resources.LessonSectionResource> LessonSectionResources { get; }
+
     DbSet<Quiz> Quizzes { get; }
     DbSet<QuizQuestion> QuizQuestions { get; }
+    DbSet<QuizSession> QuizSessions { get; }
     DbSet<Attempt> Attempts { get; }
     DbSet<AttemptAnswer> AttemptAnswers { get; }
     DbSet<AttemptAnswerPart> AttemptAnswerParts { get; }
@@ -91,6 +112,9 @@ public interface IAppDbContext
     /// (sĩ số tối đa 60 học sinh đang hoạt động) chạy tuần tự. Phải gọi bên trong giao dịch.
     /// </summary>
     Task LockClassAsync(long classId, CancellationToken cancellationToken);
+
+    /// <summary>Khóa dòng bài học tới hết giao dịch (thao tác ghi trên bài kiểm tra, giao bài cho lớp của cùng một bài chạy tuần tự).</summary>
+    Task LockLessonAsync(long lessonId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Khóa việc đánh số hóa đơn tới hết giao dịch hiện tại (khóa ứng dụng của SQL Server, có hiệu lực giữa mọi tiến trình dùng chung CSDL) để hai trường mua cùng lúc

@@ -31,14 +31,14 @@ Khuôn phản hồi chung `{ success, data, message, errorCode, traceId, errors 
 
 | Method | Đường dẫn | Nội dung | Thành công | Lỗi chính |
 |---|---|---|---|---|
-| GET | `/teacher/lessons` | `classId`, `status` (`DRAFT`/`PUBLISHED`/`ARCHIVED`), `heritageType`, `keyword` (trong tiêu đề), `page`, `pageSize` | 200 trang bài `{ id, title, classId, className, grade, schoolLevel, status, accessCode, heritages[], quizCount, createdAt, updatedAt }`, bài mới sửa xếp trước | 400 |
-| POST | `/teacher/lessons` | `{ classId, title, heritageIds[] }` | 201 chi tiết bài **Nháp** (chưa có mã). Cần **gói hiệu lực**; 1-10 di sản đã xuất bản, không lặp; lớp phải là lớp của giáo viên | 400 theo trường (`REQUIRED`/`INVALID`); 404 (lớp không phải của mình); 422 `PLAN_REQUIRED` |
+| GET | `/teacher/lessons` | `classId` (lớp đã giao), `gradeSubjectId`, `grade`, `status` (`DRAFT`/`PUBLISHED`/`ARCHIVED`), `heritageType`, `keyword` (trong tiêu đề), `page`, `pageSize` | 200 trang bài `{ id, title, classId, className, grade, schoolLevel, status, accessCode, heritages[], quizCount, createdAt, updatedAt, gradeSubjectId, subjectName, curriculumTopicId, assignments[{ id, classId, className, accessCode }] }` (`classId`, `className`, `accessCode` chỉ có khi bài giao cho đúng một lớp), bài mới sửa xếp trước | 400 |
+| POST | `/teacher/lessons` | `{ gradeSubjectId, title, heritageIds[], curriculumTopicId? }` | 201 chi tiết bài **Nháp**, chưa giao lớp nào. Cần **gói hiệu lực**; 1-10 di sản đã xuất bản, không lặp; môn của khối đang dùng; chủ đề (nếu có) đang dùng, cùng môn của khối | 400 theo trường (`REQUIRED`/`INVALID`; môn của khối hay chủ đề không có hoặc không dùng được báo ở `gradeSubjectId`/`curriculumTopicId`); 422 `PLAN_REQUIRED` |
 | GET | `/teacher/lessons/{lessonId}` | — | 200 chi tiết: nội dung, các phần, di sản, **khung của cấp** (`frame`: khoảng số từ, ba mức độ dài AI, loại phần dùng được, luồng học), số từ, **điều kiện xuất bản** (`readiness`: `missing`, `warnings`), số bài kiểm tra, mã và đường dẫn nếu đã xuất bản, **hạn mức lượt AI** (`aiQuota`) | 404 |
 | PUT | `/teacher/lessons/{lessonId}` | `{ title?, summary?, keyPoints[]?, sections[]?, heritageIds[]? }`; trường để null thì giữ nguyên, có giá trị thì thay toàn bộ | 200 chi tiết sau khi lưu | 400 theo trường (`sections[2].imageUrl`, `keyPoints[1]`...); 404; 422 `NOT_READY` (bài Đã xuất bản không còn đủ điều kiện, **không lưu gì**), 422 `BLOCKED` (bài Lưu trữ; đổi di sản khi bài không còn là Nháp; bỏ di sản mà bài kiểm tra của bài còn câu hỏi về nó) |
 | DELETE | `/teacher/lessons/{lessonId}` | — | 200, xóa mềm | 404; 422 `BLOCKED` khi bài đã có bài kiểm tra (chỉ lưu trữ) |
-| POST | `/teacher/lessons/{lessonId}/publish` | — | 200 `{ lesson, codeCreated, accessCode, message }`; lần đầu sinh mã (`message` là câu "Đã xuất bản bài học. Mã bài học: …"), xuất bản lại giữ mã | 404; 422 `NOT_READY` ("Chưa đủ điều kiện xuất bản bài học. Còn thiếu: …") |
+| POST | `/teacher/lessons/{lessonId}/publish` | — | 200 `{ lesson, codeCreated, accessCode, message }`; lớp đã giao mà chưa có mã thì được sinh mã (`message` liệt kê mã từng lớp), chưa giao lớp nào thì `message` nhắc "Giao cho lớp"; xuất bản lại giữ mã | 404; 422 `NOT_READY` ("Chưa đủ điều kiện xuất bản bài học. Còn thiếu: …") |
 | POST | `/teacher/lessons/{lessonId}/archive` | — | 200 | 404; 422 `BLOCKED` (bài Nháp; bài còn bài kiểm tra đang mở) |
-| POST | `/teacher/lessons/{lessonId}/duplicate` | `{ targetClassId, includeQuizzes? }` | 201 `{ lesson, skippedHeritages, levelNotice, message, copiedQuizzes, skippedQuestions }` | 400 (lớp đích trùng lớp nguồn); 404; 422 `PLAN_REQUIRED` |
+| POST | `/teacher/lessons/{lessonId}/duplicate` | `{ gradeSubjectId?, includeQuizzes? }` (để trống là cùng môn của khối) | 201 `{ lesson, skippedHeritages, levelNotice, message, copiedQuizzes, skippedQuestions }`; bài mới chưa giao lớp nào | 400; 404; 422 `PLAN_REQUIRED` |
 | GET | `/teacher/lessons/{lessonId}/preview` | "Xem như học sinh" (mục 4.8) | 200 `{ lesson, status, quizzesViewOnly }`; `lesson` cùng cấu trúc `StudentLessonDto` của API học sinh, `accessCode` rỗng khi bài Nháp | 401; 403 (không phải giáo viên); 404 (bài của người khác) |
 | GET | `/teacher/lessons/{lessonId}/materials` | — | 200 `{ images[], events[] }`: ảnh (kèm ghi công tách tác giả, giấy phép, nguồn) và sự kiện trên dòng thời gian của các di sản đang xuất bản của bài, để chọn hình và mốc thời gian | 404 |
 | POST | `/teacher/lessons/{lessonId}/ai/compose` | `{ length?, instructions? }`: `length` = `SHORT` / `MEDIUM` (mặc định) / `DETAILED`; `instructions` là yêu cầu thêm cho AI (mục 5.5) | 200 **bản nháp** `{ generationId, level, length, summary, keyPoints[], sections[], wordCount, warnings[], model, aiQuota, message }` | 400; 404; 422 `PLAN_REQUIRED`, `AI_QUOTA_REACHED`, `BLOCKED`; 503 `AI_UNAVAILABLE` |
@@ -326,10 +326,10 @@ Hai bảng `curriculum_topics`, `heritage_curriculum_topics`: xem [co-so-du-lieu
 
 | Vai trò | Method | Đường dẫn | Kết quả |
 |---|---|---|---|
-| Giáo viên | GET | `/teacher/curriculum-topics?grade=` | 200 `{ items[{ id, subject, grade, groupTitle, title, description, localProvince, heritageCount }] }`: chỉ chủ đề đang dùng, theo khối rồi thứ tự chương trình; `heritageCount` chỉ đếm di sản đang xuất bản; `grade` ngoài 1-12 thì 400 (khối 1-5 hợp lệ nhưng không có chủ đề nào) |
+| Giáo viên | GET | `/teacher/curriculum-topics?grade=&gradeSubjectId=` | 200 `{ items[{ id, subject, grade, groupTitle, title, description, localProvince, heritageCount, gradeSubjectId }] }` (`subject`, `grade` chỉ đọc, lấy từ môn của khối): chỉ chủ đề đang dùng, theo khối rồi thứ tự chương trình; `heritageCount` chỉ đếm di sản đang xuất bản; `grade` ngoài 1-12 thì 400 (khối 1-5 hợp lệ nhưng không có chủ đề nào) |
 | Giáo viên | GET | `/teacher/curriculum-topics/{id}/heritages` | 200 `{ topic, items[thẻ di sản như danh sách công khai] }` (cấp xếp hạng cao trước, rồi theo tên); 404 khi chủ đề ngừng dùng hoặc không có |
-| Quản trị hệ thống | GET | `/admin/curriculum-topics?grade=&includeInactive=` | 200 `{ items[{ ...như trên, sortOrder, sourceUrl, isActive, heritageCount (mọi di sản chưa xóa) }] }` |
-| Quản trị hệ thống | POST, PUT | `/admin/curriculum-topics`, `/admin/curriculum-topics/{id}` | thân `{ subject, grade, groupTitle, title, description?, localProvince, sortOrder, sourceUrl? }`; 201 / 200; 400 theo trường (độ dài theo cột, `grade` 6-12, `sortOrder` 0-1.000.000); 409 trùng (khối, môn, chủ đề lớn, nội dung); 404 |
+| Quản trị hệ thống | GET | `/admin/curriculum-topics?grade=&gradeSubjectId=&includeInactive=` | 200 `{ items[{ ...như trên, sortOrder, sourceUrl, isActive, heritageCount (mọi di sản chưa xóa) }] }` |
+| Quản trị hệ thống | POST, PUT | `/admin/curriculum-topics`, `/admin/curriculum-topics/{id}` | thân `{ gradeSubjectId, groupTitle, title, description?, localProvince, sortOrder, sourceUrl? }` (mã môn của khối lấy từ `GET /grades`); 201 / 200; 400 theo trường (độ dài theo cột, môn của khối phải có, thuộc khối 6-12 và đang dùng, `sortOrder` 0-1.000.000); 409 trùng (môn của khối, chủ đề lớn, nội dung); 404 |
 | Quản trị hệ thống | POST | `/admin/curriculum-topics/{id}/deactivate`, `/activate` | 200 chủ đề sau khi đổi; đổi trạng thái đã có thì không ghi nhật ký |
 | Quản trị hệ thống | GET, PUT | `/admin/curriculum-topics/{id}/heritages` | GET: 200 `{ topic, items[{ id, slug, name, provinceName, status }] }` (mọi di sản chưa xóa, kể cả nháp và đã ẩn). PUT `{ heritageIds[] }` thay toàn bộ danh sách: 0-200 mã, không trùng, di sản chưa xóa (400), trả như GET |
 
@@ -346,3 +346,38 @@ Quy tắc:
 - Đổi dữ liệu nạp sẵn về sau: sửa `seed-data/chu-de-chuong-trinh.json`, sinh khối SQL bằng `scripts/chu-de-chuong-trinh/sinh_sql_chu_de.py` cho một migration mới (migration đã áp dụng không sửa).
 - Kiểm thử: `Unit/CurriculumTopicServiceTests`, `Integration/CurriculumTopicApiTests` (thêm, sửa, trùng, ngừng dùng, dùng lại, thay danh sách di sản, chỉ di sản xuất bản cho giáo viên, chủ đề của bài cùng khối, lọc thư viện, quyền, nhật ký),
   `Integration/CurriculumTopicSqlServerTests` (bảng, CHECK, UNIQUE, khóa ngoại, đúng 40 chủ đề nạp sẵn, liên kết theo slug khi áp migration lên CSDL đã có di sản, truy vấn trên SQL Server).
+
+## 13. Giao bài cho nhiều lớp và kế hoạch dạy học
+
+Bài học viết **một lần cho một môn của một khối** (`gradeSubjectId`; cấp của bài là cấp của khối) rồi **giao cho nhiều lớp** cùng khối. Mỗi lần giao cho một lớp có **mã bài học riêng**,
+giờ mở (`openAt`) và hạn học xong (`dueAt`) riêng. Bài đã giao nằm trong **kế hoạch dạy học** của năm học và môn đó (một kế hoạch cho mỗi cặp, dùng chung trong trường), xếp theo thứ tự;
+bài có thể bật "Phải học xong bài trước". CSDL ở [co-so-du-lieu.md](co-so-du-lieu.md) mục 20.
+
+| Method | Đường dẫn | Nội dung | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| POST | `/teacher/lessons/{lessonId}/assignments` | `{ classIds[] (1-60), openAt?, dueAt? }` | 200 `{ assigned[], assignments[], message }` (`assigned`: các lần giao mới, `assignments`: mọi lớp đã giao bài); lớp đã được giao thì bỏ qua và báo trong `message` | 400 (`classIds`: lớp không có, khác trường, khác khối của bài, không phải lớp mình dạy, thuộc năm học đã đóng; `dueAt` không sau `openAt`); 404; 422 `BLOCKED` (bài chưa xuất bản) |
+| GET | `/teacher/lessons/{lessonId}/assignments` | — | 200 `{ items[{ id, plannedLessonId, teachingPlanId, lessonId, classId, className, grade, schoolYearId, schoolYearName, accessCode, accessPath, openAt, dueAt, assignedBy, assignedByName, assignedAt, notifiedAt, studentCount, openedCount, canManage }] }` | 404 |
+| PUT | `/teacher/lesson-assignments/{id}` | `{ openAt?, dueAt? }` (để trống là bỏ) | 200 một dòng như trên | 400; 404 (không phải lớp mình dạy) |
+| DELETE | `/teacher/lesson-assignments/{id}` | Rút bài khỏi lớp | 200 | 404; 422 `BLOCKED` khi đã có em của lớp mở bài, học xong hoặc làm bài kiểm tra của bài |
+| POST | `/teacher/lesson-assignments/{id}/notify` | `{ message? }` | 200 như thông báo lớp | 404; 422 |
+| GET | `/teacher/teaching-plans?schoolYearId=` | — | 200 `{ items[] }` kế hoạch giáo viên liên quan | — |
+| GET | `/teacher/teaching-plans/find?schoolYearId=&gradeSubjectId=` | — | 200 kế hoạch (`id` null khi chưa có bài nào) | 400; 404 |
+| GET | `/teacher/teaching-plans/{planId}` | — | 200 `{ id, schoolYearId, schoolYearName, schoolYearStatus, gradeSubjectId, grade, subjectName, canEdit, lessons[{ id, lessonId, title, status, teacherId, teacherName, isMine, sortOrder, requiresPrevious, assignments[] }], myClasses[] }` | 404 |
+| PUT | `/teacher/teaching-plans/{planId}/order` | `{ plannedLessonIds[] }` đủ mọi bài của kế hoạch theo thứ tự mới | 200 kế hoạch | 400 (`plannedLessonIds` thiếu hoặc thừa bài); 403 (không có quyền sửa kế hoạch); 404 |
+| PUT | `/teacher/planned-lessons/{id}` | `{ requiresPrevious }` | 200 kế hoạch | 400; 403; 404 |
+| DELETE | `/teacher/planned-lessons/{id}` | Bỏ bài khỏi kế hoạch | 200 kế hoạch | 403; 404; 422 `BLOCKED` khi bài còn giao cho lớp |
+
+Quy tắc:
+
+- Chỉ giao bài **đã xuất bản** của chính mình, cho lớp **cùng trường, đúng khối của bài, thuộc năm học đang mở** và là lớp mình đang dạy (giáo viên chủ nhiệm `classes.teacher_id`; kiểm ở một chỗ `ClassesTaughtBy`).
+  Các lớp thuộc năm học nào thì bài vào kế hoạch của năm học đó (tạo kế hoạch nếu chưa có, bài thêm vào cuối). Mã sinh như mục 4.3 nhưng cho từng lần giao.
+- Rút bài không làm mất kết quả: lớp đã có em mở bài, học xong hoặc làm bài kiểm tra thì từ chối (422), muốn ngừng thì lưu trữ bài.
+- Kế hoạch: mọi giáo viên trong trường xem được; sửa thứ tự, bật "Phải học xong bài trước", bỏ bài khi dạy một lớp cùng khối trong năm học đó hoặc có bài trong kế hoạch.
+- Học sinh: mở bài bằng mã tìm lần giao cho **lớp của em**; chưa tới giờ mở thì 422 `LESSON_NOT_OPEN_YET`
+  ("Bài học chưa mở. Thầy cô hẹn mở bài cho lớp em lúc HH:mm dd/MM/yyyy."); bài yêu cầu học xong bài liền trước mà em chưa xong thì 422 `LESSON_LOCKED`
+  ("Em cần học xong bài "…" trước rồi mới mở được bài này."). Hai lỗi này không tính là nhập sai mã. Bắt đầu bài kiểm tra của bài cũng kiểm như vậy.
+  "Học xong" là đã ghi học xong hoặc đã làm hết bài kiểm tra đã phát hành, hoặc (bài không có bài kiểm tra) đã mở bài.
+- Phản hồi học sinh **chỉ thêm trường**: mở bài có `assignedLessonId`, `dueAt`; trang học và tiến độ có `planLessons[{ lessonId, title, accessCode, sortOrder, requiresPrevious, completed, locked,
+  previousLessonTitle, openAt, dueAt, notOpenYet }]` theo thứ tự kế hoạch (mã chỉ có khi em đã mở bài hoặc học cấp 1); thẻ bài cấp 1 (`classLessons`) có `locked`, `previousLessonTitle`, `notOpenYet` và xếp theo kế hoạch.
+- Bài kiểm tra vẫn gắn bài học; giờ mở, giờ đóng và mã bài kiểm tra vẫn của bài kiểm tra. Danh sách, chi tiết bài kiểm tra có thêm `classes[]`; kết quả bài kiểm tra và gợi ý nhận `classId` tùy chọn;
+  thông báo bài kiểm tra nhận `classId` tùy chọn (trống là mọi lớp mình dạy đã được giao bài).

@@ -75,6 +75,40 @@ public sealed class StudentRulesTests
     public void School_year_is_two_consecutive_years(string? value, bool valid) =>
         Assert.Equal(valid, SchoolYearPolicy.IsSatisfiedBy(value));
 
+    [Fact]
+    public void School_year_dates_default_to_september_fifth_and_may_thirty_first_and_must_stay_inside_the_two_years()
+    {
+        Assert.Equal(2026, SchoolYearPolicy.FirstYearOf("2026-2027"));
+        Assert.Null(SchoolYearPolicy.FirstYearOf("0000-0001"));
+        Assert.Equal((new DateOnly(2026, 9, 5), new DateOnly(2027, 5, 31)), (SchoolYearPolicy.DefaultStartDate(2026), SchoolYearPolicy.DefaultEndDate(2026)));
+        Assert.True(SchoolYearPolicy.DatesFit(2026, new DateOnly(2026, 1, 1), new DateOnly(2027, 12, 31)));
+        Assert.True(SchoolYearPolicy.DatesFit(2026, new DateOnly(2026, 8, 15), new DateOnly(2027, 6, 30)));
+        Assert.False(SchoolYearPolicy.DatesFit(2026, new DateOnly(2025, 12, 31), new DateOnly(2027, 5, 31)));   // bắt đầu ngoài năm đầu
+        Assert.False(SchoolYearPolicy.DatesFit(2026, new DateOnly(2026, 9, 5), new DateOnly(2026, 12, 31)));   // kết thúc ngoài năm sau
+        Assert.False(SchoolYearPolicy.DatesFit(2026, new DateOnly(2026, 9, 5), new DateOnly(2028, 1, 1)));
+    }
+
+    [Theory]
+    [InlineData("2026-07-31", "2025-2026")]
+    [InlineData("2026-08-01", "2026-2027")]
+    [InlineData("2027-01-15", "2026-2027")]
+    [InlineData("2026-12-31", "2026-2027")]
+    public void A_day_from_august_onward_belongs_to_the_new_school_year(string day, string name) =>
+        Assert.Equal(name, SchoolYearPolicy.NameContaining(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture)));
+
+    [Theory]
+    [InlineData(1, GradeSubjectRules.NatureAndSociety)]
+    [InlineData(3, GradeSubjectRules.NatureAndSociety)]
+    [InlineData(4, GradeSubjectRules.HistoryAndGeography)]
+    [InlineData(9, GradeSubjectRules.HistoryAndGeography)]
+    [InlineData(10, GradeSubjectRules.History)]
+    [InlineData(12, GradeSubjectRules.History)]
+    public void Each_grade_has_its_default_subject_in_the_seeded_catalog(int grade, string subject)
+    {
+        Assert.Equal(subject, GradeSubjectRules.DefaultSubjectOf(grade));
+        Assert.Equal($"Khối {grade}", GradeSubjectRules.GradeName(grade));
+    }
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(5, 1)]

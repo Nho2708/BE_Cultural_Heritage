@@ -32,6 +32,8 @@ public sealed record QuestionStatement(string? Text, bool IsTrue);
 /// <see cref="Options"/> đúng 4 phương án.</item>
 /// </list>
 /// <see cref="LevelMin"/>, <see cref="LevelMax"/> để trống thì lấy đủ các cấp dạng câu cho phép.
+/// <see cref="ResourceIds"/>: học liệu (ảnh, âm thanh, video, mô hình 3D) của câu theo thứ tự hiển thị, tối đa 3, lấy từ thư viện học liệu của trường;
+/// học liệu lấy từ di sản phải thuộc di sản của câu. Khi tạo, để trống là không có học liệu; khi sửa, để trống (null) là giữ nguyên học liệu đang gắn, mảng rỗng là gỡ hết.
 /// </summary>
 public sealed record SaveQuestionRequest(
     QuestionType? QuestionType,
@@ -53,7 +55,8 @@ public sealed record SaveQuestionRequest(
     List<QuestionStatement>? Statements = null,
     string? AudioUrl = null,
     string? VideoUrl = null,
-    long? Model3dId = null);
+    long? Model3dId = null,
+    List<long>? ResourceIds = null);
 
 /// <summary>Mô hình 3D của di sản đính kèm câu hỏi (hỗ trợ cả tệp `.glb` và khuôn mẫu Three.js JSON).</summary>
 public sealed record QuestionModel3dDto(
@@ -115,7 +118,11 @@ public sealed record QuestionRowDto(
     bool IsHidden,
     int QuizCount,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt)
+{
+    /// <summary>Số học liệu (ảnh, âm thanh, video, mô hình 3D) gắn vào câu.</summary>
+    public int ResourceCount { get; init; }
+}
 
 public sealed record QuestionPageDto(
     IReadOnlyList<QuestionRowDto> Items,
@@ -167,7 +174,11 @@ public sealed record QuestionDetailDto(
     DateTime? UpdatedAt,
     string? AudioUrl = null,
     string? VideoUrl = null,
-    QuestionModel3dDto? Model3d = null);
+    QuestionModel3dDto? Model3d = null)
+{
+    /// <summary>Học liệu của câu theo thứ tự hiển thị (tối đa 3), kèm nguồn, ghi công, đoạn phát, góc nhìn 3D.</summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.LearningResourceDto> Resources { get; init; } = [];
+}
 
 /// <summary>Hộp tìm kiếm ngân hàng. <see cref="Scope"/> mặc định là câu dùng chung.</summary>
 public sealed record QuestionListQuery(
@@ -262,7 +273,11 @@ public sealed record QuestionPreviewDto(
     IReadOnlyList<string> Statements,
     string? AudioUrl = null,
     string? VideoUrl = null,
-    QuestionModel3dDto? Model3d = null);
+    QuestionModel3dDto? Model3d = null)
+{
+    /// <summary>Học liệu của câu như học sinh thấy (chỉ có khi xem trước câu đã lưu).</summary>
+    public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];
+}
 
 public sealed record QuestionPreviewOptionDto(string? Content, string? ImageUrl);
 
@@ -270,13 +285,15 @@ public sealed record QuestionPreviewOptionDto(string? Content, string? ImageUrl)
 
 /// <summary>
 /// Yêu cầu AI sinh câu từ một bài học (màn hình Sinh và duyệt câu hỏi bằng AI): 1-20 câu, độ khó, các dạng trong dạng dùng được ở cấp của lớp
-/// (để trống thì lấy mọi dạng của cấp, chia đều), và một di sản trong các di sản của bài (để trống thì AI chọn trong các di sản của bài).
+/// (để trống thì lấy mọi dạng của cấp, chia đều). Chọn một di sản (<see cref="HeritageId"/>) hoặc nhiều di sản đã xuất bản (<see cref="HeritageIds"/>);
+/// để trống cả hai thì AI chọn trong các di sản của bài học.
 /// </summary>
 public sealed record GenerateQuestionsRequest(
     int? Count,
     DifficultyLevel? DifficultyLevel,
     List<QuestionType>? Types = null,
-    long? HeritageId = null);
+    long? HeritageId = null,
+    List<long>? HeritageIds = null);
 
 /// <summary>Kết quả một lần sinh: các câu đã vào ngân hàng ở trạng thái chờ duyệt, số câu nhận được, lượt AI còn lại.</summary>
 public sealed record QuestionBatchDto(

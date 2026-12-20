@@ -112,6 +112,34 @@ public static class QuizRules
         return QuizOpenState.OPEN;
     }
 
+    /// <summary>
+    /// Giai đoạn của đợt kiểm tra của một lớp: bài kiểm tra hoặc đợt đã đóng là hết hạn nhận bài; bài Nháp không có giai đoạn; cấp 2, 3 mà đợt chưa đặt đủ
+    /// giờ mở và giờ đóng (lớp vừa được giao bài sau khi phát hành) là chưa mở; còn lại theo giờ của đợt như <see cref="OpenStateOf"/>.
+    /// </summary>
+    public static QuizOpenState SessionStateOf(QuizStatus? quizStatus, QuizSessionStatus sessionStatus, DateTime? openAt, DateTime? closeAt, int level, DateTime now)
+    {
+        if (quizStatus == QuizStatus.CLOSED || sessionStatus == QuizSessionStatus.CLOSED) return QuizOpenState.ENDED;
+        if (quizStatus != QuizStatus.PUBLISHED) return QuizOpenState.NONE;
+        if (NeedsSchedule(level, openAt, closeAt)) return QuizOpenState.NOT_OPEN;
+        return OpenStateOf(quizStatus, openAt, closeAt, now);
+    }
+
+    /// <summary>Đợt của lớp cấp 2, 3 chưa đặt đủ giờ mở và giờ đóng: học sinh chưa làm bài được cho tới khi thầy cô đặt giờ.</summary>
+    public static bool NeedsSchedule(int level, DateTime? openAt, DateTime? closeAt) => RequiresOpenWindow(level) && (openAt is null || closeAt is null);
+
+    /// <summary>
+    /// Giai đoạn chung của bài kiểm tra qua các đợt của các lớp: có lớp đang nhận bài là đang nhận bài; không thì có lớp chưa mở là chưa mở;
+    /// mọi đợt đã hết hạn là hết hạn; bài đã phát hành mà chưa có đợt nào (bài học chưa giao lớp) thì không có giai đoạn.
+    /// </summary>
+    public static QuizOpenState CombinedStateOf(QuizStatus? quizStatus, IReadOnlyCollection<QuizOpenState> sessionStates)
+    {
+        if (quizStatus == QuizStatus.CLOSED) return QuizOpenState.ENDED;
+        if (quizStatus != QuizStatus.PUBLISHED || sessionStates.Count == 0) return QuizOpenState.NONE;
+        if (sessionStates.Contains(QuizOpenState.OPEN)) return QuizOpenState.OPEN;
+        if (sessionStates.Contains(QuizOpenState.NOT_OPEN)) return QuizOpenState.NOT_OPEN;
+        return QuizOpenState.ENDED;
+    }
+
     public static string OpenStateLabel(QuizOpenState state) => state switch
     {
         QuizOpenState.NOT_OPEN => "Chưa tới giờ mở",

@@ -59,7 +59,7 @@ public sealed class TeacherLessonPreviewApiTests(ApiFactory factory) : IClassFix
         var before = await PreviewOkAsync(school.TeacherToken, draft.Id);
 
         var published = (await _k.PublishAsync(school.TeacherToken, draft.Id)).Lesson;
-        var classId = (await factory.WithDbAsync(db => db.Lessons.Where(l => l.Id == draft.Id).Select(l => l.ClassId).SingleAsync()));
+        var classId = (await factory.WithDbAsync(db => db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == draft.Id).Select(a => a.ClassId).SingleAsync()));
         var student = await _k.StudentTokenAsync(school.TeacherToken, classId);
         var seen = (await DiscoveryTestKit.Expect(_k.OpenAsync(student, published.AccessCode!)));
         var after = await PreviewOkAsync(school.TeacherToken, draft.Id);
@@ -142,7 +142,7 @@ public sealed class TeacherLessonPreviewApiTests(ApiFactory factory) : IClassFix
         var (_, otherTeacher) = await _k.Classroom.AnotherTeacherAsync(school);
         var otherSchool = await _k.Classroom.SchoolAsync();
         var student = await _k.StudentTokenAsync(school.TeacherToken,
-            await factory.WithDbAsync(db => db.Lessons.Where(l => l.Id == draft.Id).Select(l => l.ClassId).SingleAsync()));
+            await factory.WithDbAsync(db => db.AssignedLessons.Where(a => a.PlannedLesson!.LessonId == draft.Id).Select(a => a.ClassId).SingleAsync()));
         var admin = await _k.Discovery.Api.AdminTokenAsync();
 
         async Task<HttpStatusCode> StatusAsync(string? token) => (await Http.GetAsync<LessonPreviewDto>(PreviewUrl(draft.Id), token)).Response.StatusCode;

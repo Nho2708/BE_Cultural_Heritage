@@ -17,12 +17,16 @@ namespace DSVHVN.Api.Controllers;
 [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status403Forbidden)]
 public sealed class TeacherCurriculumTopicsController(CurriculumTopicService topics) : ApiControllerBase
 {
-    /// <summary>Chủ đề đang dùng, lọc theo khối (<c>grade</c> 1-12, bỏ trống thì mọi khối), theo thứ tự chương trình; <c>heritageCount</c> chỉ đếm di sản đang xuất bản.</summary>
+    /// <summary>
+    /// Chủ đề đang dùng của môn đang dùng, lọc theo khối (<c>grade</c> 1-12, bỏ trống thì mọi khối) và theo môn của khối (<c>gradeSubjectId</c>),
+    /// theo thứ tự chương trình; <c>heritageCount</c> chỉ đếm di sản đang xuất bản.
+    /// </summary>
     [HttpGet]
     [ProducesResponseType<ApiResponse<TeacherCurriculumTopicListDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<ApiResponse<TeacherCurriculumTopicListDto>>> List([FromQuery] int? grade, CancellationToken ct)
-        => OkEnvelope(await topics.ListForTeacherAsync(CurrentActor, grade, ct));
+    public async Task<ActionResult<ApiResponse<TeacherCurriculumTopicListDto>>> List([FromQuery] int? grade, [FromQuery] int? gradeSubjectId,
+        CancellationToken ct)
+        => OkEnvelope(await topics.ListForTeacherAsync(CurrentActor, grade, ct, gradeSubjectId));
 
     /// <summary>Di sản đang xuất bản của một chủ đề, dạng thẻ như danh sách công khai. 404 khi chủ đề ngừng dùng hoặc không có.</summary>
     [HttpGet("{id:int}/heritages")]
@@ -42,15 +46,20 @@ public sealed class TeacherCurriculumTopicsController(CurriculumTopicService top
 [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status403Forbidden)]
 public sealed class AdminCurriculumTopicsController(CurriculumTopicService topics) : ApiControllerBase
 {
-    /// <summary>Chủ đề theo khối (<c>grade</c>, bỏ trống thì mọi khối); chủ đề ngừng dùng chỉ hiện khi <c>includeInactive</c> = true. <c>heritageCount</c> đếm mọi di sản chưa xóa.</summary>
+    /// <summary>
+    /// Chủ đề theo khối (<c>grade</c>, bỏ trống thì mọi khối) và theo môn của khối (<c>gradeSubjectId</c>); chủ đề ngừng dùng chỉ hiện khi
+    /// <c>includeInactive</c> = true. <c>heritageCount</c> đếm mọi di sản chưa xóa.
+    /// </summary>
     [HttpGet]
     [ProducesResponseType<ApiResponse<AdminCurriculumTopicListDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ApiResponse<AdminCurriculumTopicListDto>>> List(
-        [FromQuery] int? grade, [FromQuery] bool includeInactive, CancellationToken ct)
-        => OkEnvelope(await topics.ListForAdminAsync(CurrentActor, grade, includeInactive, ct));
+        [FromQuery] int? grade, [FromQuery] bool includeInactive, [FromQuery] int? gradeSubjectId, CancellationToken ct)
+        => OkEnvelope(await topics.ListForAdminAsync(CurrentActor, grade, includeInactive, ct, gradeSubjectId));
 
-    /// <summary>Thêm chủ đề (đang dùng, chưa có di sản). Trùng (khối, môn, chủ đề lớn, nội dung) thì 409.</summary>
+    /// <summary>
+    /// Thêm chủ đề (đang dùng, chưa có di sản) vào môn của khối <c>gradeSubjectId</c> (khối 6-12, đang dùng). Trùng (môn của khối, chủ đề lớn, nội dung) thì 409.
+    /// </summary>
     [HttpPost]
     [ProducesResponseType<ApiResponse<AdminCurriculumTopicDto>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]

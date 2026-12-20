@@ -3,6 +3,7 @@ using DSVHVN.Application.Lessons;
 using DSVHVN.Application.Quizzes;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Rules;
+using DSVHVN.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -17,11 +18,19 @@ public sealed class QuizLessonApiTests(ApiFactory factory) : IClassFixture<ApiFa
     private HttpClient Http => _k.Http;
     private const string L = LessonTestKit.Teacher;
 
-    private async Task<DuplicateLessonResultDto> DuplicateAsync(string token, long lessonId, long targetClassId, bool includeQuizzes) =>
-        await DiscoveryTestKit.Expect(Http.PostAsync<DuplicateLessonResultDto>($"{L}/{lessonId}/duplicate", new { targetClassId, includeQuizzes }, token), HttpStatusCode.Created);
+    /// <summary>Nhân bản sang môn nạp sẵn của khối của lớp đích rồi giao bản nháp cho lớp đó (như bài đã chuyển dữ liệu; xuất bản sẽ sinh mã cho lớp).</summary>
+    private async Task<DuplicateLessonResultDto> DuplicateAsync(string token, long lessonId, long targetClassId, bool includeQuizzes)
+    {
+        var gradeSubjectId = await _k.Questions.Lesson.GradeOfAsync(targetClassId);
+        var result = await DiscoveryTestKit.Expect(
+            Http.PostAsync<DuplicateLessonResultDto>($"{L}/{lessonId}/duplicate", new { gradeSubjectId, includeQuizzes }, token), HttpStatusCode.Created);
+        await factory.WithDbAsync(db => TestLessons.AssignAsync(db, result.Lesson.Id, targetClassId));
+        return result;
+    }
 
     private async Task<List<DSVHVN.Domain.Quizzes.Quiz>> QuizzesOfAsync(long lessonId) =>
-        await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(q => q.Questions).Where(q => q.LessonId == lessonId && q.DeletedAt == null)
+        await factory.WithDbAsync(db => db.Quizzes.AsNoTracking().Include(q => q.Questions).Include(q => q.Sessions)
+            .Where(q => q.LessonId == lessonId && q.DeletedAt == null)
             .OrderBy(q => q.Id).ToListAsync());
 
     // ---- Nhân bản bài học kèm bài kiểm tra ----
@@ -36,7 +45,7 @@ public sealed class QuizLessonApiTests(ApiFactory factory) : IClassFixture<ApiFa
         var result = await DuplicateAsync(s.Token, s.LessonId, target.Id, includeQuizzes: false);
 
         Assert.Equal((0, 0, 0), (result.CopiedQuizzes, result.SkippedQuestions, result.Lesson.QuizCount));
-        Assert.Equal($"Đã tạo bài học nháp ở lớp 9A1.", result.Message);
+        Assert.Equal("Đã tạo bài học nháp cho môn Lịch sử và Địa lí khối 9.", result.Message);
         Assert.Empty(await QuizzesOfAsync(result.Lesson.Id));
     }
 
@@ -56,7 +65,7 @@ public sealed class QuizLessonApiTests(ApiFactory factory) : IClassFixture<ApiFa
         var result = await DuplicateAsync(s.Token, s.LessonId, target.Id, includeQuizzes: true);
 
         Assert.Equal((3, 1, 3), (result.CopiedQuizzes, result.SkippedQuestions, result.Lesson.QuizCount));
-        Assert.Equal("Đã tạo bài học nháp ở lớp 9A1. Đã chép 3 bài kiểm tra thành bản nháp; hãy đặt lại giờ mở và giờ đóng. " +
+        Assert.Equal("Đã tạo bài học nháp cho môn Lịch sử và Địa lí khối 9. Đã chép 3 bài kiểm tra thành bản nháp; hãy đặt lại giờ mở và giờ đóng. " +
                      "Bỏ qua 1 câu hỏi đã ẩn hoặc không dùng được ở cấp của lớp.", result.Message);
 
         var copies = await DiscoveryTestKit.Expect(Http.GetAsync<QuizPageDto>($"{QuizTestKit.Quizzes}?lessonId={result.Lesson.Id}", s.Token));
@@ -82,7 +91,8 @@ public sealed class QuizLessonApiTests(ApiFactory factory) : IClassFixture<ApiFa
         // Các bài gốc không đổi.
         var originals = await QuizzesOfAsync(s.LessonId);
         Assert.Equal([QuizStatus.PUBLISHED, QuizStatus.CLOSED, QuizStatus.DRAFT], originals.Select(q => q.Status!.Value));
-        Assert.NotNull(originals[0].OpenAt);
+        Assert.All(originals[0].Sessions, x => Assert.NotNull(x.OpenAt));
+        Assert.NotEmpty(originals[0].Sessions);
         Assert.Equal(4, originals[0].Questions.Count);
         Assert.Equal(draft.Questions.Count, originals[2].Questions.Count);
     }

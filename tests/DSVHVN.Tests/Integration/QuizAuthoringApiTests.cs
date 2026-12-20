@@ -401,31 +401,46 @@ public sealed class QuizAuthoringApiTests(ApiFactory factory) : IClassFixture<Ap
         var oldFlag = await DiscoveryTestKit.Expect(Http.GetAsync<QuizCandidatePageDto>($"{Q}/{quiz.Id}/question-candidates?lessonHeritagesOnly=false&pageSize=100", s.Token));
         Assert.DoesNotContain(otherQuestion.Id, oldFlag.Items.Select(x => x.Question.Id));
 
-        // Chọn một di sản của bài học thì thu hẹp về di sản đó; chọn di sản ngoài bài học thì trang rỗng.
+        // Chọn một di sản của bài học thì thu hẹp về di sản đó; chọn di sản ngoài bài học khi chưa bật includeAllHeritages thì trang rỗng.
         var inside = await DiscoveryTestKit.Expect(Http.GetAsync<QuizCandidatePageDto>($"{Q}/{quiz.Id}/question-candidates?heritageId={s.Heritage.Id}&pageSize=100", s.Token));
         Assert.Contains(mine.Id, inside.Items.Select(x => x.Question.Id));
         var outside = await DiscoveryTestKit.Expect(Http.GetAsync<QuizCandidatePageDto>($"{Q}/{quiz.Id}/question-candidates?heritageId={otherHeritage.Id}&pageSize=100", s.Token));
         Assert.Empty(outside.Items);
         Assert.Equal(0, outside.TotalItems);
+
+        // Bật includeAllHeritages hoặc truyền heritageIds thì chọn được câu từ nhiều di sản khác nhau để làm bài kiểm tra tổng hợp.
+        var allHeritages = await DiscoveryTestKit.Expect(Http.GetAsync<QuizCandidatePageDto>($"{Q}/{quiz.Id}/question-candidates?includeAllHeritages=true&pageSize=100", s.Token));
+        Assert.Contains(mine.Id, allHeritages.Items.Select(x => x.Question.Id));
+        Assert.Contains(otherQuestion.Id, allHeritages.Items.Select(x => x.Question.Id));
+
+        var multiPick = await DiscoveryTestKit.Expect(Http.GetAsync<QuizCandidatePageDto>($"{Q}/{quiz.Id}/question-candidates?heritageIds={s.Heritage.Id}&heritageIds={otherHeritage.Id}&pageSize=100", s.Token));
+        Assert.Contains(mine.Id, multiPick.Items.Select(x => x.Question.Id));
+        Assert.Contains(otherQuestion.Id, multiPick.Items.Select(x => x.Question.Id));
     }
 
     [Fact]
-    public async Task Adding_a_question_about_a_heritage_outside_the_lesson_is_refused_and_adds_nothing()
+    public async Task Questions_from_multiple_published_heritages_can_be_combined_into_one_quiz_while_archived_heritage_is_refused()
     {
         var s = await _k.SetupAsync(2);
         var quiz = await _k.CreateAsync(s);
         var mine = await _k.QuestionAsync(s, QuestionType.SINGLE_CHOICE);
-        var (otherHeritage, otherImages) = await _k.Questions.HeritageAsync("Văn Miếu");
-        var outsider = await _k.Questions.CreateAsync(s.Token, QuestionTestKit.Samples(otherHeritage.Id, otherImages)[QuestionType.SINGLE_CHOICE]);
+        var (secondHeritage, secondImages) = await _k.Questions.HeritageAsync("Văn Miếu");
+        var secondQ = await _k.Questions.CreateAsync(s.Token, QuestionTestKit.Samples(secondHeritage.Id, secondImages)[QuestionType.SINGLE_CHOICE]);
+        var (thirdHeritage, thirdImages) = await _k.Questions.HeritageAsync("Hội An");
+        var thirdQ = await _k.Questions.CreateAsync(s.Token, QuestionTestKit.Samples(thirdHeritage.Id, thirdImages)[QuestionType.SINGLE_CHOICE]);
 
-        var (res, body) = await Http.PostAsync<object>($"{Q}/{quiz.Id}/questions", new { questionIds = new[] { mine.Id, outsider.Id } }, s.Token);
-        AssertFail(res, body, HttpStatusCode.UnprocessableEntity, "QUESTION_OUTSIDE_LESSON_HERITAGE");
-        Assert.Equal("Câu hỏi không thuộc di sản của bài học. Chỉ thêm được câu hỏi về các di sản đã gắn với bài học.", body.Message);
-        Assert.Equal(["questionIds[1]"], body.Errors!.Keys);
-        Assert.Equal(0, (await _k.GetAsync(s.Token, quiz.Id)).QuestionCount);   // câu hợp lệ đi kèm cũng không được thêm
+        // Ghép câu từ 3 di sản khác nhau vào cùng 1 bài kiểm tra tổng hợp.
+        var added = await _k.AddQuestionsAsync(s.Token, quiz.Id, [mine.Id, secondQ.Id, thirdQ.Id]);
+        Assert.Equal(3, added.QuestionCount);
+        Assert.Equal([s.Heritage.Id, secondHeritage.Id, thirdHeritage.Id], added.Questions.Select(x => x.HeritageId).Distinct().Order());
 
-        var added = await _k.AddQuestionsAsync(s.Token, quiz.Id, [mine.Id]);
-        Assert.Equal(1, added.QuestionCount);
+        // Câu thuộc di sản đã ẩn vẫn bị từ chối.
+        var (archivedHeritage, archivedImages) = await _k.Questions.HeritageAsync("Thành Nhà Hồ");
+        var archivedQ = await _k.Questions.CreateAsync(s.Token, QuestionTestKit.Samples(archivedHeritage.Id, archivedImages)[QuestionType.SINGLE_CHOICE]);
+        await _k.Questions.Lesson.ArchiveHeritageAsync(archivedHeritage.Id);
+        var (res, body) = await Http.PostAsync<object>($"{Q}/{quiz.Id}/questions", new { questionIds = new[] { archivedQ.Id } }, s.Token);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, res.StatusCode);
+        Assert.Equal(["questionIds[0]"], body.Errors!.Keys);
     }
 
     [Fact]

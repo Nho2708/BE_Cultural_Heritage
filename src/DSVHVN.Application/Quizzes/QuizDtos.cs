@@ -56,14 +56,16 @@ public sealed record DuplicateQuizRequest(string? Name = null);
 /// <summary>Bộ lọc danh sách bài kiểm tra; <c>GradeSubjectId</c> lọc theo môn của khối của bài học.</summary>
 public sealed record QuizListQuery(long? LessonId, long? ClassId, QuizStatus? Status, string? Keyword, int? Page, int? PageSize, int? GradeSubjectId = null);
 
-/// <summary>Hộp chọn câu từ ngân hàng: luôn chỉ gồm câu của các di sản đã gắn với bài học; <c>HeritageId</c> thu hẹp thêm về một di sản của bài.</summary>
+/// <summary>Hộp chọn câu từ ngân hàng: mặc định lấy câu của các di sản gắn với bài học; truyền <see cref="HeritageIds"/> hoặc bật <see cref="IncludeAllHeritages"/> để chọn câu từ nhiều di sản cho bài kiểm tra tổng hợp.</summary>
 public sealed record QuizCandidateQuery(
     QuestionType? QuestionType,
     DifficultyLevel? DifficultyLevel,
     long? HeritageId,
     string? Keyword,
     int? Page,
-    int? PageSize);
+    int? PageSize,
+    IReadOnlyList<long>? HeritageIds = null,
+    bool IncludeAllHeritages = false);
 
 // ---- Dữ liệu ra ----
 

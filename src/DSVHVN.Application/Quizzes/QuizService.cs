@@ -120,8 +120,21 @@ public sealed class QuizService(
         var questions = db.Questions.AsNoTracking()
             .Where(q => q.DeletedAt == null && q.ReviewStatus == ReviewStatus.APPROVED
                         && q.LevelMin <= levelByte && q.LevelMax >= levelByte && nullableTypes.Contains(q.QuestionType));
-        var lessonHeritages = db.LessonHeritages.Where(lh => lh.LessonId == quiz.LessonId).Select(lh => lh.HeritageId);
-        questions = questions.Where(q => lessonHeritages.Contains(q.HeritageId));
+        if (query.HeritageIds is { Count: > 0 })
+        {
+            var selectedHeritages = query.HeritageIds.Distinct().ToList();
+            questions = questions.Where(q => selectedHeritages.Contains(q.HeritageId)
+                                             && q.Heritage!.DeletedAt == null && q.Heritage.Status == ContentStatus.PUBLISHED);
+        }
+        else if (query.IncludeAllHeritages)
+        {
+            questions = questions.Where(q => q.Heritage!.DeletedAt == null && q.Heritage.Status == ContentStatus.PUBLISHED);
+        }
+        else
+        {
+            var lessonHeritages = db.LessonHeritages.Where(lh => lh.LessonId == quiz.LessonId).Select(lh => lh.HeritageId);
+            questions = questions.Where(q => lessonHeritages.Contains(q.HeritageId));
+        }
         questions = QuestionService.ApplyFilters(questions,
             new QuestionListQuery(QuestionType: query.QuestionType, DifficultyLevel: query.DifficultyLevel, HeritageId: query.HeritageId, Keyword: query.Keyword));
 
@@ -278,7 +291,10 @@ public sealed class QuizService(
                     $"Bài kiểm tra có tối đa {QuizRules.MaxQuestions} câu, hiện có {already.Count} câu."));
 
             var found = await db.Questions.Where(q => ids.Contains(q.Id)).ToDictionaryAsync(q => q.Id, ct);
-            var lessonHeritageIds = (await db.LessonHeritages.Where(lh => lh.LessonId == quiz.LessonId).Select(lh => lh.HeritageId).ToListAsync(ct)).ToHashSet();
+            var candidateHeritageIds = found.Values.Select(q => q.HeritageId).Distinct().ToList();
+            var publishedHeritageIds = (await db.Heritages.AsNoTracking()
+                .Where(h => candidateHeritageIds.Contains(h.Id) && h.DeletedAt == null && h.Status == ContentStatus.PUBLISHED)
+                .Select(h => h.Id).ToListAsync(ct)).ToHashSet();
             var invalid = new Dictionary<string, string>();
             var outside = new Dictionary<string, string>();
             var mismatched = new Dictionary<string, string>();
@@ -289,15 +305,15 @@ public sealed class QuizService(
                     invalid[field] = Messages.Invalid("Câu hỏi", "chỉ chọn được câu đã duyệt trong ngân hàng").Text;
                 else if (already.Contains(ids[i]))
                     invalid[field] = Messages.Invalid("Câu hỏi", "đã có trong bài kiểm tra").Text;
-                else if (!lessonHeritageIds.Contains(question.HeritageId))
-                    outside[field] = Messages.QuestionOutsideLessonHeritage.Text;
+                else if (!publishedHeritageIds.Contains(question.HeritageId))
+                    outside[field] = Messages.Invalid("Di sản của câu hỏi", "chỉ thêm được câu hỏi về di sản đang xuất bản").Text;
                 else if (!QuizRules.QuestionFitsLevel(question.QuestionType, question.LevelMin, question.LevelMax, level))
                     mismatched[field] = Messages.QuestionLevelMismatch(QuestionTypes.NameOf(question.QuestionType), level).Text;
             }
             if (invalid.Count > 0)
                 throw new AppException(400, new AppMessage(MessageCodes.Invalid, invalid.Values.First()), invalid.Concat(mismatched).ToDictionary(x => x.Key, x => x.Value));
             if (outside.Count > 0)
-                throw new AppException(422, Messages.QuestionOutsideLessonHeritage, outside);
+                throw new AppException(422, new AppMessage(MessageCodes.Invalid, outside.Values.First()), outside);
             if (mismatched.Count > 0)
                 throw new AppException(422, new AppMessage(MessageCodes.QuestionLevelMismatch, mismatched.Values.First()), mismatched);
 

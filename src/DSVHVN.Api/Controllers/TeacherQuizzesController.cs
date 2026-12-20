@@ -93,22 +93,22 @@ public sealed class TeacherQuizzesController(QuizService quizzes, StudentNotific
     }
 
     /// <summary>
-    /// Hộp "Chọn câu từ ngân hàng": câu đã duyệt, chưa xóa, dùng chung mọi trường, chỉ câu có dạng và cấp dùng được ở cấp của lớp. Luôn chỉ gồm câu về các di sản đã gắn với bài học
-    /// (<c>heritageId</c> không phải di sản của bài thì trả trang rỗng); lọc thêm dạng câu, độ khó, di sản, từ khóa. Câu đã có trong bài có <c>inQuiz</c> = true.
+    /// Hộp "Chọn câu từ ngân hàng": câu đã duyệt, chưa xóa, dùng chung mọi trường, chỉ câu có dạng và cấp dùng được ở cấp của lớp. Mặc định lấy câu của các di sản đã gắn với bài học;
+    /// truyền <c>heritageIds</c> hoặc bật <c>includeAllHeritages=true</c> để lọc câu từ nhiều di sản cho bài kiểm tra tổng hợp. Câu đã có trong bài có <c>inQuiz</c> = true.
     /// </summary>
     [HttpGet("{quizId:long}/question-candidates")]
     [ProducesResponseType<ApiResponse<QuizCandidatePageDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ApiResponse<QuizCandidatePageDto>>> Candidates(
         long quizId, [FromQuery] QuestionType? questionType, [FromQuery] DifficultyLevel? difficultyLevel, [FromQuery] long? heritageId,
+        [FromQuery] long[]? heritageIds, [FromQuery] bool includeAllHeritages,
         [FromQuery] string? keyword, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct)
         => OkEnvelope(await quizzes.CandidatesAsync(CurrentActor, quizId,
-            new QuizCandidateQuery(questionType, difficultyLevel, heritageId, keyword, page, pageSize), ct));
+            new QuizCandidateQuery(questionType, difficultyLevel, heritageId, keyword, page, pageSize, heritageIds, includeAllHeritages), ct));
 
     /// <summary>
-    /// Thêm câu từ ngân hàng vào cuối bài Nháp, mỗi câu <c>point</c> điểm (mặc định 1, bước 0,25, tối đa 100). Chỉ nhận câu đã duyệt, chưa xóa, về di sản đã gắn với bài học,
-    /// có dạng và cấp dùng được ở cấp của lớp, chưa có trong bài; tối đa 50 câu. Một câu sai thì không thêm câu nào (400 với câu không chọn được,
-    /// 422 với câu về di sản ngoài bài học hoặc không hợp cấp của lớp).
+    /// Thêm câu từ ngân hàng vào cuối bài Nháp, mỗi câu <c>point</c> điểm (mặc định 1, bước 0,25, tối đa 100). Chỉ nhận câu đã duyệt, chưa xóa, thuộc di sản đang xuất bản,
+    /// có dạng và cấp dùng được ở cấp của lớp, chưa có trong bài; tối đa 50 câu (cho phép ghép câu từ nhiều di sản khác nhau để tạo bài kiểm tra tổng hợp).
     /// </summary>
     [HttpPost("{quizId:long}/questions")]
     [ProducesResponseType<ApiResponse<QuizDetailDto>>(StatusCodes.Status200OK)]

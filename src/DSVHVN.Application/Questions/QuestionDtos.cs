@@ -266,13 +266,15 @@ public sealed record QuestionPreviewOptionDto(string? Content, string? ImageUrl)
 
 /// <summary>
 /// Yêu cầu AI sinh câu từ một bài học (màn hình Sinh và duyệt câu hỏi bằng AI): 1-20 câu, độ khó, các dạng trong dạng dùng được ở cấp của lớp
-/// (để trống thì lấy mọi dạng của cấp, chia đều), và một di sản trong các di sản của bài (để trống thì AI chọn trong các di sản của bài).
+/// (để trống thì lấy mọi dạng của cấp, chia đều). Chọn một di sản (<see cref="HeritageId"/>) hoặc nhiều di sản đã xuất bản (<see cref="HeritageIds"/>);
+/// để trống cả hai thì AI chọn trong các di sản của bài học.
 /// </summary>
 public sealed record GenerateQuestionsRequest(
     int? Count,
     DifficultyLevel? DifficultyLevel,
     List<QuestionType>? Types = null,
-    long? HeritageId = null);
+    long? HeritageId = null,
+    List<long>? HeritageIds = null);
 
 /// <summary>Kết quả một lần sinh: các câu đã vào ngân hàng ở trạng thái chờ duyệt, số câu nhận được, lượt AI còn lại.</summary>
 public sealed record QuestionBatchDto(

@@ -53,7 +53,20 @@ public sealed record SaveQuestionRequest(
     List<QuestionBlank>? Blanks = null,
     List<string>? Distractors = null,
     List<QuestionStatement>? Statements = null,
+    string? AudioUrl = null,
+    string? VideoUrl = null,
+    long? Model3dId = null,
     List<long>? ResourceIds = null);
+
+/// <summary>Mô hình 3D của di sản đính kèm câu hỏi (hỗ trợ cả tệp `.glb` và khuôn mẫu Three.js JSON).</summary>
+public sealed record QuestionModel3dDto(
+    long Id,
+    string? Title,
+    string FileUrl,
+    ModelFormat FileFormat,
+    string? SceneConfigJson,
+    string? PosterUrl,
+    string? Credit);
 
 /// <summary>Ảnh dùng trong câu kèm ghi công (mọi ảnh của câu là ảnh trong thư viện của di sản được gắn).</summary>
 public sealed record QuestionImageDto(string Url, string? Caption, string? Credit);
@@ -158,7 +171,10 @@ public sealed record QuestionDetailDto(
     int QuizCount,
     QuestionAccessDto Access,
     DateTime? CreatedAt,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    string? AudioUrl = null,
+    string? VideoUrl = null,
+    QuestionModel3dDto? Model3d = null)
 {
     /// <summary>Học liệu của câu theo thứ tự hiển thị (tối đa 3), kèm nguồn, ghi công, đoạn phát, góc nhìn 3D.</summary>
     public IReadOnlyList<DSVHVN.Application.Resources.LearningResourceDto> Resources { get; init; } = [];
@@ -254,7 +270,10 @@ public sealed record QuestionPreviewDto(
     IReadOnlyList<string> Items,
     int BlankCount,
     IReadOnlyList<string> WordBank,
-    IReadOnlyList<string> Statements)
+    IReadOnlyList<string> Statements,
+    string? AudioUrl = null,
+    string? VideoUrl = null,
+    QuestionModel3dDto? Model3d = null)
 {
     /// <summary>Học liệu của câu như học sinh thấy (chỉ có khi xem trước câu đã lưu).</summary>
     public IReadOnlyList<DSVHVN.Application.Resources.StudentResourceDto> Resources { get; init; } = [];

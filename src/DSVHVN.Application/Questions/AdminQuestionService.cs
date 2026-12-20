@@ -166,7 +166,7 @@ public sealed class AdminQuestionService(IAppDbContext db, QuestionPresenter pre
 
     private async Task<Question> FindAsync(long id, string action, bool tracking, CancellationToken ct)
     {
-        var query = db.Questions.Include(q => q.Answers).Include(q => q.Heritage).Include(q => q.Reviewer)
+        var query = db.Questions.Include(q => q.Answers).Include(q => q.Heritage).Include(q => q.HeritageModel).Include(q => q.Reviewer)
             .Include(q => q.Creator!).ThenInclude(u => u.Organization).AsQueryable();
         if (!tracking) query = query.AsNoTracking();
         return await query.SingleOrDefaultAsync(q => q.Id == id && q.DeletedAt == null

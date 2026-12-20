@@ -1,5 +1,6 @@
 using DSVHVN.Application.Common;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Questions;
 using DSVHVN.Domain.Rules;
 
@@ -34,7 +35,8 @@ public static class QuestionBuilder
 {
     /// <param name="request">Nội dung gửi lên.</param>
     /// <param name="libraryImageUrls">Đường dẫn các ảnh trong thư viện của di sản được gắn; mọi ảnh dùng trong câu phải nằm trong tập này.</param>
-    public static QuestionBuildResult Build(SaveQuestionRequest request, IReadOnlySet<string> libraryImageUrls)
+    /// <param name="selectedModel">Mô hình 3D đang xuất bản của di sản (khi <see cref="SaveQuestionRequest.Model3dId"/> được chọn).</param>
+    public static QuestionBuildResult Build(SaveQuestionRequest request, IReadOnlySet<string> libraryImageUrls, HeritageModel? selectedModel = null)
     {
         var errors = new List<KeyValuePair<string, AppMessage>>();
         void Fail(string field, AppMessage message) => errors.Add(new(field, message));
@@ -82,6 +84,23 @@ public static class QuestionBuilder
             LevelMin = (byte)Math.Clamp(levelMin, 1, 3),
             LevelMax = (byte)Math.Clamp(levelMax, 1, 3),
         };
+        if (Clean(request.ImageUrl) is { } commonImage)
+            q.ImageUrl = CheckImage("imageUrl", commonImage, libraryImageUrls, Fail);
+        if (Clean(request.AudioUrl) is { } audioUrl)
+            q.AudioUrl = CheckMediaUrl("audioUrl", "Âm thanh", audioUrl, Fail);
+        if (Clean(request.VideoUrl) is { } videoUrl)
+            q.VideoUrl = CheckMediaUrl("videoUrl", "Video", videoUrl, Fail);
+        if (request.Model3dId is { } modelId)
+        {
+            if (modelId <= 0 || selectedModel is null || selectedModel.Id != modelId || selectedModel.DeletedAt is not null
+                || selectedModel.Status != ContentStatus.PUBLISHED || selectedModel.HeritageId != q.HeritageId)
+                Invalid("model3dId", "Mô hình 3D", "phải là mô hình 3D đang xuất bản của di sản được gắn");
+            else
+            {
+                q.HeritageModelId = selectedModel.Id;
+                q.HeritageModel = selectedModel;
+            }
+        }
         var rows = new List<Answer>();
 
         // ---- Theo dạng ----
@@ -112,9 +131,7 @@ public static class QuestionBuilder
                     rows.Add(Row(QuestionRules.TrueFalseOptions[0], 1, isTrue));
                     rows.Add(Row(QuestionRules.TrueFalseOptions[1], 2, !isTrue));
                 }
-                var image = Clean(request.ImageUrl);
-                if (image is not null) q.ImageUrl = CheckImage("imageUrl", image, libraryImageUrls, Fail);
-                else if (q.LevelMin == 1) Required("imageUrl", "hình của câu Đúng/Sai (câu dùng được ở cấp 1 phải có hình)");
+                if (q.ImageUrl is null && q.LevelMin == 1) Required("imageUrl", "hình của câu Đúng/Sai (câu dùng được ở cấp 1 phải có hình)");
                 break;
 
             case QuestionType.IMAGE_CHOICE:
@@ -430,6 +447,24 @@ public static class QuestionBuilder
         if (!library.Contains(url))
         {
             fail(field, Messages.Invalid("Hình", "phải là ảnh trong thư viện ảnh của di sản được gắn"));
+            return null;
+        }
+        return url;
+    }
+
+    private static string? CheckMediaUrl(string field, string label, string url, Action<string, AppMessage> fail)
+    {
+        if (url.Length > QuestionRules.UrlMaxLength)
+        {
+            fail(field, Messages.Invalid(label, $"đường dẫn tối đa {QuestionRules.UrlMaxLength} ký tự"));
+            return null;
+        }
+        var isStoredFile = url.StartsWith("/files/", StringComparison.Ordinal);
+        var isHttp = Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        if (!isStoredFile && !isHttp)
+        {
+            fail(field, Messages.Invalid(label, "phải là đường dẫn http(s) hợp lệ hoặc tệp trong kho"));
             return null;
         }
         return url;

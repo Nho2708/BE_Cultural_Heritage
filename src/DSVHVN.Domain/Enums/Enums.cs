@@ -70,6 +70,7 @@ public enum AiTaskType
     HERITAGE_TRANSLATION,
     HERITAGE_SUMMARY,
     LESSON_SECTION_REWRITE,
+    MODEL_3D_GENERATION,
 }
 
 /// <summary>

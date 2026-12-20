@@ -28,6 +28,7 @@ public static partial class HeritageModelRules
         ["lake-tower"] = "Tháp giữa hồ",
         ["pagoda-tower"] = "Tháp chùa",
         ["communal-house"] = "Đình làng",
+        ["custom-scene"] = "Cảnh dựng riêng",
     };
 
     /// <summary>Kiểm tra JSON cấu hình Three.js hợp lệ và trả về mã khuôn mẫu (<c>template</c>), hoặc null nếu không hợp lệ.</summary>

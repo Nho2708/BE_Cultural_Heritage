@@ -1,5 +1,6 @@
 using DSVHVN.Application.Questions;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Rules;
 using DSVHVN.Tests.Support;
 
@@ -342,5 +343,56 @@ public sealed class QuestionBuilderTests
         var exception = result.ToException();
         Assert.Equal(400, exception.StatusCode);
         Assert.Equal(result.ErrorTexts, exception.Errors);
+    }
+
+    // ---- Đa phương tiện cho câu hỏi (ảnh mọi dạng, âm thanh, video, mô hình 3D) ----
+
+    [Fact]
+    public void Any_type_accepts_library_image_valid_audio_video_and_published_heritage_model()
+    {
+        var model = new HeritageModel
+        {
+            Id = 77,
+            HeritageId = 1,
+            Title = "Khuê Văn Các",
+            FileUrl = "threejs://stele-pavilion",
+            FileFormat = ModelFormat.THREEJS,
+            SceneConfigJson = "{\"template\":\"stele-pavilion\"}",
+            Status = ContentStatus.PUBLISHED,
+        };
+        var req = QuestionSamples.SingleChoice(1) with
+        {
+            ImageUrl = QuestionSamples.ImageA,
+            AudioUrl = "/files/audio/nha-nhac.mp3",
+            VideoUrl = "https://cdn.example.com/hue.mp4",
+            Model3dId = 77,
+        };
+
+        var result = QuestionBuilder.Build(req, QuestionSamples.Library, model);
+        Assert.True(result.IsValid, string.Join("; ", result.ErrorTexts));
+        Assert.Equal(QuestionSamples.ImageA, result.Question!.ImageUrl);
+        Assert.Equal("/files/audio/nha-nhac.mp3", result.Question.AudioUrl);
+        Assert.Equal("https://cdn.example.com/hue.mp4", result.Question.VideoUrl);
+        Assert.Equal(77L, result.Question.HeritageModelId);
+    }
+
+    [Fact]
+    public void Invalid_media_urls_or_unowned_model_are_rejected_with_field_errors()
+    {
+        var otherHeritageModel = new HeritageModel { Id = 88, HeritageId = 999, Status = ContentStatus.PUBLISHED };
+        var result = QuestionBuilder.Build(
+            QuestionSamples.SingleChoice(1) with
+            {
+                AudioUrl = "javascript:alert(1)",
+                VideoUrl = "ftp://cdn.example.com/video.mp4",
+                Model3dId = 88,
+            },
+            QuestionSamples.Library,
+            otherHeritageModel);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("audioUrl", result.ErrorTexts.Keys);
+        Assert.Contains("videoUrl", result.ErrorTexts.Keys);
+        Assert.Contains("model3dId", result.ErrorTexts.Keys);
     }
 }

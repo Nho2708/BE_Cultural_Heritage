@@ -4,6 +4,7 @@ using DSVHVN.Application.Common;
 using DSVHVN.Application.Lessons;
 using DSVHVN.Application.Questions;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Heritages;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Tests.Integration;
@@ -241,5 +242,48 @@ public sealed class AttemptStartApiTests(ApiFactory factory) : IClassFixture<Api
         Assert.Equal((false, (int?)null), (attempt.ShowsClock, attempt.TimeLimitMinutes));
         Assert.True(Math.Abs((attempt.Deadline!.Value - q.Detail.CloseAt!.Value).TotalMinutes) < 190);   // giờ đóng đã được đặt lại bằng CSDL: sau 3 giờ
         Assert.NotNull(attempt.RemainingSeconds);
+    }
+
+    [Fact]
+    public async Task Multimedia_fields_on_questions_are_returned_when_taking_and_reviewing_a_quiz()
+    {
+        var q = await _k.OpenQuizAsync(2, types: [QuestionType.SINGLE_CHOICE]);
+        var targetQuestion = q.Questions.Single();
+        var modelId = await factory.WithDbAsync(async db =>
+        {
+            var m = new HeritageModel
+            {
+                HeritageId = targetQuestion.HeritageId,
+                Title = "Nhà bia Văn Miếu",
+                FileUrl = "threejs://stele-pavilion",
+                FileFormat = ModelFormat.THREEJS,
+                SceneConfigJson = "{\"template\":\"stele-pavilion\"}",
+                FileSizeBytes = 1024,
+                LicenseName = "CC0",
+                Author = "Nhóm DSVHVN",
+                Credit = "Nhóm DSVHVN · CC0",
+                Status = ContentStatus.PUBLISHED,
+            };
+            db.HeritageModels.Add(m);
+            await db.SaveChangesAsync();
+
+            var entity = await db.Questions.SingleAsync(x => x.Id == targetQuestion.Id);
+            entity.ImageUrl = q.Setup.Images[0];
+            entity.AudioUrl = "/files/audio/van-mieu.mp3";
+            entity.VideoUrl = "https://cdn.example.com/van-mieu.mp4";
+            entity.HeritageModelId = m.Id;
+            await db.SaveChangesAsync();
+            return m.Id;
+        });
+
+        var attempt = await _k.StartAsync(q.StudentToken, q.Id);
+        var loaded = Assert.Single(attempt.Questions);
+        Assert.Equal((q.Setup.Images[0], "/files/audio/van-mieu.mp3", "https://cdn.example.com/van-mieu.mp4", (long?)modelId, (ModelFormat?)ModelFormat.THREEJS),
+            (loaded.ImageUrl, loaded.AudioUrl, loaded.VideoUrl, loaded.Model3d?.Id, loaded.Model3d?.FileFormat));
+
+        var result = await _k.SubmitAsync(q.StudentToken, attempt.Id);
+        var reviewed = Assert.Single(result.Questions!).Question;
+        Assert.Equal(("/files/audio/van-mieu.mp3", "https://cdn.example.com/van-mieu.mp4", (long?)modelId),
+            (reviewed.AudioUrl, reviewed.VideoUrl, reviewed.Model3d?.Id));
     }
 }

@@ -2733,9 +2733,9 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_ai_generations_status", "[status] IN ('PROCESSING', 'SUCCEEDED', 'FAILED')");
 
-                            t.HasCheckConstraint("CK_ai_generations_subject", "([lesson_id] IS NOT NULL AND [heritage_id] IS NULL AND [task_type] IN ('LESSON_SUMMARY', 'QUIZ_GENERATION', 'LESSON_SECTION_REWRITE')) OR ([lesson_id] IS NULL AND [heritage_id] IS NOT NULL AND [task_type] IN ('HERITAGE_TRANSLATION', 'HERITAGE_SUMMARY'))");
+                            t.HasCheckConstraint("CK_ai_generations_subject", "([lesson_id] IS NOT NULL AND [heritage_id] IS NULL AND [task_type] IN ('LESSON_SUMMARY', 'QUIZ_GENERATION', 'LESSON_SECTION_REWRITE')) OR ([lesson_id] IS NULL AND [heritage_id] IS NOT NULL AND [task_type] IN ('HERITAGE_TRANSLATION', 'HERITAGE_SUMMARY', 'MODEL_3D_GENERATION'))");
 
-                            t.HasCheckConstraint("CK_ai_generations_task_type", "[task_type] IN ('LESSON_SUMMARY', 'QUIZ_GENERATION', 'HERITAGE_TRANSLATION', 'HERITAGE_SUMMARY', 'LESSON_SECTION_REWRITE')");
+                            t.HasCheckConstraint("CK_ai_generations_task_type", "[task_type] IN ('LESSON_SUMMARY', 'QUIZ_GENERATION', 'HERITAGE_TRANSLATION', 'HERITAGE_SUMMARY', 'LESSON_SECTION_REWRITE', 'MODEL_3D_GENERATION')");
                         });
                 });
 
@@ -3380,6 +3380,11 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("ai_generation_id");
 
+                    b.Property<string>("AudioUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("audio_url");
+
                     b.Property<string>("Content")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("content");
@@ -3411,6 +3416,10 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Property<long>("HeritageId")
                         .HasColumnType("bigint")
                         .HasColumnName("heritage_id");
+
+                    b.Property<long?>("HeritageModelId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("heritage_model_id");
 
                     b.Property<string>("ImageUrl")
                         .HasMaxLength(500)
@@ -3468,6 +3477,11 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("VideoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("video_url");
+
                     b.HasKey("Id")
                         .HasName("PK_questions");
 
@@ -3476,6 +3490,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("HeritageId");
+
+                    b.HasIndex("HeritageModelId");
 
                     b.HasIndex("ReviewedBy");
 
@@ -5083,6 +5099,12 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_questions_heritage_id");
 
+                    b.HasOne("DSVHVN.Domain.Heritages.HeritageModel", "HeritageModel")
+                        .WithMany()
+                        .HasForeignKey("HeritageModelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_questions_heritage_model_id");
+
                     b.HasOne("DSVHVN.Domain.Identity.User", "Reviewer")
                         .WithMany()
                         .HasForeignKey("ReviewedBy")
@@ -5094,6 +5116,8 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Creator");
 
                     b.Navigation("Heritage");
+
+                    b.Navigation("HeritageModel");
 
                     b.Navigation("Reviewer");
                 });

@@ -24,6 +24,8 @@ internal sealed class QuestionConfiguration : IEntityTypeConfiguration<Question>
         b.Property(x => x.Content);
         b.Property(x => x.QuestionType).AsEnumText();
         b.Property(x => x.ImageUrl).HasMaxLength(500);
+        b.Property(x => x.AudioUrl).HasMaxLength(500);
+        b.Property(x => x.VideoUrl).HasMaxLength(500);
         b.Property(x => x.Passage);
         b.Property(x => x.PassageSource).HasMaxLength(500);
         b.Property(x => x.LevelMin).IsRequired().HasDefaultValue((byte)1).ValueGeneratedNever();
@@ -34,6 +36,7 @@ internal sealed class QuestionConfiguration : IEntityTypeConfiguration<Question>
         b.Property(x => x.ReviewStatus).AsEnumText();
 
         b.HasOne(x => x.Heritage).WithMany().HasForeignKey(x => x.HeritageId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.HeritageModel).WithMany().HasForeignKey(x => x.HeritageModelId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Creator).WithMany().HasForeignKey(x => x.CreatedBy).IsRequired().OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.AiGeneration).WithMany().HasForeignKey(x => x.AiGenerationId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Reviewer).WithMany().HasForeignKey(x => x.ReviewedBy).OnDelete(DeleteBehavior.Restrict);

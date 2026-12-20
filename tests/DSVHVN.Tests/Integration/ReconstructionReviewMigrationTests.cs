@@ -16,6 +16,8 @@ public sealed class ReconstructionReviewMigrationTests
     private const string OnProduction = "20261208040444_BoChuDeChuongTrinhTieuHoc";
     private const string LastCouncil = "20261216172113_ThamDinhSuKienVaHoSoDung3D";
     private const string ThreeJs = "20261217105821_AddThreeJsHeritageModels";
+    private const string Review = "20261217143324_NguoiDuyetHoSoVaMoHinhKhuonMau";
+    private const string LatestOnProduction = "20261220041227_AddModel3dAiGenerationTask";
     private const string SceneJson = """{"template":"stele-pavilion","mai":"hai tầng"}""";
 
     private sealed class Database : IAsyncDisposable
@@ -58,10 +60,12 @@ public sealed class ReconstructionReviewMigrationTests
     {
         await using var d = new Database();
         await d.Migrator.MigrateAsync(OnProduction);
-        // Máy chủ thật: chỉ migration mô hình Three.js được áp thêm, ngay trên CSDL chưa có năm migration của đợt góp ý hội đồng.
+        // Máy chủ thật: các migration mô hình Three.js, câu hỏi đa phương tiện và AI dựng 3D được áp thêm, trên CSDL chưa có sáu migration của đợt góp ý hội đồng.
         await d.RunAsync(d.Migrator.GenerateScript(LastCouncil, ThreeJs));
+        await d.RunAsync(d.Migrator.GenerateScript(Review, LatestOnProduction));
         Assert.Equal(5 + 1, (await d.Db.Database.GetPendingMigrationsAsync()).Count());
         Assert.Contains(ThreeJs, await d.Db.Database.GetAppliedMigrationsAsync());
+        Assert.Contains(LatestOnProduction, await d.Db.Database.GetAppliedMigrationsAsync());
 
         await d.RunAsync($$"""
             INSERT INTO organizations (name) VALUES (N'Trường A');

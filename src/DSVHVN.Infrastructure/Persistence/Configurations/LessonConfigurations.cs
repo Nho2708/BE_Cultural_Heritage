@@ -117,7 +117,7 @@ internal sealed class AiGenerationConfiguration : IEntityTypeConfiguration<AiGen
             t.HasEnumCheck<AiGeneration, AiTaskStatus>("ai_generations", "status");
             t.HasCheckConstraint("CK_ai_generations_subject",
                 "([lesson_id] IS NOT NULL AND [heritage_id] IS NULL AND [task_type] IN ('LESSON_SUMMARY', 'QUIZ_GENERATION', 'LESSON_SECTION_REWRITE')) " +
-                "OR ([lesson_id] IS NULL AND [heritage_id] IS NOT NULL AND [task_type] IN ('HERITAGE_TRANSLATION', 'HERITAGE_SUMMARY'))");
+                "OR ([lesson_id] IS NULL AND [heritage_id] IS NOT NULL AND [task_type] IN ('HERITAGE_TRANSLATION', 'HERITAGE_SUMMARY', 'MODEL_3D_GENERATION'))");
         });
         // LESSON_SECTION_REWRITE dài 22 ký tự nên cột rộng hơn 20 của các cột enum khác.
         b.Property(x => x.TaskType).AsEnumText(30);

@@ -1,4 +1,5 @@
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Questions;
 using DSVHVN.Domain.Rules;
 
@@ -62,8 +63,15 @@ public sealed record QuestionShape(
             q.QuestionType, q.HeritageId, q.Content, q.Explanation, q.DifficultyLevel, q.LevelMin, q.LevelMax, q.ImageUrl, q.Passage,
             q.PassageSource, shape.AnswerIsTrue,
             q.QuestionType == QuestionType.TRUE_FALSE ? null : shape.Options.ToList(),
-            shape.Pairs.ToList(), shape.Steps.ToList(), shape.Blanks.ToList(), shape.Distractors.ToList(), shape.Statements.ToList());
+            shape.Pairs.ToList(), shape.Steps.ToList(), shape.Blanks.ToList(), shape.Distractors.ToList(), shape.Statements.ToList(),
+            AudioUrl: q.AudioUrl, VideoUrl: q.VideoUrl, Model3dId: q.HeritageModelId);
     }
+
+    /// <summary>Chuyển thực thể mô hình 3D đang xuất bản sang DTO đính kèm câu hỏi.</summary>
+    public static QuestionModel3dDto? Model3dOf(HeritageModel? model) =>
+        model is { DeletedAt: null, Status: ContentStatus.PUBLISHED }
+            ? new QuestionModel3dDto(model.Id, model.Title, model.FileUrl, model.FileFormat, model.SceneConfigJson, model.PosterUrl, model.Credit)
+            : null;
 
     /// <summary>Đường dẫn mọi ảnh câu đang dùng (hình của câu, thẻ hình, vế trái hình).</summary>
     public static IReadOnlyList<string> ImageUrlsOf(Question q) =>
@@ -96,7 +104,8 @@ public static class QuestionPreviewBuilder
 
         return new QuestionPreviewDto(
             level, LayoutOf(level), level == 1, type, QuestionTypes.NameOf(type), q.Content ?? string.Empty, q.ImageUrl, q.Passage, q.PassageSource,
-            options, lefts, rights, items, blankCount, Shuffle(shape.WordBank.ToList(), random), shape.Statements.Select(s => s.Text ?? string.Empty).ToList());
+            options, lefts, rights, items, blankCount, Shuffle(shape.WordBank.ToList(), random), shape.Statements.Select(s => s.Text ?? string.Empty).ToList(),
+            AudioUrl: q.AudioUrl, VideoUrl: q.VideoUrl, Model3d: QuestionShape.Model3dOf(q.HeritageModel));
     }
 
     /// <summary>Cấp 1 thẻ lớn và đọc to lời câu; cấp 2 chuẩn; cấp 3 gọn, tối ưu đọc nhiều chữ.</summary>

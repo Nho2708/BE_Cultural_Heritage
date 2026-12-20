@@ -29,8 +29,18 @@ public class Question : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     public QuestionType? QuestionType { get; set; }
 
-    /// <summary>Hình minh họa của câu (Đúng/Sai có hình, câu hỏi về hình); phải là ảnh trong thư viện của di sản được gắn. NULL nếu không có.</summary>
+    /// <summary>Hình minh họa của câu (hỗ trợ mọi dạng câu; phải là ảnh trong thư viện của di sản được gắn). NULL nếu không có.</summary>
     public string? ImageUrl { get; set; }
+
+    /// <summary>Đường dẫn âm thanh minh họa (MP3/WAV) gắn kèm câu hỏi. NULL nếu không có.</summary>
+    public string? AudioUrl { get; set; }
+
+    /// <summary>Đường dẫn video tư liệu (MP4/WebM) gắn kèm câu hỏi. NULL nếu không có.</summary>
+    public string? VideoUrl { get; set; }
+
+    /// <summary>Mô hình 3D (.glb hoặc Three.js) của di sản gắn kèm câu hỏi. NULL nếu không có.</summary>
+    public long? HeritageModelId { get; set; }
+    public HeritageModel? HeritageModel { get; set; }
 
     /// <summary>Đoạn tư liệu học sinh đọc trước khi trả lời; bắt buộc với SOURCE_READING, NULL với dạng khác.</summary>
     public string? Passage { get; set; }

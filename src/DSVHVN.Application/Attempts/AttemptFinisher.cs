@@ -60,6 +60,7 @@ internal static class AttemptFinisher
     public static async Task<List<QuizQuestion>> LoadQuizQuestionsAsync(IAppDbContext db, long quizId, CancellationToken ct) =>
         await db.QuizQuestions
             .Include(x => x.Question).ThenInclude(q => q!.Answers)
+            .Include(x => x.Question).ThenInclude(q => q!.HeritageModel)
             .Where(x => x.QuizId == quizId)
             .OrderBy(x => x.SortOrder).ThenBy(x => x.QuestionId)
             .ToListAsync(ct);

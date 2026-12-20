@@ -1,6 +1,7 @@
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Resources;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Heritages;
 using DSVHVN.Domain.Identity;
 using DSVHVN.Domain.Questions;
 using DSVHVN.Domain.Rules;
@@ -122,6 +123,7 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
         await EnsureResourcesAsync(actor, q.HeritageId, resourceIds, new HashSet<long>(), ct);
         LearningResourceLinks.AttachToQuestion(q, resourceIds.Select(id => new ResourceRef(id, null)));
         var now = Now();
+        q.HeritageModel = null;
         q.CreatedBy = actor.UserId;
         q.Source = QuestionSource.MANUAL;
         q.ReviewStatus = ReviewStatus.APPROVED;
@@ -163,6 +165,10 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
         q.LevelMin = built.LevelMin;
         q.LevelMax = built.LevelMax;
         q.ImageUrl = built.ImageUrl;
+        q.AudioUrl = built.AudioUrl;
+        q.VideoUrl = built.VideoUrl;
+        q.HeritageModelId = built.HeritageModelId;
+        q.HeritageModel = null;
         q.Passage = built.Passage;
         q.PassageSource = built.PassageSource;
         foreach (var row in built.Answers)
@@ -264,6 +270,7 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
             throw AppException.BusinessRule(Messages.Blocked("nhân bản câu hỏi", "Chỉ nhân bản được câu đã duyệt."));
 
         var copy = (await BuildAsync(QuestionShape.ToRequest(source), ct)).Question!;
+        copy.HeritageModel = null;
         // Học liệu: học liệu của trường mình hoặc học liệu chung dùng lại; của trường khác (câu dùng chung) thì chép thành học liệu của trường mình.
         var sourceResources = await db.QuestionResources.AsNoTracking().Where(x => x.QuestionId == source.Id).OrderBy(x => x.SortOrder)
             .Select(x => x.ResourceId).ToListAsync(ct);
@@ -352,6 +359,7 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
     private async Task<QuestionBuildResult> TryBuildAsync(SaveQuestionRequest request, CancellationToken ct)
     {
         IReadOnlySet<string> library = new HashSet<string>();
+        HeritageModel? selectedModel = null;
         if (request.HeritageId is > 0 and var heritageId)
         {
             var published = await db.Heritages.AsNoTracking()
@@ -362,8 +370,14 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
                     Errors = [new("heritageId", Messages.Invalid("Di sản", "phải là di sản đã xuất bản"))],
                 };
             library = await presenter.LibraryUrlsAsync(heritageId, ct);
+            if (request.Model3dId is > 0 and var modelId)
+            {
+                selectedModel = await db.HeritageModels.AsNoTracking()
+                    .SingleOrDefaultAsync(m => m.Id == modelId && m.DeletedAt == null
+                        && m.HeritageId == heritageId && m.Status == ContentStatus.PUBLISHED, ct);
+            }
         }
-        return QuestionBuilder.Build(request, library);
+        return QuestionBuilder.Build(request, library, selectedModel);
     }
 
     private static int PreviewLevel(Question q, int? level)
@@ -377,7 +391,7 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
     /// <summary>Câu người gọi được thấy: câu đã duyệt chưa xóa của mọi trường, hoặc câu của chính mình. Còn lại như không tồn tại.</summary>
     private async Task<Question> FindVisibleAsync(Actor actor, long id, string action, bool tracking, CancellationToken ct)
     {
-        var query = db.Questions.Include(q => q.Answers).Include(q => q.Heritage).Include(q => q.Reviewer)
+        var query = db.Questions.Include(q => q.Answers).Include(q => q.Heritage).Include(q => q.HeritageModel).Include(q => q.Reviewer)
             .Include(q => q.Creator!).ThenInclude(u => u.Organization).AsQueryable();
         if (!tracking) query = query.AsNoTracking();
         return await query.SingleOrDefaultAsync(q => q.Id == id && q.DeletedAt == null

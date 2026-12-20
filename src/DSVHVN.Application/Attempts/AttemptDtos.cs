@@ -86,7 +86,10 @@ public sealed record StudentAttemptQuestionDto(
     int PartsTotal,
     bool Answered,
     QuestionSubmission? Answer,
-    bool Checked = false)
+    bool Checked = false,
+    string? AudioUrl = null,
+    string? VideoUrl = null,
+    QuestionModel3dDto? Model3d = null)
 {
     /// <summary>
     /// Học liệu của câu theo thứ tự (tối đa 3): loại (IMAGE, AUDIO, VIDEO, MODEL_3D), đường dẫn, ảnh xem trước, chữ thay thế, đoạn phát (giây),

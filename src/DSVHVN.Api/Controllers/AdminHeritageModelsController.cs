@@ -57,7 +57,7 @@ public sealed class ReplaceModelFileForm
 [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status401Unauthorized)]
 [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status403Forbidden)]
 [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status404NotFound)]
-public sealed class AdminHeritageModelsController(HeritageModelService models) : ApiControllerBase
+public sealed class AdminHeritageModelsController(HeritageModelService models, Model3dAiService model3dAi) : ApiControllerBase
 {
     // Giới hạn thân yêu cầu rộng hơn tệp một chút để chừa chỗ cho các trường chữ; tệp quá cỡ bị UploadSizeLimit chặn bằng câu rõ ràng.
     private const long ModelRequestLimit = StoredFileRules.MaxModelBytes + UploadSizeLimitAttribute.FormHeadroom;
@@ -144,6 +144,17 @@ public sealed class AdminHeritageModelsController(HeritageModelService models) :
         await models.RemoveAsync(CurrentActor, modelId, ct);
         return OkEnvelope<object>(null, Messages.Success("Gỡ mô hình 3D").Text);
     }
+
+    /// <summary>
+    /// Nhờ AI phân tích ảnh đại diện, tên, mô tả di sản và gợi ý của Admin để sinh cấu hình JSON Three.js (<c>custom-scene</c>) riêng biệt.
+    /// Chỉ trả về JSON xem trước (không tự lưu vào bảng <c>heritage_models</c>); Admin kiểm tra xong mới bấm Lưu bản nháp hoặc Xuất bản.
+    /// </summary>
+    [HttpPost("heritages/{heritageId:long}/models/generate-3d")]
+    [ProducesResponseType<ApiResponse<Generate3dSceneResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ApiResponse<Generate3dSceneResponse>>> Generate3d(
+        long heritageId, Generate3dSceneRequest request, CancellationToken ct)
+        => OkEnvelope(await model3dAi.GenerateAsync(CurrentActor, heritageId, request, ct), "Đã sinh mô hình 3D.");
 }
 
 /// <summary>

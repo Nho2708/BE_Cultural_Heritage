@@ -146,8 +146,11 @@ public sealed class SimulatedModel3dAiClient : IModel3dAiClient
                 new Cam([7.2, 4.2, 8.6], [0, 1.7, 0]), new Cam([3.5, 2.6, 4.5], [0, 1.8, 0]), parts);
         }
 
-        // 4. Di sản thiên nhiên / hang động / vịnh đảo
-        if (heritageType == "NATURAL" || text.Contains("vinh ") || text.Contains("hang ") || text.Contains("dong ") || text.Contains("nui "))
+        // 4. Di sản thiên nhiên / hang động / vịnh đảo (chỉ khớp khi là từ chính xác, tránh nhầm "đồng"/"đông" thành "động"!)
+        if (heritageType == "NATURAL"
+            || text.Contains("vinh ha long") || text.Contains("hang dong") || text.Contains("phong nha")
+            || text.Contains("thien cung") || text.Contains("son doong") || text.Contains("tam coc")
+            || text.Contains("trang an"))
         {
             var parts = new List<object>
             {

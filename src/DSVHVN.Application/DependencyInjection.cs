@@ -68,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<HeritageLocalizer>();
         services.AddScoped<HeritageAiRunner>();
         services.AddScoped<HeritageModelService>();
+        services.AddScoped<Model3dAiService>();
         services.AddScoped<PublicModelService>();
         services.AddScoped<HeritageTranslationService>();
         services.AddScoped<PublicSummaryService>();

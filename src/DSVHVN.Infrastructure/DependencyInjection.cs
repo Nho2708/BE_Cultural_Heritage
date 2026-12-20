@@ -4,6 +4,7 @@ using DSVHVN.Application.Common;
 using DSVHVN.Application.Discovery;
 using DSVHVN.Application.Files;
 using DSVHVN.Application.Lessons;
+using DSVHVN.Application.Models;
 using DSVHVN.Application.Questions;
 using DSVHVN.Application.Recommendations;
 using DSVHVN.Application.SchoolInquiries;
@@ -192,6 +193,19 @@ public static class DependencyInjection
             var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
             var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             return new HttpRecommendationAiClient(http, options);
+        });
+
+        // AI dựng mô hình 3D Three.js (custom-scene): gọi FastAPI /v1/generate-3d-scene khi Remote; nếu chưa hỗ trợ hoặc lỗi thì tự tổng hợp hình khối dự phòng.
+        services.AddSingleton<SimulatedModel3dAiClient>();
+        services.AddSingleton<IModel3dAiClient>(sp =>
+        {
+            var options = sp.GetRequiredService<IOptions<AiOptions>>();
+            var fallback = sp.GetRequiredService<SimulatedModel3dAiClient>();
+            if (options.Value.Mode != AiMode.Remote) return fallback;
+
+            var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+            var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Max(15, options.Value.AttemptTimeoutSeconds)) };
+            return new HttpModel3dAiClient(http, options, fallback);
         });
     }
 

@@ -253,7 +253,11 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
                 e.Id, parts.EventName(e.Id, e.Name), parts.EventDescription(e.Id, e.Description), e.StartYear, e.StartMonth, e.StartDay, e.EndYear, e.EndMonth, e.EndDay,
                 HeritageTimeText.EventRange(e.StartYear, e.StartMonth, e.StartDay, e.EndYear, e.EndMonth, e.EndDay),
                 HeritageMapper.OrderMedia(eventMedia[e.Id]).Select(m => ToPublic(m, null, parts)).ToList(),
-                ToPublic(latest.GetValueOrDefault(e.Id)))).ToList())).ToList();
+                ToPublic(latest.GetValueOrDefault(e.Id)),
+                e.Model3dTitle,
+                e.Model3dFormat,
+                e.Model3dUrl,
+                e.Model3dConfigJson)).ToList())).ToList();
 
         return new PublicTimelineDto(heritage.Id, heritage.Slug!, parts.Name(heritage.Name), heritage.ThumbnailUrl, heritage.Province?.Name, phases,
             HeritageLocalizer.Describe(language, parts.Row));

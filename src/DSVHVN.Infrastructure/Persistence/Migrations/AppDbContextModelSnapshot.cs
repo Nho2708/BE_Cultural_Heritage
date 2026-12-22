@@ -2365,6 +2365,25 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("int")
                         .HasColumnName("end_year");
 
+                    b.Property<string>("Model3dConfigJson")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("model3d_config_json");
+
+                    b.Property<string>("Model3dFormat")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("model3d_format");
+
+                    b.Property<string>("Model3dTitle")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("model3d_title");
+
+                    b.Property<string>("Model3dUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("model3d_url");
+
                     b.Property<string>("Name")
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)")

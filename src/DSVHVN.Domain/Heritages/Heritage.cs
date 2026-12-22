@@ -128,6 +128,12 @@ public class TimelineEvent
 
     public int? SortOrder { get; set; }
 
+    /// <summary>Mô hình 3D gắn trực tiếp cho sự kiện dòng thời gian (tùy chọn): GLB hoặc THREEJS (JSON).</summary>
+    public string? Model3dTitle { get; set; }
+    public string? Model3dFormat { get; set; }
+    public string? Model3dUrl { get; set; }
+    public string? Model3dConfigJson { get; set; }
+
     public List<Media> Media { get; set; } = [];
 
     /// <summary>Các lần thẩm định; lần mới nhất (ngày thẩm định, rồi id) là trạng thái của sự kiện.</summary>

@@ -70,6 +70,10 @@ internal sealed class TimelineEventConfiguration : IEntityTypeConfiguration<Time
         b.Property(x => x.Name).HasMaxLength(255);
         b.Property(x => x.Description);
         b.Property(x => x.StartYear).IsRequired();
+        b.Property(x => x.Model3dTitle).HasMaxLength(255);
+        b.Property(x => x.Model3dFormat).HasMaxLength(20);
+        b.Property(x => x.Model3dUrl).HasMaxLength(500);
+        b.Property(x => x.Model3dConfigJson);
 
         b.HasOne(x => x.Timeline).WithMany(t => t.Events).HasForeignKey(x => x.TimelineId).IsRequired()
             .OnDelete(DeleteBehavior.Restrict);

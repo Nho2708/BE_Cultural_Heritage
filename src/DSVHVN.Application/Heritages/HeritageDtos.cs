@@ -122,7 +122,11 @@ public sealed record EventDto(
     short? EndMonth,
     short? EndDay,
     int? SortOrder,
-    IReadOnlyList<MediaDto> Media);
+    IReadOnlyList<MediaDto> Media,
+    string? Model3dTitle = null,
+    string? Model3dFormat = null,
+    string? Model3dUrl = null,
+    string? Model3dConfigJson = null);
 
 /// <summary>
 /// Giai đoạn: tên bắt buộc, năm bắt đầu/kết thúc tùy chọn (kết thúc không nhỏ hơn bắt đầu).
@@ -143,7 +147,12 @@ public sealed record EventRequest(
     int? EndYear,
     short? EndMonth,
     short? EndDay,
-    int? SortOrder);
+    int? SortOrder,
+    string? Model3dTitle = null,
+    string? Model3dFormat = null,
+    string? Model3dUrl = null,
+    string? Model3dConfigJson = null,
+    bool ClearModel3d = false);
 
 /// <summary>Thứ tự mới: danh sách id đủ và đúng các phần tử hiện có, theo thứ tự hiển thị từ trên xuống.</summary>
 public sealed record OrderRequest(IReadOnlyList<long>? Ids);

@@ -204,7 +204,7 @@ public static class DependencyInjection
             if (options.Value.Mode != AiMode.Remote) return fallback;
 
             var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
-            var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Max(60, options.Value.HeritageAttemptTimeoutSeconds)) };
+            var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Max(165, options.Value.HeritageAttemptTimeoutSeconds)) };
             return new HttpModel3dAiClient(http, options, fallback);
         });
     }

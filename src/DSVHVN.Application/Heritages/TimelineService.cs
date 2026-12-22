@@ -170,6 +170,38 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         item.EndYear = r.EndYear;
         item.EndMonth = r.EndYear is null ? null : r.EndMonth;
         item.EndDay = r.EndYear is null ? null : r.EndDay;
+
+        if (r.ClearModel3d)
+        {
+            item.Model3dTitle = null;
+            item.Model3dFormat = null;
+            item.Model3dUrl = null;
+            item.Model3dConfigJson = null;
+        }
+        else if (!string.IsNullOrWhiteSpace(r.Model3dFormat))
+        {
+            var fmt = r.Model3dFormat.Trim().ToUpperInvariant();
+            if (fmt == "THREEJS")
+            {
+                var configJson = r.Model3dConfigJson?.Trim();
+                var tpl = DSVHVN.Domain.Rules.HeritageModelRules.ExtractThreeJsTemplate(configJson);
+                if (tpl is null)
+                    throw AppException.Validation("model3dConfigJson", Messages.Invalid("Cấu hình 3D Three.js", "phải là JSON hợp lệ"));
+                item.Model3dFormat = "THREEJS";
+                item.Model3dTitle = ValidationRules.TrimToNull(r.Model3dTitle);
+                item.Model3dUrl = $"threejs://{tpl}";
+                item.Model3dConfigJson = configJson;
+            }
+            else if (fmt == "GLB")
+            {
+                if (string.IsNullOrWhiteSpace(r.Model3dUrl))
+                    throw AppException.Validation("model3dUrl", Messages.Required("đường dẫn tệp .glb"));
+                item.Model3dFormat = "GLB";
+                item.Model3dTitle = ValidationRules.TrimToNull(r.Model3dTitle);
+                item.Model3dUrl = r.Model3dUrl.Trim();
+                item.Model3dConfigJson = null;
+            }
+        }
     }
 
     private async Task<int> NextTimelineOrderAsync(long heritageId, CancellationToken ct) =>

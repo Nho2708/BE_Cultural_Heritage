@@ -63,7 +63,7 @@ public sealed class ReconstructionReviewMigrationTests
         // Máy chủ thật: các migration mô hình Three.js, câu hỏi đa phương tiện và AI dựng 3D được áp thêm, trên CSDL chưa có sáu migration của đợt góp ý hội đồng.
         await d.RunAsync(d.Migrator.GenerateScript(LastCouncil, ThreeJs));
         await d.RunAsync(d.Migrator.GenerateScript(Review, LatestOnProduction));
-        Assert.Equal(5 + 1, (await d.Db.Database.GetPendingMigrationsAsync()).Count());
+        Assert.Equal(5 + 1 + 1, (await d.Db.Database.GetPendingMigrationsAsync()).Count());
         Assert.Contains(ThreeJs, await d.Db.Database.GetAppliedMigrationsAsync());
         Assert.Contains(LatestOnProduction, await d.Db.Database.GetAppliedMigrationsAsync());
 

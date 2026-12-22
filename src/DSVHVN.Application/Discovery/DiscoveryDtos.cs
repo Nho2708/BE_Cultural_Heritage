@@ -150,7 +150,11 @@ public sealed record PublicEventDto(
     short? EndDay,
     string DateLabel,
     IReadOnlyList<PublicMediaDto> Media,
-    PublicVerificationDto? Verification);
+    PublicVerificationDto? Verification,
+    string? Model3dTitle = null,
+    string? Model3dFormat = null,
+    string? Model3dUrl = null,
+    string? Model3dConfigJson = null);
 
 /// <summary>Sự kiện đã được thẩm định xác nhận: ngày thẩm định và các nguồn đã đối chiếu. Không có tên người thẩm định.</summary>
 public sealed record PublicVerificationDto(DateTime VerifiedAt, IReadOnlyList<PublicVerificationSourceDto> Sources);

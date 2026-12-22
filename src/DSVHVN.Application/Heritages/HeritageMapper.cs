@@ -41,7 +41,8 @@ internal static class HeritageMapper
     public static EventDto ToDto(TimelineEvent e, IEnumerable<Media> eventMedia) =>
         new(e.Id, e.TimelineId, e.Name, e.Description, e.StartYear, e.StartMonth, e.StartDay,
             e.EndYear, e.EndMonth, e.EndDay, e.SortOrder,
-            OrderMedia(eventMedia).Select(m => ToDto(m, null)).ToList());
+            OrderMedia(eventMedia).Select(m => ToDto(m, null)).ToList(),
+            e.Model3dTitle, e.Model3dFormat, e.Model3dUrl, e.Model3dConfigJson);
 
     public static TimelineDto ToDto(Timeline t, IEnumerable<TimelineEvent> events, ILookup<long, Media> mediaByEvent) =>
         new(t.Id, t.HeritageId, t.Name, t.Description, t.StartYear, t.EndYear, t.SortOrder,

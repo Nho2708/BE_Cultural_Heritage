@@ -243,6 +243,7 @@ public sealed class HeritagePreviewApiTests(PreviewApiFactory factory) : IClassF
         Assert.Equal(HttpStatusCode.Forbidden, (await Http.PostAsync<object>(Issue(draft.Id), null, orgAdmin)).Response.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Http.PostAsync<object>(Issue(987654321), null, admin)).Response.StatusCode);
 
+        await factory.MarkReviewedAsync(draft.Id);
         await DiscoveryTestKit.Expect(Http.PostAsync<HeritageDetailDto>($"{DiscoveryTestKit.Admin}/heritages/{draft.Id}/publish", null, admin));
         var (res, body) = await Http.PostAsync<object>(Issue(draft.Id), null, admin);
         Assert.Equal((HttpStatusCode.UnprocessableEntity, "BLOCKED"), (res.StatusCode, body.ErrorCode));
@@ -253,6 +254,7 @@ public sealed class HeritagePreviewApiTests(PreviewApiFactory factory) : IClassF
     public async Task An_archived_heritage_can_be_previewed_before_it_is_restored()
     {
         var (admin, draft) = await DraftAsync();
+        await factory.MarkReviewedAsync(draft.Id);
         await DiscoveryTestKit.Expect(Http.PostAsync<HeritageDetailDto>($"{DiscoveryTestKit.Admin}/heritages/{draft.Id}/publish", null, admin));
         await DiscoveryTestKit.Expect(Http.PostAsync<HeritageDetailDto>($"{DiscoveryTestKit.Admin}/heritages/{draft.Id}/archive", null, admin));
 

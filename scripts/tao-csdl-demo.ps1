@@ -1,14 +1,14 @@
-﻿# Tạo cơ sở dữ liệu thật trên SQL Server LocalDB (đủ mọi migration) và nạp dữ liệu demo.
+# Tạo cơ sở dữ liệu thật trên SQL Server LocalDB (đủ mọi migration) và nạp dữ liệu demo.
 #
 # Dùng:
 #   pwsh -File scripts/tao-csdl-demo.ps1                                  # CSDL sep490_dsvhvn, cổng 5180, hỏi mật khẩu quản trị
 #   pwsh -File scripts/tao-csdl-demo.ps1 -Database dsvhvn_tam_thu -Port 5190
 #
 # Script làm lần lượt: kiểm LocalDB, Python và .NET; dựng backend; chạy backend ở môi trường Development trên CSDL đích (backend tự tạo CSDL,
-# áp migration, nạp 34 tỉnh, các di sản bản nháp từ seed-data, gói dịch vụ và 4 quản trị hệ thống); chạy scripts/du-lieu-demo/nap-du-lieu-demo.py để nạp dữ liệu demo qua API (xuất bản mọi di sản đủ điều kiện, trường, giáo viên, lớp, học sinh, bài học, bài kiểm tra, lượt làm bài);
+# áp migration, nạp 34 tỉnh, các di sản bản nháp từ seed-data, gói dịch vụ và 5 quản trị hệ thống); chạy scripts/du-lieu-demo/nap-du-lieu-demo.py để nạp dữ liệu demo qua API (xuất bản mọi di sản đủ điều kiện, trường, giáo viên, lớp, học sinh, bài học, bài kiểm tra, lượt làm bài);
 # tắt backend; in bảng tài khoản demo. Email luôn ở chế độ Log (không gửi thư thật), nơi lưu tệp là Local, AI là giả lập.
 #
-# -AdminPassword là mật khẩu chung đặt cho 4 quản trị hệ thống khi CSDL còn mới (8-64 ký tự, có chữ hoa, chữ thường và chữ số). Không truyền
+# -AdminPassword là mật khẩu chung đặt cho 5 quản trị hệ thống khi CSDL còn mới (8-64 ký tự, có chữ hoa, chữ thường và chữ số). Không truyền
 # thì script hỏi. Mật khẩu chỉ đi vào backend bằng biến môi trường của tiến trình con, không ghi ra tệp hay log.
 # `pwsh -File` không truyền được SecureString; muốn truyền sẵn thì gọi trong một phiên pwsh (hoặc để script tự hỏi):
 #   $p = Read-Host 'Mật khẩu quản trị' -AsSecureString; ./scripts/tao-csdl-demo.ps1 -AdminPassword $p
@@ -68,7 +68,7 @@ if ([int]($demoCount -split "`n")[-1] -gt 0) {
     exit 0
 }
 
-if (-not $AdminPassword) { $AdminPassword = Read-Host -AsSecureString 'Mật khẩu cho 4 quản trị hệ thống (8-64 ký tự, có chữ hoa, chữ thường, chữ số)' }
+if (-not $AdminPassword) { $AdminPassword = Read-Host -AsSecureString 'Mật khẩu cho 5 quản trị hệ thống (8-64 ký tự, có chữ hoa, chữ thường, chữ số)' }
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($AdminPassword)
 try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
 if ($plain.Length -lt 8 -or $plain.Length -gt 64 -or $plain -cnotmatch '[A-Z]' -or $plain -cnotmatch '[a-z]' -or $plain -notmatch '[0-9]') {
@@ -124,11 +124,12 @@ try {
 
     $data = Get-Content $resultFile -Raw -Encoding utf8 | ConvertFrom-Json
     Step "Tài khoản demo trên CSDL $Database (quản trị trường, giáo viên, học sinh cấp 2, 3: $demoPassword; học sinh cấp 1: $($data.demoPasswordPrimary))"
-    Write-Host "Quản trị hệ thống: admin.nho, admin.lam, admin.trieu, admin.huy (mật khẩu là mật khẩu bạn đã truyền cho script)"
+    Write-Host "Quản trị hệ thống: admin.nho, admin.lam, admin.trieu, admin.huy; lượt chuyên môn: admin.thamdinh, lượt bản quyền: admin.banquyen (mật khẩu là mật khẩu bạn đã truyền cho script)"
     Write-Host ("Quản trị trường: {0} / {1}" -f $data.organizationAdmin.username, $data.organizationAdmin.email)
     foreach ($t in $data.teachers) { Write-Host ("Giáo viên: {0} / {1}" -f $t.username, $t.email) }
     foreach ($grade in '3', '8', '11') {
         $c = $data.classes.$grade
+        if (-not $c) { continue }
         $done = @($data.submitted | Where-Object { $c.students.studentCode -contains $_.studentCode } | ForEach-Object { $_.studentCode } | Select-Object -Unique)
         Write-Host ("Lớp {0} (khối {1}, giáo viên {2}): {3}" -f $c.name, $grade, $c.teacher, (($c.students | ForEach-Object { $_.studentCode }) -join ', '))
         Write-Host ("   đã nộp bài: {0}" -f ($done -join ', '))

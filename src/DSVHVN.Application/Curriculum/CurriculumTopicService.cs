@@ -33,7 +33,7 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
                         && (grade == null || t.GradeSubject.GradeId == grade) && (gradeSubjectId == null || t.GradeSubjectId == gradeSubjectId))
             .OrderBy(t => t.GradeSubject!.GradeId).ThenBy(t => t.SortOrder).ThenBy(t => t.Id)
             .ToListAsync(ct);
-        var counts = await HeritageCountsAsync(topics.Select(t => t.Id).ToList(), publishedOnly: true, ct);
+        var counts = await HeritageCountsAsync(topics.Select(t => t.Id).ToList(), teachableOnly: true, ct);
         return new TeacherCurriculumTopicListDto(topics.Select(t => ToTeacherDto(t, counts.GetValueOrDefault(t.Id))).ToList());
     }
 
@@ -45,8 +45,7 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
         var topic = await WithSubject(db.CurriculumTopics.AsNoTracking())
                         .SingleOrDefaultAsync(t => t.Id == topicId && t.IsActive && t.GradeSubject!.IsActive && t.GradeSubject.Subject!.IsActive, ct)
                     ?? throw AppException.NotFound(Messages.CurriculumTopicNotFound(action));
-        var cards = await db.HeritageCurriculumTopics.AsNoTracking()
-            .Where(l => l.TopicId == topicId && l.Heritage!.DeletedAt == null && l.Heritage.Status == ContentStatus.PUBLISHED)
+        var cards = await TeachableLinks().Where(l => l.TopicId == topicId)
             .Select(l => l.Heritage!)
             .OrderBy(DiscoveryService.LevelRank).ThenBy(h => h.Name).ThenBy(h => h.Id)
             .Select(DiscoveryService.ToCard)
@@ -70,7 +69,7 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
                         && (gradeSubjectId == null || t.GradeSubjectId == gradeSubjectId))
             .OrderBy(t => t.GradeSubject!.GradeId).ThenBy(t => t.SortOrder).ThenBy(t => t.Id)
             .ToListAsync(ct);
-        var counts = await HeritageCountsAsync(topics.Select(t => t.Id).ToList(), publishedOnly: false, ct);
+        var counts = await HeritageCountsAsync(topics.Select(t => t.Id).ToList(), teachableOnly: false, ct);
         return new AdminCurriculumTopicListDto(topics.Select(t => ToAdminDto(t, counts.GetValueOrDefault(t.Id))).ToList());
     }
 
@@ -249,19 +248,26 @@ public sealed class CurriculumTopicService(IAppDbContext db, RequestValidator va
     private static string Key(string? groupTitle, string? title) =>
         string.Join('\u001f', SearchText.Fold(groupTitle?.Trim()), SearchText.Fold(title?.Trim()));
 
-    private async Task<Dictionary<int, int>> HeritageCountsAsync(IReadOnlyCollection<int> topicIds, bool publishedOnly, CancellationToken ct)
+    /// <summary>Di sản của chủ đề mà giáo viên chọn được: như <see cref="Heritages.TeachableHeritages"/>, với cấp học suy từ khối của chủ đề.</summary>
+    private IQueryable<HeritageCurriculumTopic> TeachableLinks() => db.HeritageCurriculumTopics.AsNoTracking()
+        .Where(l => l.Heritage!.DeletedAt == null && l.Heritage.Status == ContentStatus.PUBLISHED
+                    && (l.Heritage.ReviewStatus == null || l.Heritage.ReviewStatus == HeritageReviewStatus.VERIFIED)
+                    && db.HeritageTeachingApprovals.Any(a => a.HeritageId == l.HeritageId && a.Version == l.Heritage.ContentVersion
+                        && a.Level == (l.Topic!.GradeSubject!.GradeId <= 5 ? 1 : l.Topic.GradeSubject.GradeId <= 9 ? 2 : 3)));
+
+    private async Task<Dictionary<int, int>> HeritageCountsAsync(IReadOnlyCollection<int> topicIds, bool teachableOnly, CancellationToken ct)
     {
         if (topicIds.Count == 0) return [];
         var ids = topicIds.ToList();
-        return await db.HeritageCurriculumTopics.AsNoTracking()
-            .Where(l => ids.Contains(l.TopicId) && l.Heritage!.DeletedAt == null && (!publishedOnly || l.Heritage.Status == ContentStatus.PUBLISHED))
+        var links = teachableOnly ? TeachableLinks() : db.HeritageCurriculumTopics.AsNoTracking().Where(l => l.Heritage!.DeletedAt == null);
+        return await links.Where(l => ids.Contains(l.TopicId))
             .GroupBy(l => l.TopicId)
             .Select(g => new { Id = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Id, x => x.Count, ct);
     }
 
     private async Task<AdminCurriculumTopicDto> AdminDtoAsync(CurriculumTopic topic, CancellationToken ct) =>
-        ToAdminDto(topic, (await HeritageCountsAsync([topic.Id], publishedOnly: false, ct)).GetValueOrDefault(topic.Id));
+        ToAdminDto(topic, (await HeritageCountsAsync([topic.Id], teachableOnly: false, ct)).GetValueOrDefault(topic.Id));
 
     private async Task<AdminCurriculumTopicHeritagesDto> HeritagesDtoAsync(CurriculumTopic topic, CancellationToken ct)
     {

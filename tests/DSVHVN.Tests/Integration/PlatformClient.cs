@@ -27,6 +27,9 @@ public sealed class PlatformClient(ApiFactory factory)
     /// <summary>Quản trị hệ thống thứ hai, duyệt được hồ sơ do người thứ nhất lập.</summary>
     public Task<string> ReviewerTokenAsync() => LoginAsync(ApiFactory.ReviewerUsername, ApiFactory.AdminPassword);
 
+    /// <summary>Quản trị hệ thống thứ ba, ghi lượt thẩm định còn lại.</summary>
+    public Task<string> CopyrightReviewerTokenAsync() => LoginAsync(ApiFactory.CopyrightReviewerUsername, ApiFactory.AdminPassword);
+
     /// <summary>Đặt mật khẩu lần đầu bằng token trong thư mới nhất gửi tới <paramref name="email"/>.</summary>
     public async Task ActivateAsync(string email, string password = Password)
     {

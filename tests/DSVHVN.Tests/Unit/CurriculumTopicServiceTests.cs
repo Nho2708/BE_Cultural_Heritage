@@ -44,6 +44,9 @@ public sealed class CurriculumTopicServiceTests : IDisposable
             var heritage = new Heritage { Name = "Di sản " + slug, Slug = slug, Status = status, DeletedAt = deleted ? DateTime.UtcNow : null };
             db.Heritages.Add(heritage);
             await db.SaveChangesAsync();
+            for (byte level = 1; level <= 3; level++)
+                db.HeritageTeachingApprovals.Add(new HeritageTeachingApproval { HeritageId = heritage.Id, Level = level, ApprovedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
             return heritage.Id;
         });
 
@@ -120,6 +123,23 @@ public sealed class CurriculumTopicServiceTests : IDisposable
         Assert.Equal(3, (await Svc(s => s.ListForAdminAsync(_admin, 7, false, default))).Items.Single().HeritageCount);
         var forTeacher = await Svc(s => s.HeritagesForTeacherAsync(_teacher, topic.Id, default));
         Assert.Equal([published], forTeacher.Items.Select(i => i.Id).ToArray());
+
+        // Khối 7 là cấp 2: chưa được cấp phép cho cấp 2, hoặc nội dung đã đổi chờ thẩm định lại, thì giáo viên không thấy.
+        var otherLevel = await AddHeritageAsync("cap-khac", ContentStatus.PUBLISHED);
+        var outdated = await AddHeritageAsync("can-tham-dinh-lai", ContentStatus.PUBLISHED);
+        await _h.QueryAsync(async db =>
+        {
+            db.HeritageTeachingApprovals.Remove(db.HeritageTeachingApprovals.Single(a => a.HeritageId == otherLevel && a.Level == 2));
+            db.Heritages.Single(h => h.Id == outdated).ReviewStatus = HeritageReviewStatus.OUTDATED;
+            db.HeritageCurriculumTopics.AddRange(new[] { otherLevel, outdated }.Select(h => new HeritageCurriculumTopic { HeritageId = h, TopicId = topic.Id }));
+            return await db.SaveChangesAsync();
+        });
+        Assert.Equal([published], (await Svc(s => s.HeritagesForTeacherAsync(_teacher, topic.Id, default))).Items.Select(i => i.Id).ToArray());
+        await _h.QueryAsync(async db =>
+        {
+            db.HeritageCurriculumTopics.RemoveRange(db.HeritageCurriculumTopics.Where(l => l.HeritageId == otherLevel || l.HeritageId == outdated));
+            return await db.SaveChangesAsync();
+        });
         var forAdmin = await Svc(s => s.GetHeritagesForAdminAsync(_admin, topic.Id, default));
         Assert.Equal(new[] { archived, draft, published }.Order().ToArray(), forAdmin.Items.Select(i => i.Id).Order().ToArray());
     }

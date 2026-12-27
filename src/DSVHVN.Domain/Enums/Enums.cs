@@ -319,6 +319,9 @@ public enum AuditAction
     RECONSTRUCTION_UPDATED,
     RECONSTRUCTION_STATUS_CHANGED,
     RECONSTRUCTION_DELETED,
+    HERITAGE_REVIEW_SUBMITTED,
+    HERITAGE_REVIEWED,
+    HERITAGE_TEACHING_LEVELS_CHANGED,
 }
 
 /// <summary>Cách gom nhóm của biểu đồ tổng quan theo thời gian: theo ngày hoặc theo tháng (giờ Việt Nam).</summary>
@@ -376,6 +379,34 @@ public enum LearningResourceType
     AUDIO,
     VIDEO,
     MODEL_3D,
+}
+
+/// <summary>
+/// <c>heritages.review_status</c>: hồ sơ thẩm định nội dung của di sản (cột được NULL: chưa nộp lần nào). SUBMITTED chờ thẩm định, NEEDS_REVISION trả về để sửa,
+/// REJECTED từ chối, VERIFIED đủ hai lượt thẩm định, OUTDATED nội dung đã đổi sau khi nộp hoặc sau khi đạt nên phải nộp lại.
+/// </summary>
+public enum HeritageReviewStatus
+{
+    SUBMITTED,
+    NEEDS_REVISION,
+    REJECTED,
+    VERIFIED,
+    OUTDATED,
+}
+
+/// <summary><c>heritage_reviews.kind</c>: EXPERT thẩm định chuyên môn (sự kiện, niên đại, tên riêng), COPYRIGHT thẩm định bản quyền ảnh và tư liệu.</summary>
+public enum HeritageReviewKind
+{
+    EXPERT,
+    COPYRIGHT,
+}
+
+/// <summary><c>heritage_reviews.decision</c>.</summary>
+public enum HeritageReviewDecision
+{
+    APPROVED,
+    NEEDS_REVISION,
+    REJECTED,
 }
 
 /// <summary><c>event_verifications.result</c>: kết quả một lần người thẩm định đối chiếu sự kiện với nguồn. Lần thẩm định mới nhất là trạng thái của sự kiện.</summary>

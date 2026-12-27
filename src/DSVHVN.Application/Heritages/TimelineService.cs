@@ -1,3 +1,4 @@
+using DSVHVN.Application.Audit;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Translations;
 using DSVHVN.Domain.Heritages;
@@ -9,7 +10,7 @@ namespace DSVHVN.Application.Heritages;
 /// Timeline theo từng di sản (không có trục thời gian chung): giai đoạn của di sản và sự kiện của giai đoạn.
 /// Thêm, sửa, xóa, sắp xếp. Xóa giai đoạn xóa luôn sự kiện và ảnh của sự kiện; xóa sự kiện xóa luôn ảnh của sự kiện.
 /// </summary>
-public sealed class TimelineService(IAppDbContext db, RequestValidator validator, TimeProvider clock)
+public sealed class TimelineService(IAppDbContext db, RequestValidator validator, IAuditLogger audit, TimeProvider clock)
 {
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -19,6 +20,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     {
         await validator.EnsureValidAsync(request, ct);
         var heritage = await db.FindHeritageAsync(heritageId, "thêm giai đoạn", ct);
+        heritage.EnsureContentEditable("thêm giai đoạn");
         var timeline = new Timeline
         {
             HeritageId = heritageId,
@@ -29,7 +31,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
             SortOrder = request.SortOrder ?? await NextTimelineOrderAsync(heritageId, ct),
         };
         db.Timelines.Add(timeline);
-        heritage.UpdatedAt = Now;
+        heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         await TranslationOutdated.MarkAsync(db, heritageId, ct);
         return HeritageMapper.ToDto(timeline, [], Array.Empty<Media>().ToLookup(m => m.Id));
@@ -39,13 +41,14 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     {
         await validator.EnsureValidAsync(request, ct);
         var timeline = await db.FindTimelineAsync(timelineId, "sửa giai đoạn", ct);
+        timeline.Heritage!.EnsureContentEditable("sửa giai đoạn");
         var textBefore = (timeline.Name, timeline.Description);
         timeline.Name = request.Name!.Trim();
         timeline.Description = ValidationRules.TrimToNull(request.Description);
         timeline.StartYear = request.StartYear;
         timeline.EndYear = request.EndYear;
         if (request.SortOrder is not null) timeline.SortOrder = request.SortOrder;
-        timeline.Heritage!.UpdatedAt = Now;
+        timeline.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         if (textBefore != (timeline.Name, timeline.Description)) await TranslationOutdated.MarkAsync(db, timeline.HeritageId, ct);
         return await LoadTimelineAsync(timelineId, ct);
@@ -54,6 +57,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     public async Task DeleteTimelineAsync(long timelineId, CancellationToken ct)
     {
         var timeline = await db.FindTimelineAsync(timelineId, "xóa giai đoạn", ct);
+        timeline.Heritage!.EnsureContentEditable("xóa giai đoạn");
         var events = await db.Events.Where(e => e.TimelineId == timelineId).ToListAsync(ct);
         var eventIds = events.Select(e => e.Id).ToList();
         await ReleaseFromReconstructionsAsync(eventIds, "xóa giai đoạn", ct);
@@ -63,7 +67,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         await DetachFromLessonsAsync(eventIds, ct);
         db.Events.RemoveRange(events);
         db.Timelines.Remove(timeline);
-        timeline.Heritage!.UpdatedAt = Now;
+        timeline.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
     }
 
@@ -109,24 +113,29 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     {
         await validator.EnsureValidAsync(request, ct);
         var timeline = await db.FindTimelineAsync(timelineId, "thêm sự kiện", ct);
+        timeline.Heritage!.EnsureContentEditable("thêm sự kiện");
         var item = new TimelineEvent { TimelineId = timelineId };
         ApplyEvent(item, request);
         item.SortOrder = request.SortOrder ?? await NextEventOrderAsync(timelineId, ct);
         db.Events.Add(item);
-        timeline.Heritage!.UpdatedAt = Now;
+        timeline.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         await TranslationOutdated.MarkAsync(db, timeline.HeritageId, ct);
         return HeritageMapper.ToDto(item, []);
     }
 
-    public async Task<EventDto> UpdateEventAsync(long eventId, EventRequest request, CancellationToken ct)
+    /// <summary>Sửa sự kiện. Đổi tên, mô tả hoặc thời gian của sự kiện đã xác nhận thì xác nhận cũ hết hiệu lực, phải thẩm định lại sự kiện.</summary>
+    public async Task<EventDto> UpdateEventAsync(Actor actor, long eventId, EventRequest request, CancellationToken ct)
     {
         await validator.EnsureValidAsync(request, ct);
         var item = await db.FindEventAsync(eventId, "sửa sự kiện", ct);
+        item.Timeline!.Heritage!.EnsureContentEditable("sửa sự kiện");
         var textBefore = (item.Name, item.Description);
+        var factsBefore = VerifiedFacts(item);
         ApplyEvent(item, request);
+        if (factsBefore != VerifiedFacts(item)) await Reconstructions.EventVerificationService.WithdrawConfirmationAsync(db, audit, actor, item, Now, ct);
         if (request.SortOrder is not null) item.SortOrder = request.SortOrder;
-        item.Timeline!.Heritage!.UpdatedAt = Now;
+        item.Timeline!.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         if (textBefore != (item.Name, item.Description)) await TranslationOutdated.MarkAsync(db, item.Timeline.HeritageId, ct);
         var media = await db.Media.AsNoTracking().Where(m => m.EventId == eventId).ToListAsync(ct);
@@ -136,13 +145,14 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     public async Task DeleteEventAsync(long eventId, CancellationToken ct)
     {
         var item = await db.FindEventAsync(eventId, "xóa sự kiện", ct);
+        item.Timeline!.Heritage!.EnsureContentEditable("xóa sự kiện");
         await ReleaseFromReconstructionsAsync([eventId], "xóa sự kiện", ct);
         var eventMedia = await db.Media.Where(m => m.EventId == eventId).ToListAsync(ct);
         await DSVHVN.Application.Resources.LearningResourceLinks.DetachMediaAsync(db, eventMedia.Select(m => m.Id).ToList(), ct);
         db.Media.RemoveRange(eventMedia);
         await DetachFromLessonsAsync([eventId], ct);
         db.Events.Remove(item);
-        item.Timeline!.Heritage!.UpdatedAt = Now;
+        item.Timeline!.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
     }
 
@@ -159,6 +169,10 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
     }
 
     // ---- Nội bộ ----
+
+    /// <summary>Những gì người thẩm định đối chiếu với nguồn (mô hình 3D và thứ tự không tính).</summary>
+    private static (string?, string?, int, short?, short?, int?, short?, short?) VerifiedFacts(TimelineEvent e) =>
+        (e.Name, e.Description, e.StartYear, e.StartMonth, e.StartDay, e.EndYear, e.EndMonth, e.EndDay);
 
     private static void ApplyEvent(TimelineEvent item, EventRequest r)
     {

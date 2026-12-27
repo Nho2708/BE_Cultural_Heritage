@@ -37,6 +37,8 @@ public sealed class LessonServiceTests : IDisposable
             };
             db.Heritages.Add(heritage);
             await db.SaveChangesAsync();
+            for (byte level = 1; level <= 3; level++)
+                db.HeritageTeachingApprovals.Add(new HeritageTeachingApproval { HeritageId = heritage.Id, Level = level, ApprovedAt = DateTime.UtcNow });
             var timeline = new Timeline { HeritageId = heritage.Id, Name = "Thời Lý", StartYear = 1010 };
             db.Timelines.Add(timeline);
             await db.SaveChangesAsync();

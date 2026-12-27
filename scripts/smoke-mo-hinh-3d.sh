@@ -10,6 +10,7 @@
 #   BASE=http://localhost:5092 ADMIN_PASSWORD='<mật khẩu thử>' bash scripts/smoke-mo-hinh-3d.sh
 # Biến tùy chọn: BASE, ADMIN_LOGIN (mặc định admin.nho), SMOKE_OUT (thư mục ghi kết quả từng bước).
 set -u
+SCRIPTS=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 BASE=${BASE:-http://localhost:5080}
 ADMIN_LOGIN=${ADMIN_LOGIN:-admin.nho}
 ADMIN_PASSWORD=${ADMIN_PASSWORD:?Cần ADMIN_PASSWORD: mật khẩu seed của ADMIN}
@@ -110,6 +111,8 @@ d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d))")
 H=""
 for id in $CANDIDATES; do
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
+  BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H=$id; break; fi
 done

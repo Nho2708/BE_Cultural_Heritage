@@ -46,6 +46,16 @@ internal sealed class EventVisibilityScenario(ApiFactory factory)
         async Task<int> InModernAsync() => (await Expect(Http.GetAsync<PagedResult<HeritageCardDto>>($"{Public}/heritages?keyword={tag}&period=MODERN"))).TotalItems;
         Assert.Equal(1, await InModernAsync());
 
+        // Mô hình 3D gắn thẳng vào sự kiện: khách chỉ thấy khi sự kiện đã được xác nhận.
+        const string scene = "{\"template\":\"pagoda-tower\"}";
+        var ids = new[] { confirmed.Id, rejected.Id, needsMore.Id, unverified.Id };
+        await factory.WithDbAsync(async db =>
+        {
+            foreach (var e in await db.Events.Where(e => ids.Contains(e.Id)).ToListAsync())
+                (e.Model3dTitle, e.Model3dFormat, e.Model3dUrl, e.Model3dConfigJson) = ("Tháp", "THREEJS", "threejs://pagoda-tower", scene);
+            return await db.SaveChangesAsync(CancellationToken.None);
+        });
+
         var verifiedAt = DateTime.UtcNow.AddDays(-1);
         await VerifyAsync(admin, confirmed.Id, VerificationResult.REJECTED, at: DateTime.UtcNow.AddDays(-3));
         await VerifyAsync(admin, confirmed.Id, VerificationResult.CONFIRMED, [reference.Id], verifiedAt);
@@ -61,6 +71,8 @@ internal sealed class EventVisibilityScenario(ApiFactory factory)
         Assert.Empty(timeline.Phases.Single(p => p.Id == modern.Id).Events);
         var events = timeline.Phases.Single(p => p.Id == ly.Id).Events;
         Assert.Equal([confirmed.Id, unverified.Id, needsMore.Id], events.Select(e => e.Id));
+        Assert.Equal(("THREEJS", scene), (events[0].Model3dFormat, events[0].Model3dConfigJson));
+        Assert.All(events.Skip(1), e => Assert.Equal((null, null, null, null), (e.Model3dTitle, e.Model3dFormat, e.Model3dUrl, e.Model3dConfigJson)));
         Assert.Null(events[1].Verification);
         Assert.Null(events[2].Verification);
         var verification = events[0].Verification!;
@@ -213,12 +225,15 @@ public sealed class EventVisibilityApiTests(ApiFactory factory) : IClassFixture<
         Assert.Equal(captions, await CaptionsAsync());
     }
 
-    private Task<MediaDto> AddEventImageAsync(string admin, long eventId) =>
-        Expect(Http.PostAsync<MediaDto>($"{Admin}/events/{eventId}/media", new
+    private async Task<MediaDto> AddEventImageAsync(string admin, long eventId)
+    {
+        var heritageId = await factory.WithDbAsync(db => db.Events.Where(e => e.Id == eventId).Select(e => e.Timeline!.HeritageId).SingleAsync());
+        return await factory.WhileUnpublishedAsync(heritageId, () => Expect(Http.PostAsync<MediaDto>($"{Admin}/events/{eventId}/media", new
         {
             mediaType = "IMAGE", url = $"https://upload.wikimedia.org/{Unique()}-su-kien.jpg", caption = "Chiếu dời đô",
             author = "Nguyễn Văn An", license = "CC BY-SA 4.0", source = "Wikimedia Commons",
-        }, admin), HttpStatusCode.Created);
+        }, admin), HttpStatusCode.Created));
+    }
 
     private async Task<LessonSectionDto> DuplicateAsync(string token, long lessonId)
     {

@@ -48,6 +48,7 @@ public sealed class HeritageSqlServerTests(SqlServerApiFactory factory) : IClass
         {
             var detail = await Expect(Http.GetAsync<HeritageDetailDto>($"{Api}/heritages/{row.Id}", admin));
             Assert.True(detail.Readiness.IsReady, $"{detail.Slug} thiếu: {string.Join(", ", detail.Readiness.Missing.Select(m => m.Label))}");
+            await factory.MarkReviewedAsync(row.Id);
             var published = await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{row.Id}/publish", null, admin));
             Assert.Equal(ContentStatus.PUBLISHED, published.Status);
         }

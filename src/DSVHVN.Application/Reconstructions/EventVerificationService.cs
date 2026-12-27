@@ -117,6 +117,23 @@ public sealed class EventVerificationService(IAppDbContext db, IAuditLogger audi
         return (await HistoryAsync(actor, eventId, ct)).Single(v => v.Id == verification.Id);
     }
 
+    /// <summary>
+    /// Sự kiện đã xác nhận mà nội dung đổi: ghi thêm một dòng "cần thêm nguồn" vào lịch sử (không sửa dòng cũ), nên hồ sơ di sản chưa duyệt chuyên môn được
+    /// và sự kiện chưa làm căn cứ dựng 3D được cho tới khi có người thẩm định lại. Kết quả "không xác nhận" giữ nguyên để sự kiện vẫn ẩn. Người gọi tự lưu.
+    /// </summary>
+    internal static async Task WithdrawConfirmationAsync(IAppDbContext db, IAuditLogger audit, Actor actor, TimelineEvent item, DateTime now, CancellationToken ct)
+    {
+        if (!(await LatestAsync(db, [item.Id], ct)).TryGetValue(item.Id, out var latest) || latest.Result != VerificationResult.CONFIRMED) return;
+        db.EventVerifications.Add(new EventVerification
+        {
+            EventId = item.Id, ReviewerName = "Hệ thống", RecordedBy = actor.UserId, Result = VerificationResult.NEEDS_MORE_SOURCES,
+            Note = "Nội dung sự kiện đã đổi sau khi xác nhận, cần thẩm định lại.",
+            VerifiedAt = latest.VerifiedAt > now ? latest.VerifiedAt : now,
+        });
+        audit.Record(AuditAction.EVENT_VERIFIED, AuditTargets.EventVerifications, null, actor,
+            oldValue: new { result = latest.Result }, newValue: new { eventId = item.Id, result = VerificationResult.NEEDS_MORE_SOURCES, reason = "content_changed" });
+    }
+
     // ---- Dùng chung với hồ sơ dựng 3D ----
 
     /// <summary>Lần thẩm định mới nhất của từng sự kiện (sự kiện chưa thẩm định không có trong kết quả).</summary>

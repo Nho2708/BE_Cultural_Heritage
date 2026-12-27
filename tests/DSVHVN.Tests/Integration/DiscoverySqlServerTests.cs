@@ -40,7 +40,10 @@ public sealed class DiscoverySeededSqlServerTests(SqlServerApiFactory factory) :
         var drafts = await Expect(Http.GetAsync<PagedResult<HeritageSummaryDto>>($"{Admin}/heritages?status=DRAFT&pageSize=100", admin));
         Assert.Equal(20, drafts.TotalItems);
         foreach (var row in drafts.Items)
+        {
+            await factory.MarkReviewedAsync(row.Id);
             await Expect(Http.PostAsync<HeritageDetailDto>($"{Admin}/heritages/{row.Id}/publish", null, admin));
+        }
 
         var all = await SearchAsync("");
         Assert.Equal(20, all.TotalItems);
@@ -191,6 +194,7 @@ public sealed class DiscoveryCollationSqlServerTests(SqlServerApiFactory factory
         }, admin), HttpStatusCode.Created);
         await Expect(Http.PostAsync<ReferenceDto>($"{Admin}/heritages/{created.Id}/references",
             new { title = "Nguồn — Cục Di sản văn hóa", url = "https://dsvh.gov.vn/x", sourceType = "WEBSITE" }, admin), HttpStatusCode.Created);
+        await factory.MarkReviewedAsync(created.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Admin}/heritages/{created.Id}/publish", null, admin));
 
         Assert.Single((await SearchAsync(K($"cuoicung {tag}"))).Items);

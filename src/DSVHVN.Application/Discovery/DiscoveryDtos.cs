@@ -20,7 +20,8 @@ public sealed record HeritageFilter(
     string? Region,
     HeritageType? HeritageType,
     RecognitionLevel? RecognitionLevel,
-    HeritagePeriod? Period);
+    HeritagePeriod? Period,
+    int? TeachingLevel = null);
 
 /// <summary>
 /// Thẻ di sản ở trang chủ và kết quả tìm kiếm: ảnh đại diện, tên, mô tả ngắn, tỉnh, loại, cấp xếp hạng. Tên và mô tả ngắn theo ngôn ngữ yêu cầu:

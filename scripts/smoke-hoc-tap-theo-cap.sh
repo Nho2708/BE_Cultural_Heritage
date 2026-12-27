@@ -12,6 +12,7 @@
 # Biến tùy chọn: BASE, ADMIN_LOGIN (mặc định admin.nho), SMOKE_OUT (thư mục ghi kết quả từng bước).
 # Quá hạn nộp và tự nộp khi hết giờ cần chỉnh giờ bắt đầu của lượt nên được kiểm trong bộ test tích hợp, không kiểm ở đây.
 set -u
+SCRIPTS=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 BASE=${BASE:-http://localhost:5080}
 API_LOG=${API_LOG:?Cần API_LOG: tệp log của API để đọc liên kết đặt mật khẩu}
 ADMIN_LOGIN=${ADMIN_LOGIN:-admin.nho}
@@ -138,21 +139,29 @@ step 01-login-admin        200 POST /api/v1/auth/login admin.json
 ADMIN=$(val 01-login-admin.json accessToken)
 
 step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100" "" "$ADMIN"
+# Danh sách mới nhất trước: di sản đợt 1 (có dòng thời gian) nằm ở trang cuối.
+step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100&page=$(val 02-ds-di-san-nhap.json totalPages)" "" "$ADMIN"
 CANDIDATES=$(python -c "
 import json
 d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 H=""
 for id in $CANDIDATES; do
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
+  BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H=$id; break; fi
 done
 if [ -z "$H" ]; then echo "SAI: không xuất bản được di sản có dòng thời gian (cần doc/du-lieu-di-san)"; exit 1; fi
 PASS=$((PASS+1)); printf '| 03-xuat-ban-di-san | POST /api/v1/admin/heritages/{id}/publish | 200 | 200 | ĐÚNG | %s |\n' "$H"
+# Di sản đang xuất bản không sửa nội dung được: ẩn, thêm ảnh, thẩm định lại rồi hiện lại.
+for h in $H; do step "03-an-$h" 200 POST "/api/v1/admin/heritages/$h/archive" "" "$ADMIN"; done
 for i in 1 2 3; do
   json "media-$i.json" "{\"mediaType\":\"IMAGE\",\"url\":\"https://upload.wikimedia.org/smoke-ht-$S-$i.jpg\",\"caption\":\"Ảnh thêm số $i\",\"author\":\"Nguyễn Văn An\",\"license\":\"CC BY-SA 4.0\",\"source\":\"Wikimedia Commons\"}"
   step "03-them-anh-$i"      201 POST "/api/v1/admin/heritages/$H/media" "media-$i.json" "$ADMIN"
 done
+BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$H" || exit 1
+for h in $H; do step "03-hien-lai-$h" 200 POST "/api/v1/admin/heritages/$h/restore" "" "$ADMIN"; done
 
 step 04-tao-truong         201 POST /api/v1/admin/organizations org.json "$ADMIN"
 json set-thu.json "{\"token\":\"$(mail_token "thu.$S@lequydon.edu.vn")\",\"newPassword\":\"$PW\"}"
@@ -244,7 +253,7 @@ done
 run_level() { # <cấp 1..3> <mã quiz> <số câu> <đúng|sai>
   local lv=$1 quiz=$2 count=$3 mode=$4 tok=${HS[$(( $1 - 1 ))]}
   step "50-trang-hoc-c$lv"   200 GET /api/v1/student/home "" "$tok"
-  check "50-can-ma-c$lv" "len(d['openQuizzes'])==1 and d['openQuizzes'][0]['needsLessonCode'] is True and d['openQuizzes'][0]['label']=='Cần mã bài học' and d['level']==$lv" "50-trang-hoc-c$lv.json"
+  check "50-can-ma-c$lv" "len(d['openQuizzes'])==1 and d['openQuizzes'][0]['needsLessonCode'] is ($lv!=1) and d['openQuizzes'][0]['label']==(None if $lv==1 else 'Cần mã bài học') and d['level']==$lv" "50-trang-hoc-c$lv.json"
   step "51-gioi-thieu-c$lv"  200 GET "/api/v1/student/quizzes/$quiz" "" "$tok"
   check "51-bat-dau-c$lv" "d['action']=='START' and d['questionCount']==$count and (d['totalPoint'] is None)==($lv==1) and (d['timeLimitMinutes'] is None)==($lv==1)" "51-gioi-thieu-c$lv.json"
   step "52-bat-dau-c$lv"     201 POST "/api/v1/student/quizzes/$quiz/attempts" "" "$tok"

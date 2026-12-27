@@ -643,7 +643,7 @@ public sealed class LessonAuthoringApiTests(ApiFactory factory) : IClassFixture<
         }, token));
 
         var admin = await _k.Discovery.Api.AdminTokenAsync();
-        var (del, _) = await Http.DeleteAsync<object>($"{DiscoveryTestKit.Admin}/events/{evt.EventId}", admin);
+        var (del, _) = await factory.WhileUnpublishedAsync(h.Id, () => Http.DeleteAsync<object>($"{DiscoveryTestKit.Admin}/events/{evt.EventId}", admin));
         Assert.Equal(HttpStatusCode.OK, del.StatusCode);
 
         var after = await _k.GetAsync(token, lesson.Id);

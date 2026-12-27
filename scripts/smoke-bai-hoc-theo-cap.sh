@@ -13,6 +13,7 @@
 # Lưu ý: script cố ý nhập sai mã bài học 12 lần; chạy lần thứ ba trong vòng 10 phút trên cùng một API thì giới hạn 30 lần sai mỗi IP (cả lớp chung IP)
 # chặn nhập mã 15 phút và các bước "sai mã" trả 429 thay vì 404. Khởi động lại API (bộ đếm nằm trong bộ nhớ) hoặc chờ rồi chạy lại.
 set -u
+SCRIPTS=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 BASE=${BASE:-http://localhost:5080}
 API_LOG=${API_LOG:?Cần API_LOG: tệp log của API để đọc liên kết đặt mật khẩu}
 ADMIN_LOGIN=${ADMIN_LOGIN:-admin.nho}
@@ -109,6 +110,8 @@ ADMIN=$(val 01-login-admin.json accessToken)
 
 # Xuất bản hai di sản đủ điều kiện (có giai đoạn, ảnh đại diện, nguồn) để bài học dựng từ di sản đã xuất bản.
 step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100" "" "$ADMIN"
+# Danh sách mới nhất trước: di sản đợt 1 (có dòng thời gian) nằm ở trang cuối.
+step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100&page=$(val 02-ds-di-san-nhap.json totalPages)" "" "$ADMIN"
 CANDIDATES=$(python -c "
 import json
 d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
@@ -116,6 +119,8 @@ print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 H=()
 for id in $CANDIDATES; do
   [ ${#H[@]} -ge 2 ] && break
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
+  BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H+=("$id"); fi
 done
@@ -224,7 +229,7 @@ json dup-same.json "{\"gradeSubjectId\":0}"
 step 73-nhan-ban-mon-sai   400 POST "/api/v1/teacher/lessons/$FIRST_LESSON/duplicate" dup-same.json "$LINH"
 step 74-nhan-ban-khoi-khac 201 POST "/api/v1/teacher/lessons/$FIRST_LESSON/duplicate" dup.json "$LINH"
 check 75-ban-chep-nhap-co-nhac-cap "d['lesson']['status']=='DRAFT' and d['lesson']['accessCode'] is None and d['levelNotice'] is not None" 74-nhan-ban-khoi-khac.json
-COPY=$(val 74-nhan-ban-lop-khac.json lesson.id)
+COPY=$(val 74-nhan-ban-khoi-khac.json lesson.id)
 step 76-xoa-ban-chep       200 DELETE "/api/v1/teacher/lessons/$COPY" "" "$LINH"
 step 77-ai-do-dai-sai      400 POST "/api/v1/teacher/lessons/${LESSONS[1]}/ai/compose" length-bad.json "$LINH"
 step 78-ai-tao-lai         200 POST "/api/v1/teacher/lessons/${LESSONS[1]}/ai/compose" length-short.json "$LINH"

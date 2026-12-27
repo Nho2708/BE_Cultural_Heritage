@@ -59,6 +59,29 @@ public class Heritage : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     public ContentStatus? Status { get; set; }
 
+    /// <summary>Hồ sơ thẩm định; NULL khi chưa nộp lần nào (gồm di sản xuất bản trước khi có quy trình thẩm định).</summary>
+    public HeritageReviewStatus? ReviewStatus { get; set; }
+
+    /// <summary>Số lần đã nộp thẩm định; mỗi lần nộp là một phiên bản nội dung, các lượt thẩm định và cấp phép giảng dạy gắn với phiên bản này.</summary>
+    public int ContentVersion { get; set; }
+
+    /// <summary>Người nộp hồ sơ; không được tự thẩm định hồ sơ mình nộp.</summary>
+    public long? SubmittedBy { get; set; }
+    public DSVHVN.Domain.Identity.User? Submitter { get; set; }
+
+    public DateTime? SubmittedAt { get; set; }
+
+    /// <summary>
+    /// Gọi khi nội dung đổi (thông tin, giai đoạn, sự kiện, ảnh, nguồn): hồ sơ đang chờ hoặc đã đạt phải nộp thẩm định lại. Di sản xuất bản trước khi có quy trình
+    /// thẩm định (chưa nộp lần nào, đang bị ẩn) cũng vậy: đã sửa thì phải qua thẩm định mới hiện lại được.
+    /// </summary>
+    public void ContentChanged(DateTime now)
+    {
+        UpdatedAt = now;
+        if (ReviewStatus is HeritageReviewStatus.SUBMITTED or HeritageReviewStatus.VERIFIED || (ReviewStatus is null && Status == ContentStatus.ARCHIVED))
+            ReviewStatus = HeritageReviewStatus.OUTDATED;
+    }
+
     /// <summary>
     /// Tên đã gấp (chữ thường không dấu, có dấu cách đứng đầu, xem <c>SearchText.ComposeName</c>) để tìm theo tên không dấu. Cột thêm bằng migration riêng,
     /// do hệ thống tự tính mỗi khi lưu di sản; không nhập tay, không trả ra API.

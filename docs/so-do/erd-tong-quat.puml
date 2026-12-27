@@ -45,6 +45,7 @@ package "Heritage" as pkg_1 #FEFAF3 {
     id (PK)
     --
     province_id (FK)
+    submitted_by (FK)
   }
   entity timelines #FDF1DC {
     id (PK)
@@ -61,6 +62,19 @@ package "Heritage" as pkg_1 #FEFAF3 {
     --
     event_id (FK)
     heritage_id (FK)
+  }
+  entity heritage_reviews #FDF1DC {
+    id (PK)
+    --
+    heritage_id (FK)
+    reviewed_by (FK)
+  }
+  entity heritage_teaching_approvals #FDF1DC {
+    heritage_id (PK, FK)
+    version (PK)
+    level (PK)
+    --
+    approved_by (FK)
   }
   entity heritage_references #FDF1DC {
     id (PK)
@@ -438,7 +452,13 @@ provinces |o--o{ heritages
 heritages ||--o{ heritage_models
 reconstructions |o--o{ heritage_models
 heritages ||--o{ heritage_narrations
+heritages ||--o{ heritage_reviews
+users ||--o{ heritage_reviews
+heritages ||--o{ heritage_teaching_approvals
+users |o--o{ heritage_teaching_approvals
+users |o--o{ heritages
 heritages ||--o{ heritage_references
+heritage_models |o--o{ questions
 ai_generations |o--o{ heritage_summaries
 heritages ||--o{ heritage_summaries
 users |o--o{ heritage_summaries

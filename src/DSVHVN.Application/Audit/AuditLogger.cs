@@ -115,6 +115,9 @@ public static class AuditLabels
         AuditAction.RECONSTRUCTION_UPDATED => "Sửa hồ sơ dựng mô hình 3D",
         AuditAction.RECONSTRUCTION_STATUS_CHANGED => "Chuyển giai đoạn hồ sơ dựng mô hình 3D",
         AuditAction.RECONSTRUCTION_DELETED => "Xóa hồ sơ dựng mô hình 3D",
+        AuditAction.HERITAGE_REVIEW_SUBMITTED => "Nộp thẩm định di sản",
+        AuditAction.HERITAGE_REVIEWED => "Ghi kết quả thẩm định di sản",
+        AuditAction.HERITAGE_TEACHING_LEVELS_CHANGED => "Đổi cấp học được dùng di sản để dạy",
         _ => action.ToString(),
     };
 

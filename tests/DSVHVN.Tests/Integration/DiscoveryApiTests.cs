@@ -177,7 +177,7 @@ public sealed class DiscoveryApiTests(ApiFactory factory) : IClassFixture<ApiFac
         Assert.Single((await SearchAsync(K($"ten cu {tag}"))).Items);
 
         var province = await _kit.ProvinceIdAsync("01");
-        await Expect(Http.PutAsync<HeritageDetailDto>($"{Admin}/heritages/{h.Id}", new
+        await factory.WhileUnpublishedAsync(h.Id, () => Expect(Http.PutAsync<HeritageDetailDto>($"{Admin}/heritages/{h.Id}", new
         {
             name = $"Tên mới {tag}",
             shortDescription = "Mô tả đã sửa",
@@ -188,7 +188,7 @@ public sealed class DiscoveryApiTests(ApiFactory factory) : IClassFixture<ApiFac
             provinceId = province,
             latitude = 21.033333m,
             longitude = 105.85m,
-        }, admin));
+        }, admin)));
 
         Assert.Empty((await SearchAsync(K($"ten cu {tag}"))).Items);
         Assert.Equal([$"Tên mới {tag}"], Names(await SearchAsync(K($"ten moi {tag}"))));
@@ -442,7 +442,7 @@ public sealed class DiscoveryApiTests(ApiFactory factory) : IClassFixture<ApiFac
         var admin = await AdminAsync();
         var tag = Unique();
         var h = await _kit.PublishedAsync(admin, new Spec($"Chi tiết {tag}", Level: "NATIONAL_SPECIAL", ProvinceCode: "48", Extra: "Nội dung riêng"));
-        var second = await Expect(Http.PostAsync<MediaDto>($"{Admin}/heritages/{h.Id}/media", new
+        var second = await factory.WhileUnpublishedAsync(h.Id, () => Expect(Http.PostAsync<MediaDto>($"{Admin}/heritages/{h.Id}/media", new
         {
             mediaType = "IMAGE",
             url = $"https://upload.wikimedia.org/{Unique()}.jpg",
@@ -451,13 +451,13 @@ public sealed class DiscoveryApiTests(ApiFactory factory) : IClassFixture<ApiFac
             license = "CC BY 4.0",
             source = "Cục Di sản văn hóa",
             sortOrder = 5,
-        }, admin), HttpStatusCode.Created);
-        await Expect(Http.PostAsync<ReferenceDto>($"{Admin}/heritages/{h.Id}/references", new
+        }, admin), HttpStatusCode.Created));
+        await factory.WhileUnpublishedAsync(h.Id, () => Expect(Http.PostAsync<ReferenceDto>($"{Admin}/heritages/{h.Id}/references", new
         {
             title = "Trang thông tin — Cục Di sản văn hóa, truy cập 26/09/2026",
             url = "https://dsvh.gov.vn/di-san",
             sourceType = "WEBSITE",
-        }, admin), HttpStatusCode.Created);
+        }, admin), HttpStatusCode.Created));
         var early = await _kit.AddPhaseAsync(admin, h.Id, "Thời kỳ đầu", -700, 100, order: 1);
         var late = await _kit.AddPhaseAsync(admin, h.Id, "Thời kỳ nay", 1962, null, order: 2);
         await _kit.AddEventAsync(admin, early.Id, "Sự kiện 1", -500);
@@ -526,7 +526,7 @@ public sealed class DiscoveryApiTests(ApiFactory factory) : IClassFixture<ApiFac
         var e1 = await _kit.AddEventAsync(admin, modern.Id, "Sự kiện tháng 3", 1954, 3, 13);
         var e3 = await _kit.AddEventAsync(admin, modern.Id, "Sự kiện chỉ có năm", 1954);
         var bc = await _kit.AddEventAsync(admin, ancient.Id, "Trước Công nguyên", -111);
-        await Expect(Http.PostAsync<MediaDto>($"{Admin}/events/{e1.Id}/media", new
+        await factory.WhileUnpublishedAsync(h.Id, () => Expect(Http.PostAsync<MediaDto>($"{Admin}/events/{e1.Id}/media", new
         {
             mediaType = "IMAGE",
             url = $"https://upload.wikimedia.org/{Unique()}.jpg",
@@ -534,7 +534,7 @@ public sealed class DiscoveryApiTests(ApiFactory factory) : IClassFixture<ApiFac
             author = "Lê Văn Cường",
             license = "CC0 1.0",
             source = "Wikimedia Commons",
-        }, admin), HttpStatusCode.Created);
+        }, admin), HttpStatusCode.Created));
 
         var timeline = await Expect(Http.GetAsync<PublicTimelineDto>($"{Public}/heritages/{h.Slug}/timeline"));
 

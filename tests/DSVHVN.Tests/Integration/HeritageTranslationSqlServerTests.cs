@@ -81,8 +81,8 @@ public sealed class HeritageTranslationSqlServerTests(SqlServerApiFactory factor
         Assert.True((await _k.SearchAsync(K(other.Tag), "ko")).Items.Single().IsFallback);
 
         // Sửa chữ tiếng Việt: mọi bản đánh dấu cần dịch lại, vẫn hiện bản cũ; lọc theo tình trạng bản dịch ở danh sách quản lý.
-        await Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{seed.Phase.Id}",
-            new { name = "Tên mới", description = "Mô tả mới", startYear = 1010, endYear = 1225 }, admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{seed.Phase.Id}",
+            new { name = "Tên mới", description = "Mô tả mới", startYear = 1010, endYear = 1225 }, admin)));
         var outdated = await _k.OverviewAsync(admin, id);
         Assert.Equal(9, outdated.OutdatedCount);
         Assert.Contains(id, (await Expect(Http.GetAsync<PagedResult<HeritageSummaryDto>>($"{AdminRoot}/heritages?translationState=OUTDATED&pageSize=100", admin)))
@@ -96,9 +96,9 @@ public sealed class HeritageTranslationSqlServerTests(SqlServerApiFactory factor
         Assert.Equal(0, (await _k.OverviewAsync(admin, id)).OutdatedCount);
         Assert.Equal(4, await factory.WithDbAsync(db => db.TimelineTranslations.CountAsync(t => t.TimelineId == seed.Phase.Id)));
         Assert.Equal(4, await factory.WithDbAsync(db => db.HeritageTranslations.CountAsync(t => t.HeritageId == id)));
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/media/{seed.EventMediaId}", admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/media/{seed.EventMediaId}", admin)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.MediaTranslations.CountAsync(t => t.MediaId == seed.EventMediaId)));
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/timelines/{seed.Phase.Id}", admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/timelines/{seed.Phase.Id}", admin)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.TimelineTranslations.CountAsync(t => t.TimelineId == seed.Phase.Id)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.EventTranslations.CountAsync(t => t.EventId == seed.Event.Id)));
 

@@ -20,7 +20,8 @@ public sealed record HeritageListQuery(
     int? Page,
     int? PageSize,
     TranslationState? TranslationState = null,
-    bool? HasModel = null);
+    bool? HasModel = null,
+    HeritageReviewStatus? ReviewStatus = null);
 
 /// <summary>Dòng của màn hình Quản lý di sản: ảnh, tên, tỉnh, loại, cấp xếp hạng, trạng thái, số giai đoạn, số nguồn, tình trạng bản dịch, có mô hình 3D đang hiển thị.</summary>
 public sealed record HeritageSummaryDto(
@@ -39,7 +40,9 @@ public sealed record HeritageSummaryDto(
     DateTime? CreatedAt,
     DateTime? UpdatedAt,
     TranslationState TranslationState = TranslationState.NONE,
-    bool HasModel = false);
+    bool HasModel = false,
+    HeritageReviewStatus? ReviewStatus = null,
+    DateTime? SubmittedAt = null);
 
 /// <summary>
 /// Thông tin chung của di sản (tab Thông tin chung). <c>Slug</c> bỏ trống khi tạo thì sinh từ tên, khi sửa thì giữ đường dẫn hiện tại.
@@ -97,7 +100,8 @@ public sealed record HeritageDetailDto(
     IReadOnlyList<MediaDto> Media,
     IReadOnlyList<ReferenceDto> References,
     TranslationState TranslationState = TranslationState.NONE,
-    IReadOnlyList<CurriculumTopicBriefDto>? CurriculumTopics = null);
+    IReadOnlyList<CurriculumTopicBriefDto>? CurriculumTopics = null,
+    HeritageReviewStatus? ReviewStatus = null);
 
 /// <summary>Giai đoạn của di sản kèm sự kiện đã xếp theo năm-tháng-ngày rồi thứ tự. Năm âm là trước Công nguyên.</summary>
 public sealed record TimelineDto(

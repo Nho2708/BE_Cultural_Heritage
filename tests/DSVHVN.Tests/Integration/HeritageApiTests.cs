@@ -315,6 +315,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Contains("nguồn tham chiếu", noSource.Message);
 
         await Expect(Http.PostAsync<ReferenceDto>($"{Api}/heritages/{h.Id}/references", GovDocBody(), admin), HttpStatusCode.Created);
+        await factory.MarkReviewedAsync(h.Id);
         var published = await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         Assert.Equal(ContentStatus.PUBLISHED, published.Status);
         Assert.True(published.Readiness.IsReady);
@@ -332,6 +333,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         await Fail(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/archive", null, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
         await Fail(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/restore", null, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
 
+        await factory.MarkReviewedAsync(h.Id);
         var published = await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         Assert.Equal(ContentStatus.PUBLISHED, published.Status);
         var again = await Fail(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/publish", null, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
@@ -361,6 +363,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
     {
         var admin = await _api.AdminTokenAsync();
         var h = await PublishableDraftAsync(admin);
+        await factory.MarkReviewedAsync(h.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/archive", null, admin));
 
@@ -373,37 +376,45 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
     }
 
     [Fact]
-    public async Task A_published_heritage_can_be_edited_but_must_stay_publishable()
+    public async Task A_published_heritage_keeps_its_reviewed_content_until_it_is_archived()
     {
         var admin = await _api.AdminTokenAsync();
         var province = await ProvinceIdAsync();
         var h = await PublishableDraftAsync(admin);
+        var phase = await Expect(Http.PostAsync<TimelineDto>($"{Api}/heritages/{h.Id}/timelines", new { name = "Thời Lý", startYear = 1010 }, admin), HttpStatusCode.Created);
+        var item = await Expect(Http.PostAsync<EventDto>($"{Api}/timelines/{phase.Id}/events", new { name = "Dời đô", startYear = 1010 }, admin), HttpStatusCode.Created);
+        await factory.MarkReviewedAsync(h.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
 
-        var edited = await Expect(Http.PutAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}",
-            FullBody("Tên mới " + Unique(), province, slug: h.Slug), admin));
-        Assert.Equal(ContentStatus.PUBLISHED, edited.Status);
-        Assert.StartsWith("Tên mới", edited.Name);
+        var image = ImageBody($"https://x.org/{Unique()}.jpg");
+        var media = $"{Api}/media/{h.Media.Single().Id}";
+        var source = $"{Api}/heritage-references/{h.References.Single().Id}";
+        async Task Refused(Task<(HttpResponseMessage, Envelope<object>)> call) =>
+            Assert.Contains("Hãy ẩn di sản, sửa nội dung rồi nộp thẩm định lại", (await Fail(call, HttpStatusCode.UnprocessableEntity, "BLOCKED")).Message);
+        await Refused(Http.PutAsync<object>($"{Api}/heritages/{h.Id}", FullBody("Tên mới " + Unique(), province, slug: h.Slug), admin));
+        await Refused(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/timelines", new { name = "Thời Trần" }, admin));
+        await Refused(Http.PutAsync<object>($"{Api}/timelines/{phase.Id}", new { name = "Thời Trần" }, admin));
+        await Refused(Http.DeleteAsync<object>($"{Api}/timelines/{phase.Id}", admin));
+        await Refused(Http.PostAsync<object>($"{Api}/timelines/{phase.Id}/events", new { name = "Sự kiện khác", startYear = 1011 }, admin));
+        await Refused(Http.PutAsync<object>($"{Api}/events/{item.Id}", new { name = "Tên khác", startYear = 1010 }, admin));
+        await Refused(Http.DeleteAsync<object>($"{Api}/events/{item.Id}", admin));
+        await Refused(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/media", image, admin));
+        await Refused(Http.PostAsync<object>($"{Api}/events/{item.Id}/media", image, admin));
+        await Refused(Http.PutAsync<object>(media, image, admin));
+        await Refused(Http.DeleteAsync<object>(media, admin));
+        await Refused(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/references", GovDocBody("https://vanban.chinhphu.vn/khac"), admin));
+        await Refused(Http.PutAsync<object>(source, GovDocBody("https://vanban.chinhphu.vn/khac"), admin));
+        await Refused(Http.DeleteAsync<object>(source, admin));
+        await Fail(Http.PutAsync<object>($"{Api}/heritages/{h.Id}/thumbnail", new { mediaId = (long?)null }, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
 
-        var refused = await Fail(Http.PutAsync<object>($"{Api}/heritages/{h.Id}",
-            new { name = "Bị mất mô tả", slug = h.Slug, shortDescription = "", content = Words(10), heritageType = "TANGIBLE" }, admin),
-            HttpStatusCode.UnprocessableEntity, "NOT_READY");
-        Assert.StartsWith("Chưa đủ điều kiện lưu di sản đã xuất bản.", refused.Message);
-        Assert.Contains("shortDescription", refused.Errors!.Keys);
-        Assert.Equal(edited.Name, (await GetAsync(admin, h.Id)).Name);      // không lưu gì
+        var after = await GetAsync(admin, h.Id);      // không lưu gì
+        Assert.Equal((ContentStatus.PUBLISHED, h.Name, "Thời Lý", "Dời đô", 1, 1),
+            (after.Status, after.Name, after.Timelines.Single().Name, after.Timelines.Single().Events.Single().Name, after.Media.Count, after.References.Count));
+        await Expect(Http.PutAsync<object>($"{Api}/heritages/{h.Id}/thumbnail", new { mediaId = h.Media.Single().Id }, admin));
 
-        // Không bỏ ảnh đại diện, không xóa ảnh đại diện, không xóa nguồn cuối cùng của di sản đang xuất bản.
-        await Fail(Http.PutAsync<object>($"{Api}/heritages/{h.Id}/thumbnail", new { mediaId = (long?)null }, admin),
-            HttpStatusCode.UnprocessableEntity, "BLOCKED");
-        await Fail(Http.DeleteAsync<object>($"{Api}/media/{h.Media.Single().Id}", admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
-        var lastSource = await Fail(Http.DeleteAsync<object>($"{Api}/heritage-references/{h.References.Single().Id}", admin),
-            HttpStatusCode.UnprocessableEntity, "BLOCKED");
-        Assert.StartsWith("Không thể xóa nguồn tham chiếu.", lastSource.Message);
-
-        // Có nguồn thứ hai thì xóa được nguồn cũ.
-        await Expect(Http.PostAsync<ReferenceDto>($"{Api}/heritages/{h.Id}/references",
-            new { title = "Cục Di sản văn hóa", url = "https://dsvh.gov.vn/x", sourceType = "WEBSITE" }, admin), HttpStatusCode.Created);
-        await Expect(Http.DeleteAsync<object>($"{Api}/heritage-references/{h.References.Single().Id}", admin));
+        await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/archive", null, admin));
+        await Expect(Http.PutAsync<object>($"{Api}/events/{item.Id}", new { name = "Tên khác", startYear = 1010 }, admin));
+        await Fail(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/restore", null, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
     }
 
     [Fact]
@@ -710,6 +721,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var admin = await _api.AdminTokenAsync();
         var draft = await PublishableDraftAsync(admin);
         var published = await PublishableDraftAsync(admin);
+        await factory.MarkReviewedAsync(published.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{published.Id}/publish", null, admin));
 
         await Expect(Http.DeleteAsync<object>($"{Api}/heritages/{draft.Id}", admin));
@@ -732,6 +744,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var (org, orgAdmin) = await _api.OrgWithAdminAsync();
         var (teacher, _) = await _api.TeacherAsync(orgAdmin);
         var h = await PublishableDraftAsync(admin);
+        await factory.MarkReviewedAsync(h.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/archive", null, admin));
 

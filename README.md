@@ -54,7 +54,7 @@ Yêu cầu: .NET SDK 9.0.317, SQL Server LocalDB.
 ```bash
 dotnet tool restore                                   # dotnet-ef 9.0.20 ghim trong .config/dotnet-tools.json
 
-# Mật khẩu 4 tài khoản ADMIN seed (admin.nho, admin.lam, admin.trieu, admin.huy): chỉ đặt trong User Secrets, không commit
+# Mật khẩu 6 tài khoản ADMIN seed (admin.nho, admin.lam, admin.trieu, admin.huy, admin.thamdinh, admin.banquyen): chỉ đặt trong User Secrets, không commit
 dotnet user-secrets set "Seed:AdminPassword" "<mật khẩu 8-64 ký tự, có chữ hoa, chữ thường, chữ số>" --project src/DSVHVN.Api
 
 # Tạo CSDL sep490_dsvhvn rồi nạp dữ liệu khởi tạo (gói Miễn phí, ADMIN, 34 tỉnh/thành, di sản) và thoát
@@ -82,13 +82,13 @@ CSDL dev: `sep490_dsvhvn` trên `(localdb)\MSSQLLocalDB`, collation `Vietnamese_
 `sep490_dsvhvn_dev`, `sep490_dsvhvn_v2_dev`, `sep490_dsvhvn_v3_dev`). Dùng CSDL khác thì đặt biến môi trường
 `ConnectionStrings__Default` (cả cho `dotnet-ef` lẫn Api). Dữ liệu tỉnh/thành và di sản nằm ngay trong repo, thư mục `seed-data/`
 (`Seed:HeritageData:*` trong `appsettings.Development.json`), nên clone về là chạy backend ở môi trường Development sẽ tự tạo CSDL,
-áp migration và nạp 34 tỉnh, 20 di sản, gói dịch vụ, 4 quản trị hệ thống (cần `Seed:AdminPassword` hợp lệ, xem trên).
+áp migration và nạp 34 tỉnh, 20 di sản, gói dịch vụ, 5 quản trị hệ thống (cần `Seed:AdminPassword` hợp lệ, xem trên).
 Chi tiết endpoint, cấu hình và quyết định hiện thực ở [docs/nen-tang-to-chuc.md](docs/nen-tang-to-chuc.md).
 
 ### Tạo CSDL thật kèm dữ liệu demo
 
 ```powershell
-pwsh -File scripts/tao-csdl-demo.ps1                     # CSDL sep490_dsvhvn, cổng 5180; hỏi mật khẩu đặt cho 4 quản trị hệ thống
+pwsh -File scripts/tao-csdl-demo.ps1                     # CSDL sep490_dsvhvn, cổng 5180; hỏi mật khẩu đặt cho 5 quản trị hệ thống
 pwsh -File scripts/tao-csdl-demo.ps1 -Database dsvhvn_tam_thu -Port 5190
 ```
 
@@ -180,5 +180,5 @@ dotnet user-secrets set "Email:Smtp:FromAddress" "<tai-khoan>@gmail.com" --proje
 
 Mật khẩu SMTP không ghi vào appsettings; ngoài Development đặt bằng biến môi trường `Email__Smtp__Password`. Thiếu cấu hình bắt
 buộc thì API dừng lúc khởi động và báo mục còn thiếu. Email `*.local` của 4 tài khoản quản trị mẫu **không nhận được thư** (chế độ
-`Smtp` bỏ qua các địa chỉ này); thử bằng trường hoặc giáo viên tạo với email thật. Máy chủ và máy demo có hai quản trị hệ
-thống với email thật, khai ở `deploy/quan-tri-he-thong.json`. Chi tiết, cách tắt và các lưu ý: [docs/gui-thu.md](docs/gui-thu.md).
+`Smtp` bỏ qua các địa chỉ này); thử bằng trường hoặc giáo viên tạo với email thật. Máy chủ và máy demo có ba quản trị hệ
+thống, khai ở `deploy/quan-tri-he-thong.json`. Chi tiết, cách tắt và các lưu ý: [docs/gui-thu.md](docs/gui-thu.md).

@@ -26,7 +26,8 @@ internal sealed class HeritageConfiguration : IEntityTypeConfiguration<Heritage>
         b.ToTable("heritages", t => t
             .HasEnumCheck<Heritage, HeritageType>("heritages", "heritage_type")
             .HasEnumCheck<Heritage, RecognitionLevel>("heritages", "recognition_level")
-            .HasEnumCheck<Heritage, ContentStatus>("heritages", "status"));
+            .HasEnumCheck<Heritage, ContentStatus>("heritages", "status")
+            .HasEnumCheck<Heritage, HeritageReviewStatus>("heritages", "review_status"));
         b.Property(x => x.Name).HasMaxLength(255);
         b.Property(x => x.Slug).HasMaxLength(255);
         b.Property(x => x.ShortDescription).HasMaxLength(1000);
@@ -39,6 +40,8 @@ internal sealed class HeritageConfiguration : IEntityTypeConfiguration<Heritage>
         b.Property(x => x.PlaceId).HasMaxLength(255);
         b.Property(x => x.ThumbnailUrl).HasMaxLength(500);
         b.Property(x => x.Status).AsEnumText();
+        b.Property(x => x.ReviewStatus).AsEnumText();
+        b.HasOne(x => x.Submitter).WithMany().HasForeignKey(x => x.SubmittedBy).OnDelete(DeleteBehavior.Restrict);
         // Hai cột tìm kiếm không dấu (migration riêng): collation Vietnamese_CI_AI không coi ă, â, ê, ô, ơ, ư, đ là chữ có dấu.
         // Dữ liệu gấp bằng SearchText.Fold nên so khớp theo mã nhị phân là đủ, không cần collation tiếng Việt.
         b.Property(x => x.SearchName).HasMaxLength(260);   // tên tối đa 255 ký tự đã gấp, cộng dấu cách đầu

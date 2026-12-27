@@ -31,14 +31,24 @@ skinparam PackageBorderColor #8A9BB3
 start
 :Đối chiếu nguồn của\nCục Di sản văn hóa;
 :Nhập nội dung, dòng\nthời gian, nguồn, ảnh\nghi công, mô hình 3D;
-:Bấm Xuất bản;
+:Bấm Nộp thẩm định;
 |Hệ thống DiViet|
-if (Đủ nội dung,\nảnh đại diện, nguồn?) then (có)
-  :Chuyển sang\nđã xuất bản;
+if (Đủ nội dung, ảnh đại diện,\nnguồn, ghi công?) then (có)
+  :Chuyển sang chờ thẩm định;\nngười nộp không được\ntự thẩm định;
 else (không)
   :Liệt kê phần thiếu,\ngiữ nháp;
   end
 endif
+|Người thẩm định (quản trị khác)|
+:Xác nhận từng sự kiện;\nghi kết quả chuyên môn\nvà bản quyền;
+if (Cả hai đều đạt?) then (có)
+  :Chọn cấp học được\ndùng để dạy;\nbấm Xuất bản;
+else (không)
+  :Ghi lý do; người lập\nsửa và nộp lại;
+  end
+endif
+|Hệ thống DiViet|
+:Chuyển sang\nđã xuất bản;
 |Quản trị hệ thống|
 :Bấm Dịch và tóm tắt bằng AI;
 |Dịch vụ AI|

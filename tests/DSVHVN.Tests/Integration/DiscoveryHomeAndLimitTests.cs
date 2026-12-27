@@ -73,7 +73,7 @@ public sealed class DiscoveryHomeTests(ApiFactory factory) : IClassFixture<ApiFa
         // Sửa di sản cũ nhất thì nó mới cập nhật nhất và lên đầu.
         var oldest = featured[1];   // "Nổi bật 2": di sản nổi bật thấp nhất còn trong danh sách
         var province = await _kit.ProvinceIdAsync("01");
-        await Expect(http.PutAsync<HeritageDetailDto>($"{Admin}/heritages/{oldest.Id}", new
+        await factory.WhileUnpublishedAsync(oldest.Id, () => Expect(http.PutAsync<HeritageDetailDto>($"{Admin}/heritages/{oldest.Id}", new
         {
             name = oldest.Name,
             shortDescription = "Vừa được sửa",
@@ -84,7 +84,7 @@ public sealed class DiscoveryHomeTests(ApiFactory factory) : IClassFixture<ApiFa
             provinceId = province,
             latitude = 21m,
             longitude = 105.8m,
-        }, admin));
+        }, admin)));
         var reordered = await Expect(http.GetAsync<HomeDto>($"{Public}/home"));
         Assert.Equal(oldest.Name, reordered.Featured[0].Name);
         Assert.Equal("Vừa được sửa", reordered.Featured[0].ShortDescription);

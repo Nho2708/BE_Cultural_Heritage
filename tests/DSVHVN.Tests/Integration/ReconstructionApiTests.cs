@@ -1,4 +1,5 @@
 using System.Net;
+using DSVHVN.Application.Discovery;
 using DSVHVN.Application.Heritages;
 using DSVHVN.Application.Models;
 using DSVHVN.Application.Reconstructions;
@@ -205,7 +206,7 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         await Fail(Http.DeleteAsync<object>($"{R}/{d.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
         await Refuse(s.Admin, d.Id, "cancel");
         await Refuse(s.Admin, d.Id, "return", new { note = "x" });
-        var inUse = await Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        var inUse = await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED"));
         Assert.Contains("hồ sơ dựng 3D", inUse.Message);
 
         // Thẩm định lại không xác nhận: hồ sơ vẫn xuất bản nhưng được đánh dấu cần xem lại.
@@ -279,6 +280,38 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
             (d.Status, d.Model!.Status, d.Model.ReconstructionId, d.ReviewerName));
         var shown = await _k.VisibleModelAsync(s.Heritage.Slug!);
         Assert.Equal((first.Id, ModelFormat.THREEJS, d.Model.SceneConfigJson), (shown.Id, shown.FileFormat, shown.SceneConfigJson));
+
+        // Dòng thời gian: sự kiện căn cứ đã xác nhận xem được mô hình; sự kiện khác, hoặc khi mô hình đã ẩn, thì không.
+        var unrelated = await _k.Discovery.AddEventAsync(s.Admin, s.Event.TimelineId, "Trùng tu chùa", 1105);
+        await VerifyAsync(s.Admin, unrelated.Id, VerificationResult.CONFIRMED, [s.ReferenceId]);
+        async Task<Dictionary<long, string?>> ScenesAsync() =>
+            (await Expect(Http.GetAsync<PublicTimelineDto>($"/api/v1/public/heritages/{s.Heritage.Slug}/timeline")))
+            .Phases.SelectMany(p => p.Events).ToDictionary(e => e.Id, e => e.Model3dConfigJson);
+        var scenes = await ScenesAsync();
+        Assert.Equal((d.Model.SceneConfigJson, null), (scenes[s.Event.Id], scenes[unrelated.Id]));
+        await _k.HideAsync(s.Admin, first.Id);
+        Assert.Null((await ScenesAsync())[s.Event.Id]);
+    }
+
+    [Fact]
+    public async Task A_threejs_model_the_team_built_cannot_be_shown_without_a_reviewed_dossier()
+    {
+        var s = await SetupAsync();
+        object Body(bool show) => new
+        {
+            title = "Tháp chùa", fileFormat = "THREEJS", sceneConfigJson = "{\"template\":\"pagoda-tower\"}", author = "Nhóm DiViet", license = "Mô hình nhóm tự dựng", show,
+        };
+        var root = $"{AdminRoot}/heritages/{s.Heritage.Id}/models";
+        var refused = await Fail(Http.PostAsync<object>(root, Body(true), s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        Assert.Contains("hồ sơ dựng 3D", refused.Message);
+        Assert.Empty(await _k.ListAsync(s.Admin, s.Heritage.Id));
+
+        var draft = await Expect(Http.PostAsync<HeritageModelDto>(root, Body(false), s.Admin), HttpStatusCode.Created);
+        await Fail(Http.PostAsync<object>($"{AdminRoot}/models/{draft.Id}/show", null, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+
+        // Tệp .glb có nguồn và giấy phép của người khác không phải mô hình nhóm tự dựng: vẫn hiện thẳng được.
+        var glb = await _k.UploadModelAsync(s.Admin, s.Heritage.Id);
+        await _k.ShowAsync(s.Admin, glb.Id);
     }
 
     // ---- Khóa mô hình theo giai đoạn hồ sơ ----
@@ -467,13 +500,13 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         await Refuse(s.Admin, d.Id, "cancel");
         await Refuse(s.Admin, d.Id, "start-modeling");
         await Fail(Http.PutAsync<object>($"{R}/{d.Id}", new { title = "Y", targetPeriod = "Z" }, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
-        await Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED"));
         await Expect(Http.DeleteAsync<object>($"{R}/{d.Id}", s.Admin));
         var (gone, _) = await Http.GetAsync<object>($"{R}/{d.Id}", s.Admin);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
 
         await VerifyAsync(s.Admin, s.Event.Id, VerificationResult.CONFIRMED, [s.ReferenceId]);
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin));
+        await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.EventVerifications.CountAsync(v => v.EventId == s.Event.Id)));
     }
 
@@ -481,10 +514,10 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
     public async Task Deleting_a_reference_keeps_the_verification_and_its_result()
     {
         var s = await SetupAsync();
-        var extra = await Expect(Http.PostAsync<ReferenceDto>($"{AdminRoot}/heritages/{s.Heritage.Id}/references",
-            new { title = "Văn bia chùa", url = "https://example.org/van-bia", sourceType = "BOOK" }, s.Admin), HttpStatusCode.Created);
+        var extra = await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Expect(Http.PostAsync<ReferenceDto>($"{AdminRoot}/heritages/{s.Heritage.Id}/references",
+            new { title = "Văn bia chùa", url = "https://example.org/van-bia", sourceType = "BOOK" }, s.Admin), HttpStatusCode.Created));
         await VerifyAsync(s.Admin, s.Event.Id, VerificationResult.CONFIRMED, [s.ReferenceId, extra.Id]);
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/heritage-references/{extra.Id}", s.Admin));
+        await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/heritage-references/{extra.Id}", s.Admin)));
         var history = Assert.Single(await Expect(Http.GetAsync<IReadOnlyList<EventVerificationDto>>($"{AdminRoot}/events/{s.Event.Id}/verifications", s.Admin)));
         Assert.Equal((VerificationResult.CONFIRMED, s.ReferenceId), (history.Result, Assert.Single(history.References).Id));
     }

@@ -1,5 +1,6 @@
 using DSVHVN.Application.Billing;
 using DSVHVN.Application.Common;
+using DSVHVN.Application.Heritages;
 using DSVHVN.Application.Lessons;
 using DSVHVN.Domain.Classes;
 using DSVHVN.Domain.Enums;
@@ -68,19 +69,16 @@ public sealed class QuestionAiService(
             var distinctIds = chosenList.Distinct().ToList();
             if (distinctIds.Count > LessonRules.MaxHeritages)
                 throw AppException.Validation("heritageIds", Messages.Invalid("Di sản", $"chọn tối đa {LessonRules.MaxHeritages} di sản mỗi lần sinh"));
-            var publishedMap = await db.Heritages.AsNoTracking()
-                .Where(h => distinctIds.Contains(h.Id) && h.DeletedAt == null && h.Status == ContentStatus.PUBLISHED)
-                .Select(h => h.Id).ToListAsync(ct);
-            if (publishedMap.Count != distinctIds.Count)
-                throw AppException.Validation("heritageIds", Messages.Invalid("Di sản", "chỉ chọn được các di sản đã xuất bản"));
+            // Di sản đã có trong bài thì dùng tiếp được; di sản chọn thêm phải được cấp phép giảng dạy cho cấp của bài.
+            var allowed = (await TeachableHeritages.KeepAsync(db, distinctIds, level, ct)).Union(lessonHeritageIds);
+            if (distinctIds.Except(allowed).Any())
+                throw AppException.Validation("heritageIds", Messages.Invalid("Di sản", TeachableHeritages.Reason));
             heritageIds = distinctIds;
         }
         else if (request.HeritageId is { } chosen)
         {
-            var isPublished = await db.Heritages.AsNoTracking()
-                .AnyAsync(h => h.Id == chosen && h.DeletedAt == null && h.Status == ContentStatus.PUBLISHED, ct);
-            if (!isPublished)
-                throw AppException.Validation("heritageId", Messages.Invalid("Di sản", "phải là di sản đã xuất bản"));
+            if (!lessonHeritageIds.Contains(chosen) && (await TeachableHeritages.KeepAsync(db, [chosen], level, ct)).Count == 0)
+                throw AppException.Validation("heritageId", Messages.Invalid("Di sản", TeachableHeritages.Reason));
             heritageIds = [chosen];
         }
         else

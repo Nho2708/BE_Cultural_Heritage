@@ -4,7 +4,7 @@
 
 Project DiViet {
   database_type: 'SQL Server'
-  Note: '64 bảng, 542 cột, 119 khóa ngoại, 4 mô-đun. Phiên bản mã: 694717d. Collation Vietnamese_CI_AI.'
+  Note: '66 bảng, 567 cột, 125 khóa ngoại, 4 mô-đun (27/12/2026, migration AddHeritageReviews). Collation Vietnamese_CI_AI.'
 }
 
 Table provinces {
@@ -24,6 +24,7 @@ Table heritages {
   id bigint [pk, increment, note: 'Khóa chính, tự tăng.']
   address nvarchar(500) [note: 'Địa chỉ cụ thể.']
   content nvarchar(max) [note: 'Nội dung chi tiết đầy đủ. Đây là tài liệu AI dùng để tóm tắt bài học và tạo câu hỏi. [gốc: text]']
+  content_version int [not null, note: 'Số lần đã nộp thẩm định; mỗi lần nộp là một phiên bản nội dung. 0 là chưa nộp lần nào.']
   created_at datetime2(3) [note: 'Thời điểm tạo.']
   deleted_at datetime2(3) [note: 'Thời điểm xóa mềm.']
   heritage_type nvarchar(20) [note: 'Loại di sản: TANGIBLE (vật thể), INTANGIBLE (phi vật thể), NATURAL (thiên nhiên), MIXED (hỗn hợp), DOCUMENTARY (tư liệu). [enum heritage_type — lưu nvarchar(20) + CHECK IN (...)]']
@@ -34,11 +35,14 @@ Table heritages {
   province_id int [note: 'Tỉnh/thành nơi có di sản (trỏ tới provinces). Có thể NULL với di sản phi vật thể trải rộng nhiều tỉnh.']
   recognition_level nvarchar(20) [note: 'Cấp xếp hạng: UNESCO, NATIONAL_SPECIAL (quốc gia đặc biệt), NATIONAL (quốc gia), PROVINCIAL (cấp tỉnh), NONE (chưa xếp hạng). [enum recognition_level — lưu nvarchar(20) + CHECK IN (...)]']
   recognized_year int [note: 'Năm được công nhận / xếp hạng.']
+  review_status nvarchar(20) [note: 'Hồ sơ thẩm định: SUBMITTED (chờ), NEEDS_REVISION (cần sửa), REJECTED (từ chối), VERIFIED (đạt cả hai lượt), OUTDATED (nội dung đã đổi). NULL là chưa nộp lần nào.']
   search_name nvarchar(260) [note: 'Tên di sản đã gấp để tìm kiếm: chữ thường, không dấu, có dấu cách đứng đầu; dùng xếp kết quả khớp tên lên trước. NULL được phép: ứng dụng tự tính mỗi khi lưu di sản và điền cho dữ liệu cũ lúc khởi động.']
   search_text nvarchar(max) [note: 'Tên, mô tả ngắn, địa chỉ, nội dung đã gấp (chữ thường, không dấu) và nối lại để tìm từ khóa. Cần vì collation Vietnamese_CI_AI chỉ bỏ dấu thanh, còn coi ă, â, ê, ô, ơ, ư, đ là chữ riêng nên "thang long" sẽ không tìm ra "Thăng Long".']
   short_description nvarchar(1000) [note: 'Mô tả ngắn, hiển thị trên thẻ di sản và popup bản đồ.']
   slug nvarchar(255) [note: 'Chuỗi dùng làm URL thân thiện, ví dụ hoang-thanh-thang-long.']
   status nvarchar(20) [note: 'Trạng thái nội dung: DRAFT (đang soạn), PUBLISHED (hiển thị công khai), ARCHIVED (ẩn). [enum content_status — lưu nvarchar(20) + CHECK IN (...)]']
+  submitted_at datetime2(3) [note: 'Thời điểm nộp thẩm định gần nhất.']
+  submitted_by bigint [note: 'Người nộp (trỏ tới users); không được tự thẩm định.']
   thumbnail_url nvarchar(500) [note: 'Ảnh đại diện của di sản.']
   updated_at datetime2(3) [note: 'Thời điểm cập nhật gần nhất.']
 
@@ -51,6 +55,7 @@ Table heritages {
     `[heritage_type] IN ('TANGIBLE', 'INTANGIBLE', 'NATURAL', 'MIXED', 'DOCUMENTARY')` [name: 'CK_heritages_heritage_type']
     `[recognition_level] IN ('UNESCO', 'NATIONAL_SPECIAL', 'NATIONAL', 'PROVINCIAL', 'NONE')` [name: 'CK_heritages_recognition_level']
     `[status] IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')` [name: 'CK_heritages_status']
+    `[review_status] IN ('SUBMITTED', 'NEEDS_REVISION', 'REJECTED', 'VERIFIED', 'OUTDATED')` [name: 'CK_heritages_review_status']
   }
 
   Note: 'Bảng trung tâm lưu thông tin từng di sản (bản gốc tiếng Việt). Dữ liệu hiển thị trên bản đồ (tọa độ), trang chi tiết (nội dung) và là nguồn cho AI. Bản dịch ở heritage_translations, tóm tắt theo ngôn ngữ ở heritage_summaries, mô hình 3D ở heritage_models, thuyết minh tạo sẵn ở heritage_narrations. Sửa name, short_description, content, address thì bản dịch và tóm tắt của di sản được đánh dấu is_outdated = 1.'
@@ -78,6 +83,10 @@ Table events {
   end_day smallint [note: 'Ngày kết thúc.']
   end_month smallint [note: 'Tháng kết thúc.']
   end_year int [note: 'Năm kết thúc. NULL nếu sự kiện chỉ diễn ra trong một thời điểm.']
+  model3d_config_json nvarchar(max) [note: 'Cảnh 3D dạng JSON (Three.js) của sự kiện.']
+  model3d_format nvarchar(20) [note: 'Định dạng mô hình 3D của sự kiện: GLB hoặc THREEJS.']
+  model3d_title nvarchar(255) [note: 'Tên mô hình 3D của sự kiện.']
+  model3d_url nvarchar(500) [note: 'Đường dẫn tệp mô hình 3D của sự kiện. Khách chỉ thấy khi lần thẩm định mới nhất của sự kiện là CONFIRMED.']
   name nvarchar(255) [note: 'Tên sự kiện.']
   sort_order int [note: 'Thứ tự hiển thị khi nhiều sự kiện cùng năm.']
   start_day smallint [note: 'Ngày bắt đầu (1-31), có thể NULL.']
@@ -295,6 +304,50 @@ Table speech_clips {
   Note: 'Bộ nhớ đệm giọng đọc do máy chủ tự tạo, chủ yếu cho cấp 1; cùng câu và cùng giọng thì dùng lại tệp đã có.'
 }
 
+Table heritage_reviews {
+  id bigint [pk, increment, note: 'Khóa chính, tự tăng.']
+  decision nvarchar(20) [not null, note: 'APPROVED (đạt), NEEDS_REVISION (yêu cầu sửa), REJECTED (từ chối).']
+  heritage_id bigint [not null, note: 'Di sản được thẩm định (trỏ tới heritages).']
+  kind nvarchar(20) [not null, note: 'EXPERT (chuyên môn) hoặc COPYRIGHT (bản quyền).']
+  reason nvarchar(1000) [note: 'Lý do; bắt buộc khi yêu cầu sửa hoặc từ chối.']
+  reviewed_at datetime2(3) [not null, note: 'Thời điểm ghi kết quả.']
+  reviewed_by bigint [not null, note: 'Tài khoản thẩm định (trỏ tới users), khác người nộp.']
+  reviewer_unit nvarchar(255) [not null, note: 'Đơn vị của người thẩm định.']
+  version int [not null, note: 'Phiên bản nội dung được thẩm định.']
+
+  indexes {
+    (heritage_id, version, kind) [unique, name: 'UX_heritage_reviews_heritage_version_kind']
+    reviewed_by [name: 'IX_heritage_reviews_reviewed_by']
+  }
+
+  checks {
+    `[kind] IN ('EXPERT', 'COPYRIGHT')` [name: 'CK_heritage_reviews_kind']
+    `[decision] IN ('APPROVED', 'NEEDS_REVISION', 'REJECTED')` [name: 'CK_heritage_reviews_decision']
+    `[decision] = 'APPROVED' OR [reason] IS NOT NULL` [name: 'CK_heritage_reviews_reason']
+  }
+
+  Note: 'Một lượt thẩm định hồ sơ di sản. Mỗi phiên bản nội dung có tối đa một lượt chuyên môn và một lượt bản quyền; không sửa, không xóa.'
+}
+
+Table heritage_teaching_approvals {
+  heritage_id bigint [note: 'Di sản được dùng để dạy (trỏ tới heritages).']
+  version int [note: 'Phiên bản nội dung được cấp phép; 0 là di sản xuất bản trước khi có quy trình thẩm định.']
+  level tinyint [note: 'Cấp học 1, 2 hoặc 3.']
+  approved_at datetime2(3) [not null, note: 'Thời điểm cấp phép.']
+  approved_by bigint [note: 'Quản trị cấp phép (trỏ tới users). NULL với di sản có trước quy trình.']
+
+  indexes {
+    (heritage_id, version, level) [pk]
+    approved_by [name: 'IX_heritage_teaching_approvals_approved_by']
+  }
+
+  checks {
+    `[level] BETWEEN 1 AND 3` [name: 'CK_heritage_teaching_approvals_level']
+  }
+
+  Note: 'Cấp học được dùng di sản để dạy. Giáo viên chỉ chọn mới được di sản có phép ở đúng cấp và đúng phiên bản hiện tại.'
+}
+
 Table event_verifications {
   id bigint [pk, increment]
   created_at datetime2(3) [not null]
@@ -443,7 +496,7 @@ Table heritage_models {
     `[status] IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')` [name: 'CK_heritage_models_status']
   }
 
-  Note: 'Mô hình 3D giấy phép mở của di sản (định dạng glTF), khai báo trong biên tập di sản; một trình xem dùng chung cho web và app. Di sản không có mô hình thì xem bộ ảnh. Xem mô hình miễn phí, không qua quảng cáo.'
+  Note: 'Mô hình 3D giấy phép mở của di sản (tệp GLB hoặc cảnh Three.js lưu dạng JSON), khai báo trong biên tập di sản; một trình xem dùng chung cho web và app. Di sản không có mô hình thì xem bộ ảnh. Xem mô hình miễn phí, không qua quảng cáo.'
 }
 
 Table guest_devices {
@@ -618,7 +671,7 @@ Table lessons {
     `[status] IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')` [name: 'CK_lessons_status']
   }
 
-  Note: 'Bài học do giáo viên tạo dựa trên một hoặc nhiều di sản. Lưu nội dung tóm tắt (do AI sinh và giáo viên đã chỉnh sửa) và các ý chính để học sinh ôn tập. Quiz luôn thuộc về một bài học. — Mỗi bài học dành riêng cho một lớp; giáo viên đưa một mã bài học (access_code) cho lớp, học sinh của lớp đăng nhập rồi nhập mã để mở cả bài học và quiz của bài. Bài học là riêng của giáo viên tạo; dùng cho lớp khác thì nhân bản bài học. Cấp của bài học = cấp của lớp (classes.grade), không lưu riêng; các phần nội dung theo cấp ở lesson_sections.'
+  Note: 'Bài học do giáo viên tạo dựa trên một hoặc nhiều di sản. Lưu nội dung tóm tắt (do AI sinh và giáo viên đã chỉnh sửa) và các ý chính để học sinh ôn tập. Quiz luôn thuộc về một bài học. — Bài học thuộc môn của khối (grade_subject_id), không thuộc một lớp; một bài giao được cho nhiều lớp qua planned_lessons và assigned_lessons, mã bài học nằm ở từng lần giao (assigned_lessons.access_code). Cấp của bài suy từ khối; các phần nội dung theo cấp ở lesson_sections.'
 }
 
 Table lesson_heritages {
@@ -788,7 +841,7 @@ Table quizzes {
     `[status] IN ('DRAFT', 'PUBLISHED', 'CLOSED')` [name: 'CK_quizzes_status']
   }
 
-  Note: 'Thông tin một bài quiz: thuộc bài học nào, thời gian mở/đóng và các thiết lập làm bài. Học sinh mở quiz bằng mã bài học hoặc mã bài kiểm tra; lớp được làm quiz là lớp của bài học (lessons.class_id).'
+  Note: 'Thông tin một bài quiz: thuộc bài học nào, thời gian mở/đóng và các thiết lập làm bài. Học sinh mở quiz bằng mã bài học hoặc mã bài kiểm tra; lớp được làm và giờ làm bài nằm ở từng đợt (quiz_sessions).'
 }
 
 Table quiz_questions {
@@ -808,6 +861,7 @@ Table quiz_questions {
 Table questions {
   id bigint [pk, increment, note: 'Khóa chính, tự tăng.']
   ai_generation_id bigint [note: 'Lần gọi AI đã sinh ra câu hỏi (trỏ tới ai_generations). NULL nếu giáo viên tự tạo.']
+  audio_url nvarchar(500) [note: 'Âm thanh của câu hỏi.']
   content nvarchar(max) [note: 'Nội dung câu hỏi. Dạng điền từ ghi chỗ trống bằng [1], [2]... [gốc: text]']
   created_at datetime2(3) [note: 'Thời điểm tạo.']
   created_by bigint [not null, note: 'Giáo viên tạo câu hỏi, hoặc giáo viên đã yêu cầu AI tạo (trỏ tới users).']
@@ -815,6 +869,7 @@ Table questions {
   difficulty_level nvarchar(20) [note: 'Độ khó: EASY, MEDIUM, HARD. [enum difficulty_level — lưu nvarchar(20) + CHECK IN (...)]']
   explanation nvarchar(max) [note: 'Giải thích vì sao đáp án đúng, hiển thị cho học sinh sau khi nộp (nếu quiz cho phép). [gốc: text]']
   heritage_id bigint [not null, note: 'Di sản mà câu hỏi nói về (trỏ tới heritages), dùng để lọc câu hỏi trong ngân hàng.']
+  heritage_model_id bigint [note: 'Mô hình 3D dùng trong câu hỏi (trỏ tới heritage_models).']
   image_url nvarchar(500) [note: 'Hình minh họa của câu hỏi (Đúng/Sai có hình của cấp 1, câu hỏi về hình). NULL nếu không có.']
   level_max tinyint [not null, default: 3, note: 'Cấp học cao nhất câu hỏi dùng được (1–3). Quiz của lớp cấp c chỉ nhận câu có level_min <= c <= level_max và dạng câu dùng được ở cấp c (kiểm ở tầng code).']
   level_min tinyint [not null, default: 1, note: 'Cấp học thấp nhất câu hỏi dùng được (1–3). Mặc định lấy cấp của lớp khi giáo viên soạn hoặc AI sinh cho bài học.']
@@ -826,6 +881,7 @@ Table questions {
   reviewed_by bigint [note: 'Giáo viên đã duyệt câu hỏi, hoặc quản trị hệ thống đã ẩn câu (trỏ tới users). NULL khi chưa duyệt.']
   source nvarchar(20) [note: 'Nguồn gốc: MANUAL (giáo viên tự tạo) hoặc AI. [enum question_source — lưu nvarchar(20) + CHECK IN (...)]']
   updated_at datetime2(3) [note: 'Thời điểm cập nhật gần nhất.']
+  video_url nvarchar(500) [note: 'Video của câu hỏi.']
 
   indexes {
     ai_generation_id
@@ -911,7 +967,7 @@ Table classes {
     `[grade] BETWEEN 1 AND 12` [name: 'CK_classes_grade']
   }
 
-  Note: 'Lớp học do giáo viên quản lý. Giáo viên tạo bài học (kèm quiz) dành riêng cho lớp; học sinh của lớp mở bằng một mã.'
+  Note: 'Lớp học do giáo viên quản lý. Lớp thuộc một khối của một năm học; bài học soạn cho khối rồi giao cho lớp qua assigned_lessons, mỗi lần giao có mã riêng.'
 }
 
 Table students {
@@ -1066,7 +1122,7 @@ Table attempts {
     `[status] IN ('IN_PROGRESS', 'SUBMITTED', 'EXPIRED')` [name: 'CK_attempts_status']
   }
 
-  Note: 'Mỗi dòng là một lượt làm bài của một học sinh cho một quiz. Lưu thời gian, điểm và trạng thái. Ràng buộc UNIQUE (quiz_id, student_id) đảm bảo mỗi học sinh chỉ làm một lần.'
+  Note: 'Mỗi dòng là một lượt làm bài của một học sinh cho một quiz. Lưu thời gian, điểm và trạng thái. Ràng buộc UNIQUE (quiz_session_id, student_id) đảm bảo mỗi học sinh chỉ làm một lần trong một đợt.'
 }
 
 Table attempt_answers {
@@ -1431,6 +1487,12 @@ Ref fk_event_verifications_event_id: event_verifications.event_id > events.id [d
 Ref fk_event_verifications_recorded_by: event_verifications.recorded_by > users.id
 Ref fk_event_verification_references_reference_id: event_verification_references.reference_id > heritage_references.id [delete: cascade]
 Ref fk_event_verification_references_verification_id: event_verification_references.verification_id > event_verifications.id [delete: cascade]
+Ref fk_heritage_reviews_heritage_id: heritage_reviews.heritage_id > heritages.id
+Ref fk_heritage_reviews_reviewed_by: heritage_reviews.reviewed_by > users.id
+Ref fk_heritage_teaching_approvals_approved_by: heritage_teaching_approvals.approved_by > users.id
+Ref fk_heritage_teaching_approvals_heritage_id: heritage_teaching_approvals.heritage_id > heritages.id
+Ref fk_heritages_submitted_by: heritages.submitted_by > users.id
+Ref fk_questions_heritage_model_id: questions.heritage_model_id > heritage_models.id
 Ref fk_heritages_province_id: heritages.province_id > provinces.id
 Ref fk_heritage_models_heritage_id: heritage_models.heritage_id > heritages.id
 Ref fk_heritage_models_reconstruction_id: heritage_models.reconstruction_id > reconstructions.id
@@ -1532,6 +1594,8 @@ TableGroup m_h [note: '1. Di sản'] {
   heritage_summaries
   heritage_narrations
   speech_clips
+  heritage_reviews
+  heritage_teaching_approvals
   event_verifications
   event_verification_references
   reconstructions

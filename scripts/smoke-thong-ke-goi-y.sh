@@ -12,6 +12,7 @@
 # Biến tùy chọn: BASE, ADMIN_LOGIN (mặc định admin.nho), SMOKE_OUT (thư mục ghi kết quả từng bước).
 # Bước đồng hồ (hết giờ tự nộp, lọc theo khoảng thời gian nộp) và lỗi Dịch vụ AI cần chỉnh giờ hoặc ép lỗi nên được kiểm trong bộ test tích hợp, không kiểm ở đây.
 set -u
+SCRIPTS=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 BASE=${BASE:-http://localhost:5080}
 API_LOG=${API_LOG:?Cần API_LOG: tệp log của API để đọc liên kết đặt mật khẩu}
 ADMIN_LOGIN=${ADMIN_LOGIN:-admin.nho}
@@ -137,12 +138,16 @@ ADMIN=$(val 01-login-admin.json accessToken)
 
 # ---- Hai di sản đã xuất bản (có dòng thời gian) ----
 step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100" "" "$ADMIN"
+# Danh sách mới nhất trước: di sản đợt 1 (có dòng thời gian) nằm ở trang cuối.
+step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100&page=$(val 02-ds-di-san-nhap.json totalPages)" "" "$ADMIN"
 CANDIDATES=$(python -c "
 import json
 d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 HS_IDS=()
 for id in $CANDIDATES; do
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
+  BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then HS_IDS+=("$id"); fi
   [ "${#HS_IDS[@]}" = "2" ] && break
@@ -150,10 +155,14 @@ done
 if [ "${#HS_IDS[@]}" != "2" ]; then echo "SAI: không xuất bản được hai di sản có dòng thời gian (cần doc/du-lieu-di-san)"; exit 1; fi
 H1=${HS_IDS[0]}; H2=${HS_IDS[1]}
 PASS=$((PASS+1)); printf '| 03-xuat-ban-hai-di-san | POST /api/v1/admin/heritages/{id}/publish | 200 | 200 | ĐÚNG | %s %s |\n' "$H1" "$H2"
+# Di sản đang xuất bản không sửa nội dung được: ẩn, thêm ảnh, thẩm định lại rồi hiện lại.
+for h in $H1 $H2; do step "03-an-$h" 200 POST "/api/v1/admin/heritages/$h/archive" "" "$ADMIN"; done
 for h in $H1 $H2; do
   json "media-$h.json" "{\"mediaType\":\"IMAGE\",\"url\":\"https://upload.wikimedia.org/smoke-tk-$S-$h.jpg\",\"caption\":\"Ảnh thêm\",\"author\":\"Nguyễn Văn An\",\"license\":\"CC BY-SA 4.0\",\"source\":\"Wikimedia Commons\"}"
   step "03-them-anh-$h"    201 POST "/api/v1/admin/heritages/$h/media" "media-$h.json" "$ADMIN"
 done
+BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" $H1 $H2 || exit 1
+for h in $H1 $H2; do step "03-hien-lai-$h" 200 POST "/api/v1/admin/heritages/$h/restore" "" "$ADMIN"; done
 
 # ---- Trường, giáo viên, hai lớp cấp 2 (lớp thứ hai để thử quyền) ----
 step 04-tao-truong         201 POST /api/v1/admin/organizations org.json "$ADMIN"
@@ -281,7 +290,8 @@ check 53-theo-di-san "len(d['byHeritage'])==1 and d['byHeritage'][0]['heritageId
 step 54-chi-tiet-bai-lam   200 GET "/api/v1/teacher/attempts/$ATTEMPT_a3" "" "$LINH"
 check 54-sai-het "d['score']==0 and d['totalPoint']==8 and d['correctCount']==0 and len(d['questions'])==4 and all(q['isCorrect'] is False and q['correctAnswer'] and q['explanation'] for q in d['questions'])" 54-chi-tiet-bai-lam.json
 step 55-goi-y-bai-kiem-tra 200 GET "/api/v1/teacher/quizzes/$QUIZ_1/results/recommendations" "" "$LINH"
-check 55-chua-du-10-cau "d['quizId']==$QUIZ_1 and d['answeredQuestions']==8 and not d['heritagesToReview'] and d['message'] is None" 55-goi-y-bai-kiem-tra.json
+# Gợi ý riêng của một bài kiểm tra xét ngay từ câu trả lời đầu tiên; ngưỡng 10 câu chỉ dùng khi xem cả lớp.
+check 55-goi-y-tu-bai-nay "d['quizId']==$QUIZ_1 and d['answeredQuestions']==8 and [h['heritageId'] for h in d['heritagesToReview']]==[$H1] and d['message'] is None" 55-goi-y-bai-kiem-tra.json
 
 # ---- Giáo viên: lớp ----
 step 60-tien-do-lop        200 GET "/api/v1/teacher/classes/$C1/progress" "" "$LINH"

@@ -24,13 +24,34 @@ skinparam ClassBorderColor #3B5B85
 skinparam ClassHeaderBackgroundColor #E8EEF6
 skinparam PackageBorderColor #8A9BB3
 hide empty description
-state DRAFT : Nháp
+state "Nháp (DRAFT)" as DRAFT {
+  state "Chưa nộp" as ND
+  state "Đã nộp" as SB
+  state "Đã thẩm định" as VF
+  state "Đã đổi nội dung" as OD
+  state "Yêu cầu sửa" as NR
+  state "Từ chối" as RJ
+  [*] --> ND : Quản trị hệ thống tạo di sản\n(hoặc nạp dữ liệu ban đầu)
+  ND --> SB : người lập nộp\n[đủ thông tin bắt buộc]
+  SB --> VF : quản trị khác duyệt đạt\ncả hai lượt chuyên môn\nvà bản quyền
+  SB --> NR : yêu cầu sửa\n(bắt buộc lý do)
+  SB --> RJ : từ chối\n(bắt buộc lý do)
+  NR --> SB : sửa, nộp phiên bản mới
+  RJ --> SB : sửa, nộp phiên bản mới
+  SB --> OD : sửa nội dung
+  VF --> OD : sửa nội dung
+  OD --> SB : nộp phiên bản mới
+}
 state PUBLISHED : Đã xuất bản
 state ARCHIVED : Đã ẩn
-[*] --> DRAFT : Quản trị hệ thống tạo di sản\n(hoặc nạp dữ liệu ban đầu)
-DRAFT --> PUBLISHED : Quản trị hệ thống\nxuất bản [đủ thông\ntin bắt buộc]
+note right of PUBLISHED
+  Cấp phép giảng dạy theo cấp học (1, 2, 3)
+  gắn với phiên bản nội dung đã thẩm định.
+  Chưa cấp phép thì giáo viên không chọn được.
+end note
+VF --> PUBLISHED : Quản trị hệ thống\nxuất bản [đã thẩm định]
 PUBLISHED --> ARCHIVED : Quản trị hệ thống\nẩn di sản
-ARCHIVED --> PUBLISHED : Quản trị hệ thống\nhiện lại [đủ thông\ntin bắt buộc]
+ARCHIVED --> PUBLISHED : Quản trị hệ thống\nhiện lại [đã thẩm định,\nđủ thông tin]
 DRAFT --> [*] : Quản trị hệ thống xóa\n[chưa dùng trong\nbài học, câu hỏi]
 ARCHIVED --> [*] : Quản trị hệ thống xóa\n[chưa dùng trong\nbài học, câu hỏi]
 @enduml

@@ -148,9 +148,9 @@ Mô hình là kết quả của hồ sơ cũng bị khóa ở tab Mô hình 3D, 
 | Thu thập, đang dựng | được | được | được | không | được |
 | Chờ duyệt | không | không | không | không | được |
 | Đã xuất bản | được | không, phải lập hồ sơ mới | được | được | được |
-| Đã hủy, đã xóa, không có hồ sơ | được | được | được | được | được |
+| Đã hủy, đã xóa, không có hồ sơ | được | được | được | chỉ tệp `.glb` của tác giả khác; mô hình nhóm tự dựng (Three.js, kể cả do AI dựng, hoặc giấy phép "mô hình nhóm tự dựng") thì không | được |
 
 `PUT /models/{id}` gửi lại đúng cấu hình hoặc đúng tệp đang có thì không tính là đổi. Sự kiện căn cứ bị thẩm định lại khác "Đã xác nhận" sau khi hồ sơ
-đã qua thu thập: hồ sơ không tự gỡ xuất bản, chỉ báo (`attentionCount`, `needsAttention`). Sự kiện "Không xác nhận" bị ẩn khỏi trang công khai và khỏi nguồn dùng cho việc mới:
+đã qua thu thập: hồ sơ không tự gỡ xuất bản, chỉ báo (`attentionCount`, `needsAttention`). Mô hình 3D gắn thẳng vào sự kiện (`events.model3d_*`) chỉ hiện cho khách khi sự kiện đã xác nhận. Sự kiện không có mô hình riêng thì dòng thời gian dùng mô hình Three.js đang hiển thị của hồ sơ dựng đã xuất bản lấy sự kiện đó làm căn cứ. Sự kiện "Không xác nhận" bị ẩn khỏi trang công khai và khỏi nguồn dùng cho việc mới:
 [kham-pha-di-san.md](kham-pha-di-san.md) mục 1. Chi tiết endpoint: đặc tả nội bộ của nhóm và Swagger.
 Kiểm thử: `Integration/ReconstructionApiTests`, `Integration/ReconstructionMigrationTests`, `Integration/ReconstructionReviewMigrationTests`, `Integration/EventVisibilityApiTests`.

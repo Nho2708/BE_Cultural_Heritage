@@ -164,7 +164,7 @@ Dat 'Ads:AdMob:AndroidAdUnitIds' @($android | Select-Object -Unique)
 Dat 'Ads:AdMob:IosAdUnitIds' @($ios | Select-Object -Unique)
 Dat 'Ads:AdManager:AdUnitPaths' @($duongDanQc | Select-Object -Unique)
 
-# Máy chủ có hai quản trị hệ thống (người lập và người duyệt hồ sơ 3D phải khác nhau), khai ở deploy\quan-tri-he-thong.json; 4 tài khoản seed của Development chỉ dùng trên máy dev.
+# Máy chủ có ba quản trị hệ thống (người lập, người duyệt hồ sơ 3D và hai người ghi hai lượt thẩm định di sản phải khác nhau), khai ở deploy\quan-tri-he-thong.json; 4 tài khoản seed của Development chỉ dùng trên máy dev.
 $matKhauAdmin = Lay-BiMat 'Seed:AdminPassword'
 if ($matKhauAdmin) {
     Dat 'Seed:AdminPassword' $matKhauAdmin

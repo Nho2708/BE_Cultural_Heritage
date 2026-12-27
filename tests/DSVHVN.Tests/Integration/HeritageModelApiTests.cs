@@ -327,6 +327,7 @@ public sealed class HeritageModelApiTests(ApiFactory factory) : IClassFixture<Ap
         Assert.False(model.IsVisibleToPublic);
 
         Assert.Equal(HttpStatusCode.NotFound, (await _k.PublicModelAsync(draft.Slug!)).Response.StatusCode);
+        await factory.MarkReviewedAsync(draft.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{draft.Id}/publish", null, admin));
 
         Assert.True(await _k.HasModelAsync(draft.Slug!));

@@ -315,6 +315,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Contains("nguồn tham chiếu", noSource.Message);
 
         await Expect(Http.PostAsync<ReferenceDto>($"{Api}/heritages/{h.Id}/references", GovDocBody(), admin), HttpStatusCode.Created);
+        await factory.MarkReviewedAsync(h.Id);
         var published = await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         Assert.Equal(ContentStatus.PUBLISHED, published.Status);
         Assert.True(published.Readiness.IsReady);
@@ -332,6 +333,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         await Fail(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/archive", null, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
         await Fail(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/restore", null, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
 
+        await factory.MarkReviewedAsync(h.Id);
         var published = await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         Assert.Equal(ContentStatus.PUBLISHED, published.Status);
         var again = await Fail(Http.PostAsync<object>($"{Api}/heritages/{h.Id}/publish", null, admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
@@ -361,6 +363,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
     {
         var admin = await _api.AdminTokenAsync();
         var h = await PublishableDraftAsync(admin);
+        await factory.MarkReviewedAsync(h.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/archive", null, admin));
 
@@ -378,6 +381,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var admin = await _api.AdminTokenAsync();
         var province = await ProvinceIdAsync();
         var h = await PublishableDraftAsync(admin);
+        await factory.MarkReviewedAsync(h.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
 
         var edited = await Expect(Http.PutAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}",
@@ -710,6 +714,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var admin = await _api.AdminTokenAsync();
         var draft = await PublishableDraftAsync(admin);
         var published = await PublishableDraftAsync(admin);
+        await factory.MarkReviewedAsync(published.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{published.Id}/publish", null, admin));
 
         await Expect(Http.DeleteAsync<object>($"{Api}/heritages/{draft.Id}", admin));
@@ -732,6 +737,7 @@ public sealed class HeritageApiTests(ApiFactory factory) : IClassFixture<ApiFact
         var (org, orgAdmin) = await _api.OrgWithAdminAsync();
         var (teacher, _) = await _api.TeacherAsync(orgAdmin);
         var h = await PublishableDraftAsync(admin);
+        await factory.MarkReviewedAsync(h.Id);
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/publish", null, admin));
         await Expect(Http.PostAsync<HeritageDetailDto>($"{Api}/heritages/{h.Id}/archive", null, admin));
 

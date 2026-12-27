@@ -100,6 +100,7 @@ public sealed class HeritageModelService(
         Actor actor, Heritage heritage, HeritageModelRequest request, string fileUrl, long size, ModelFormat format, string? sceneConfigJson, CancellationToken ct)
     {
         var show = request.Show == true;
+        if (show && NeedsReview(format, request.License)) throw AppException.BusinessRule(ModelMessages.NeedsReviewedDossier);
         if (show) await EnsureNoOtherVisibleAsync(heritage.Id, exceptId: 0, ct);
 
         var model = new HeritageModel
@@ -217,6 +218,8 @@ public sealed class HeritageModelService(
         if (!viaReconstruction && dossier is not null && dossier.Status != ReconstructionStatus.PUBLISHED)
             throw AppException.BusinessRule(Messages.Blocked(action,
                 "Mô hình là kết quả của một hồ sơ dựng 3D chưa xuất bản. Hãy gửi duyệt và xuất bản hồ sơ đó."));
+        if (!viaReconstruction && dossier is null && NeedsReview(model.FileFormat, model.LicenseName))
+            throw AppException.BusinessRule(ModelMessages.NeedsReviewedDossier);
         await EnsureNoOtherVisibleAsync(model.HeritageId, model.Id, ct);
 
         model.Status = ContentStatus.PUBLISHED;
@@ -252,6 +255,12 @@ public sealed class HeritageModelService(
     }
 
     // ---- Dụng cụ ----
+
+    /// <summary>
+    /// Mô hình nhóm tự dựng (cảnh Three.js, kể cả do AI dựng, hoặc giấy phép "mô hình nhóm tự dựng") chỉ hiện qua hồ sơ dựng 3D đã duyệt:
+    /// sự kiện đã xác nhận, có tư liệu, người duyệt khác người lập. Tệp .glb của tác giả khác có nguồn và giấy phép riêng thì hiện thẳng được.
+    /// </summary>
+    private static bool NeedsReview(ModelFormat? format, string? license) => format == ModelFormat.THREEJS || HeritageModelRules.IsTeamBuilt(license);
 
     private static void EnsureAdmin(Actor actor)
     {

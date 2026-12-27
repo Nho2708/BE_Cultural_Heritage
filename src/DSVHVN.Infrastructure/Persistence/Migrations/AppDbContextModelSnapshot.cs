@@ -1368,6 +1368,10 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("content");
 
+                    b.Property<int>("ContentVersion")
+                        .HasColumnType("int")
+                        .HasColumnName("content_version");
+
                     b.Property<DateTime?>("CreatedAt")
                         .HasPrecision(3)
                         .HasColumnType("datetime2(3)")
@@ -1418,6 +1422,12 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("int")
                         .HasColumnName("recognized_year");
 
+                    b.Property<string>("ReviewStatus")
+                        .HasMaxLength(20)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("review_status");
+
                     b.Property<string>("SearchName")
                         .HasMaxLength(260)
                         .HasColumnType("nvarchar(260)")
@@ -1443,6 +1453,15 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("status");
 
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<long?>("SubmittedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("submitted_by");
+
                     b.Property<string>("ThumbnailUrl")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)")
@@ -1462,11 +1481,15 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_heritages_slug");
 
+                    b.HasIndex("SubmittedBy");
+
                     b.ToTable("heritages", null, t =>
                         {
                             t.HasCheckConstraint("CK_heritages_heritage_type", "[heritage_type] IN ('TANGIBLE', 'INTANGIBLE', 'NATURAL', 'MIXED', 'DOCUMENTARY')");
 
                             t.HasCheckConstraint("CK_heritages_recognition_level", "[recognition_level] IN ('UNESCO', 'NATIONAL_SPECIAL', 'NATIONAL', 'PROVINCIAL', 'NONE')");
+
+                            t.HasCheckConstraint("CK_heritages_review_status", "[review_status] IN ('SUBMITTED', 'NEEDS_REVISION', 'REJECTED', 'VERIFIED', 'OUTDATED')");
 
                             t.HasCheckConstraint("CK_heritages_status", "[status] IN ('DRAFT', 'PUBLISHED', 'ARCHIVED')");
                         });
@@ -1721,6 +1744,77 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.ToTable("heritage_references", (string)null);
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageReview", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("decision");
+
+                    b.Property<long>("HeritageId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("heritage_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTime>("ReviewedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<long>("ReviewedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<string>("ReviewerUnit")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("reviewer_unit");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("PK_heritage_reviews");
+
+                    b.HasIndex("ReviewedBy")
+                        .HasDatabaseName("IX_heritage_reviews_reviewed_by");
+
+                    b.HasIndex("HeritageId", "Version", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("UX_heritage_reviews_heritage_version_kind");
+
+                    b.ToTable("heritage_reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_heritage_reviews_decision", "[decision] IN ('APPROVED', 'NEEDS_REVISION', 'REJECTED')");
+
+                            t.HasCheckConstraint("CK_heritage_reviews_kind", "[kind] IN ('EXPERT', 'COPYRIGHT')");
+
+                            t.HasCheckConstraint("CK_heritage_reviews_reason", "[decision] = 'APPROVED' OR [reason] IS NOT NULL");
+                        });
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageSummary", b =>
                 {
                     b.Property<long>("Id")
@@ -1803,6 +1897,41 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_heritage_summaries_language_code", "[language_code] IN ('vi', 'en', 'ko', 'zh', 'ja')");
 
                             t.HasCheckConstraint("CK_heritage_summaries_status", "([language_code] IN ('vi', 'en') AND [status] IN ('PENDING', 'APPROVED', 'REJECTED')) OR ([language_code] IN ('ko', 'zh', 'ja') AND [status] = 'MACHINE')");
+                        });
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageTeachingApproval", b =>
+                {
+                    b.Property<long>("HeritageId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("heritage_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int")
+                        .HasColumnName("version");
+
+                    b.Property<byte>("Level")
+                        .HasColumnType("tinyint")
+                        .HasColumnName("level");
+
+                    b.Property<DateTime>("ApprovedAt")
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("approved_at");
+
+                    b.Property<long?>("ApprovedBy")
+                        .HasColumnType("bigint")
+                        .HasColumnName("approved_by");
+
+                    b.HasKey("HeritageId", "Version", "Level")
+                        .HasName("PK_heritage_teaching_approvals");
+
+                    b.HasIndex("ApprovedBy")
+                        .HasDatabaseName("IX_heritage_teaching_approvals_approved_by");
+
+                    b.ToTable("heritage_teaching_approvals", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_heritage_teaching_approvals_level", "[level] BETWEEN 1 AND 3");
                         });
                 });
 
@@ -4508,7 +4637,15 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_heritages_province_id");
 
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Submitter")
+                        .WithMany()
+                        .HasForeignKey("SubmittedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_heritages_submitted_by");
+
                     b.Navigation("Province");
+
+                    b.Navigation("Submitter");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageModel", b =>
@@ -4555,6 +4692,27 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Heritage");
                 });
 
+            modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageReview", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Heritages.Heritage", "Heritage")
+                        .WithMany()
+                        .HasForeignKey("HeritageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_heritage_reviews_heritage_id");
+
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Reviewer")
+                        .WithMany()
+                        .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_heritage_reviews_reviewed_by");
+
+                    b.Navigation("Heritage");
+
+                    b.Navigation("Reviewer");
+                });
+
             modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageSummary", b =>
                 {
                     b.HasOne("DSVHVN.Domain.Lessons.AiGeneration", "AiGeneration")
@@ -4581,6 +4739,26 @@ namespace DSVHVN.Infrastructure.Persistence.Migrations
                     b.Navigation("Heritage");
 
                     b.Navigation("Reviewer");
+                });
+
+            modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageTeachingApproval", b =>
+                {
+                    b.HasOne("DSVHVN.Domain.Identity.User", "Approver")
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_heritage_teaching_approvals_approved_by");
+
+                    b.HasOne("DSVHVN.Domain.Heritages.Heritage", "Heritage")
+                        .WithMany()
+                        .HasForeignKey("HeritageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_heritage_teaching_approvals_heritage_id");
+
+                    b.Navigation("Approver");
+
+                    b.Navigation("Heritage");
                 });
 
             modelBuilder.Entity("DSVHVN.Domain.Heritages.HeritageTranslation", b =>

@@ -43,9 +43,9 @@ public sealed class AdminHeritagesController(HeritageService heritages, Heritage
         [FromQuery] string? keyword, [FromQuery] int? provinceId, [FromQuery] HeritageType? heritageType,
         [FromQuery] RecognitionLevel? recognitionLevel, [FromQuery] ContentStatus? status,
         [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] TranslationState? translationState,
-        [FromQuery] bool? hasModel, CancellationToken ct)
+        [FromQuery] bool? hasModel, [FromQuery] HeritageReviewStatus? reviewStatus, CancellationToken ct)
         => OkEnvelope(await heritages.ListAsync(
-            new HeritageListQuery(keyword, provinceId, heritageType, recognitionLevel, status, page, pageSize, translationState, hasModel), ct));
+            new HeritageListQuery(keyword, provinceId, heritageType, recognitionLevel, status, page, pageSize, translationState, hasModel, reviewStatus), ct));
 
     /// <summary>Đường dẫn gợi ý từ tên di sản (thêm -2, -3... nếu đã có di sản dùng); <c>heritageId</c> để loại chính di sản đang sửa.</summary>
     [HttpGet("suggest-slug")]

@@ -151,6 +151,23 @@ public class ApiFactory : WebApplicationFactory<Program>
         return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
 
+    /// <summary>
+    /// Đặt di sản ở trạng thái đã đạt thẩm định và được dạy ở cả ba cấp, thẳng vào CSDL, cho các kiểm thử không nói về quy trình thẩm định
+    /// (quy trình thật đi qua HTTP ở <see cref="HeritageReviewApiTests"/>).
+    /// </summary>
+    public Task<int> MarkReviewedAsync(long heritageId) => WithDbAsync(async db =>
+    {
+        var heritage = await db.Heritages.SingleAsync(h => h.Id == heritageId);
+        heritage.ReviewStatus = DSVHVN.Domain.Enums.HeritageReviewStatus.VERIFIED;
+        heritage.ContentVersion++;
+        for (byte level = 1; level <= 3; level++)
+            db.HeritageTeachingApprovals.Add(new DSVHVN.Domain.Heritages.HeritageTeachingApproval
+            {
+                HeritageId = heritageId, Version = heritage.ContentVersion, Level = level, ApprovedAt = DateTime.UtcNow,
+            });
+        return await db.SaveChangesAsync();
+    });
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);

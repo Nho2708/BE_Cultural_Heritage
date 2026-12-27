@@ -66,6 +66,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, TimePro
     public DbSet<HeritageSummary> HeritageSummaries => Set<HeritageSummary>();
     public DbSet<HeritageNarration> HeritageNarrations => Set<HeritageNarration>();
     public DbSet<HeritageModel> HeritageModels => Set<HeritageModel>();
+    public DbSet<HeritageReview> HeritageReviews => Set<HeritageReview>();
+    public DbSet<HeritageTeachingApproval> HeritageTeachingApprovals => Set<HeritageTeachingApproval>();
     public DbSet<EventVerification> EventVerifications => Set<EventVerification>();
     public DbSet<EventVerificationReference> EventVerificationReferences => Set<EventVerificationReference>();
     public DbSet<Reconstruction> Reconstructions => Set<Reconstruction>();

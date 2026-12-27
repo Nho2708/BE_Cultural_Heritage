@@ -21,7 +21,7 @@ public sealed class HeritageReferenceService(IAppDbContext db, RequestValidator 
         var reference = new HeritageReference { HeritageId = heritageId };
         Apply(reference, request);
         db.HeritageReferences.Add(reference);
-        heritage.UpdatedAt = Now;
+        heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         return HeritageMapper.ToDto(reference);
     }
@@ -31,7 +31,7 @@ public sealed class HeritageReferenceService(IAppDbContext db, RequestValidator 
         await validator.EnsureValidAsync(request, ct);
         var reference = await db.FindReferenceAsync(referenceId, "sửa nguồn tham chiếu", ct);
         Apply(reference, request);
-        reference.Heritage!.UpdatedAt = Now;
+        reference.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         return HeritageMapper.ToDto(reference);
     }
@@ -46,7 +46,7 @@ public sealed class HeritageReferenceService(IAppDbContext db, RequestValidator 
             throw AppException.BusinessRule(Messages.Blocked(action,
                 "Đây là nguồn cuối cùng của di sản đang xuất bản. Hãy thêm nguồn khác trước hoặc ẩn di sản."));
         db.HeritageReferences.Remove(reference);
-        heritage.UpdatedAt = Now;
+        heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
     }
 

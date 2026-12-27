@@ -29,7 +29,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
             SortOrder = request.SortOrder ?? await NextTimelineOrderAsync(heritageId, ct),
         };
         db.Timelines.Add(timeline);
-        heritage.UpdatedAt = Now;
+        heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         await TranslationOutdated.MarkAsync(db, heritageId, ct);
         return HeritageMapper.ToDto(timeline, [], Array.Empty<Media>().ToLookup(m => m.Id));
@@ -45,7 +45,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         timeline.StartYear = request.StartYear;
         timeline.EndYear = request.EndYear;
         if (request.SortOrder is not null) timeline.SortOrder = request.SortOrder;
-        timeline.Heritage!.UpdatedAt = Now;
+        timeline.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         if (textBefore != (timeline.Name, timeline.Description)) await TranslationOutdated.MarkAsync(db, timeline.HeritageId, ct);
         return await LoadTimelineAsync(timelineId, ct);
@@ -63,7 +63,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         await DetachFromLessonsAsync(eventIds, ct);
         db.Events.RemoveRange(events);
         db.Timelines.Remove(timeline);
-        timeline.Heritage!.UpdatedAt = Now;
+        timeline.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
     }
 
@@ -113,7 +113,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         ApplyEvent(item, request);
         item.SortOrder = request.SortOrder ?? await NextEventOrderAsync(timelineId, ct);
         db.Events.Add(item);
-        timeline.Heritage!.UpdatedAt = Now;
+        timeline.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         await TranslationOutdated.MarkAsync(db, timeline.HeritageId, ct);
         return HeritageMapper.ToDto(item, []);
@@ -126,7 +126,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         var textBefore = (item.Name, item.Description);
         ApplyEvent(item, request);
         if (request.SortOrder is not null) item.SortOrder = request.SortOrder;
-        item.Timeline!.Heritage!.UpdatedAt = Now;
+        item.Timeline!.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         if (textBefore != (item.Name, item.Description)) await TranslationOutdated.MarkAsync(db, item.Timeline.HeritageId, ct);
         var media = await db.Media.AsNoTracking().Where(m => m.EventId == eventId).ToListAsync(ct);
@@ -142,7 +142,7 @@ public sealed class TimelineService(IAppDbContext db, RequestValidator validator
         db.Media.RemoveRange(eventMedia);
         await DetachFromLessonsAsync([eventId], ct);
         db.Events.Remove(item);
-        item.Timeline!.Heritage!.UpdatedAt = Now;
+        item.Timeline!.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
     }
 

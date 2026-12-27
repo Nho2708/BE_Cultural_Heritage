@@ -82,12 +82,12 @@ public sealed class PublicHeritagesController(
     public async Task<ActionResult<ApiResponse<PagedResult<HeritageCardDto>>>> Search(
         [FromQuery] string? keyword, [FromQuery] int? provinceId, [FromQuery] string? region,
         [FromQuery] HeritageType? heritageType, [FromQuery] RecognitionLevel? recognitionLevel, [FromQuery] HeritagePeriod? period,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? lang, CancellationToken ct)
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? lang, [FromQuery] int? teachingLevel, CancellationToken ct)
     {
         var tracking = GuestTracking();
         var language = PublicLanguage(lang);
         var result = await discovery.SearchAsync(
-            new HeritageFilter(keyword, provinceId, region, heritageType, recognitionLevel, period), language, page, pageSize, ct);
+            new HeritageFilter(keyword, provinceId, region, heritageType, recognitionLevel, period, teachingLevel), language, page, pageSize, ct);
         // Chỉ ghi từ khóa của trang đầu: chuyển trang không phải là một lượt tìm mới.
         if (!string.IsNullOrWhiteSpace(keyword) && result.Page == 1)
             await TrackAsync(tracking, language, GuestActivityType.SEARCH, null, keyword, ct);

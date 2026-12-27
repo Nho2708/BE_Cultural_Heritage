@@ -115,7 +115,11 @@ public sealed class DiscoveryTestKit(ApiFactory factory)
     public async Task<HeritageDetailDto> PublishedAsync(string token, Spec spec)
     {
         var draft = await DraftAsync(token, spec);
-        return await Expect(Http.PostAsync<HeritageDetailDto>($"{Admin}/heritages/{draft.Id}/publish", null, token));
+        await Factory.MarkReviewedAsync(draft.Id);
+        var published = await Expect(Http.PostAsync<HeritageDetailDto>($"{Admin}/heritages/{draft.Id}/publish", null, token));
+        // Như di sản có trước quy trình thẩm định: kiểm thử sửa tiếp nội dung mà không phải thẩm định lại.
+        await Factory.WithDbAsync(db => db.Heritages.Where(h => h.Id == published.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.ReviewStatus, (DSVHVN.Domain.Enums.HeritageReviewStatus?)null)));
+        return published;
     }
 
     public async Task<TimelineDto> AddPhaseAsync(string token, long heritageId, string name, int? start, int? end, int? order = null) =>

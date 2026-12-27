@@ -1,4 +1,4 @@
-﻿using System.Linq.Expressions;
+using System.Linq.Expressions;
 using System.Text.Json;
 using DSVHVN.Application.Common;
 using DSVHVN.Application.Heritages;
@@ -126,7 +126,9 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
     {
         var prepared = Prepare(filter);
         Paging.Normalize(page, pageSize);
-        var result = await Ordered(Filtered(Published(), filter, prepared, language), prepared, language)
+        if (filter.TeachingLevel is < 1 or > 3) throw AppException.Validation("teachingLevel", Messages.Invalid("Cấp học", "chỉ nhận cấp 1, 2 hoặc 3"));
+        var source = filter.TeachingLevel is { } level ? TeachableHeritages.Query(db, level, level) : Published();
+        var result = await Ordered(Filtered(source, filter, prepared, language), prepared, language)
             .Select(ToCard)
             .ToPagedAsync(page, pageSize, ct);
         return result with { Items = await LocalizeCardsAsync(result.Items, language, ct) };
@@ -227,7 +229,7 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
     /// <summary>
     /// Timeline đầy đủ của một di sản: giai đoạn theo thứ tự hiển thị, sự kiện trong từng giai đoạn xếp theo năm-tháng-ngày rồi thứ tự,
     /// kèm ảnh của sự kiện và nguồn đã thẩm định. Sự kiện có lần thẩm định mới nhất "Không xác nhận" bị ẩn; giai đoạn chỉ còn sự kiện bị ẩn vẫn hiện như giai đoạn
-    /// không có sự kiện. Không có trục thời gian chung nhiều di sản.
+    /// không có sự kiện. Mô hình 3D chỉ trả khi sự kiện đã xác nhận: mô hình gắn thẳng vào sự kiện, không có thì mô hình Three.js đang hiển thị của hồ sơ dựng lấy sự kiện này làm căn cứ. Không có trục thời gian chung nhiều di sản.
     /// </summary>
     public async Task<PublicTimelineDto> GetTimelineAsync(string? slug, LanguageCode language, CancellationToken ct)
     {
@@ -245,6 +247,18 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
                 .Where(m => m.EventId != null && m.Event!.Timeline!.HeritageId == heritage.Id).ToListAsync(ct))
             .ToLookup(m => m.EventId!.Value);
         var latest = await EventVisibility.LatestForHeritageAsync(db, heritage.Id, ct);
+        // Mô hình Three.js đang hiển thị của hồ sơ dựng 3D đã xuất bản; mỗi di sản chỉ hiển thị một mô hình.
+        var rebuilt = await db.Reconstructions.AsNoTracking()
+            .Where(r => r.HeritageId == heritage.Id && r.Status == ReconstructionStatus.PUBLISHED && r.HeritageModel!.Status == ContentStatus.PUBLISHED
+                && r.HeritageModel.DeletedAt == null && r.HeritageModel.FileFormat == ModelFormat.THREEJS)
+            .Select(r => new { r.HeritageModel!.Title, r.HeritageModel.SceneConfigJson, EventIds = r.Events.Select(x => x.EventId).ToList() })
+            .FirstOrDefaultAsync(ct);
+        (string? Title, string? Format, string? Url, string? ConfigJson)? view3d(TimelineEvent e)
+        {
+            if (latest.GetValueOrDefault(e.Id)?.Result != VerificationResult.CONFIRMED) return null;
+            if (e.Model3dUrl != null || e.Model3dConfigJson != null) return (e.Model3dTitle, e.Model3dFormat, e.Model3dUrl, e.Model3dConfigJson);
+            return rebuilt?.EventIds.Contains(e.Id) == true ? (rebuilt.Title, nameof(ModelFormat.THREEJS), null, rebuilt.SceneConfigJson) : null;
+        }
 
         var phases = HeritageMapper.OrderTimelines(timelines).Select(t => new PublicPhaseDto(
             t.Id, parts.TimelineName(t.Id, t.Name), parts.TimelineDescription(t.Id, t.Description), t.StartYear, t.EndYear,
@@ -254,10 +268,7 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
                 HeritageTimeText.EventRange(e.StartYear, e.StartMonth, e.StartDay, e.EndYear, e.EndMonth, e.EndDay),
                 HeritageMapper.OrderMedia(eventMedia[e.Id]).Select(m => ToPublic(m, null, parts)).ToList(),
                 ToPublic(latest.GetValueOrDefault(e.Id)),
-                e.Model3dTitle,
-                e.Model3dFormat,
-                e.Model3dUrl,
-                e.Model3dConfigJson)).ToList())).ToList();
+                view3d(e)?.Title, view3d(e)?.Format, view3d(e)?.Url, view3d(e)?.ConfigJson)).ToList())).ToList();
 
         return new PublicTimelineDto(heritage.Id, heritage.Slug!, parts.Name(heritage.Name), heritage.ThumbnailUrl, heritage.Province?.Name, phases,
             HeritageLocalizer.Describe(language, parts.Row));

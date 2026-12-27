@@ -1,4 +1,5 @@
 using DSVHVN.Application.Common;
+using DSVHVN.Application.Heritages;
 using DSVHVN.Application.Resources;
 using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Heritages;
@@ -119,6 +120,8 @@ public sealed class QuestionService(IAppDbContext db, QuestionPresenter presente
     {
         EnsureTeacher(actor);
         var q = (await BuildAsync(request, ct)).Question!;
+        if (!await TeachableHeritages.Query(db, q.LevelMin, q.LevelMax).AnyAsync(h => h.Id == q.HeritageId, ct))
+            throw AppException.Validation("heritageId", Messages.Invalid("Di sản", "chỉ chọn được di sản đã được cấp phép giảng dạy cho cấp học của câu hỏi"));
         var resourceIds = request.ResourceIds ?? [];
         await EnsureResourcesAsync(actor, q.HeritageId, resourceIds, new HashSet<long>(), ct);
         LearningResourceLinks.AttachToQuestion(q, resourceIds.Select(id => new ResourceRef(id, null)));

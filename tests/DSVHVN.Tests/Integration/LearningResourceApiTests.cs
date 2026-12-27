@@ -134,8 +134,14 @@ public sealed class LearningResourceApiTests(ApiFactory factory) : IClassFixture
         const string scene = "{\"template\":\"stele-pavilion\",\"mai\":2}";
         var model = await Expect(Http.PostAsync<DSVHVN.Application.Models.HeritageModelDto>($"{DiscoveryTestKit.Admin}/heritages/{s.Heritage.Id}/models", new
         {
-            title = "Nhà bia", fileFormat = "THREEJS", sceneConfigJson = scene, author = "Nhóm DiViet", license = "Mô hình nhóm tự dựng", show = true,
+            title = "Nhà bia", fileFormat = "THREEJS", sceneConfigJson = scene, author = "Nhóm DiViet", license = "Mô hình nhóm tự dựng",
         }, admin), HttpStatusCode.Created);
+        // Test này kiểm định dạng của học liệu; đường xuất bản qua hồ sơ dựng 3D đã có ReconstructionApiTests.
+        await factory.WithDbAsync(async db =>
+        {
+            (await db.HeritageModels.SingleAsync(m => m.Id == model.Id)).Status = ContentStatus.PUBLISHED;
+            return await db.SaveChangesAsync(CancellationToken.None);
+        });
 
         var source = (await Expect(Http.GetAsync<ResourceSourcesDto>($"/api/v1/teacher/heritages/{s.Heritage.Id}/resource-sources", s.Token))).Model!;
         Assert.Equal((model.Id, ModelFormat.THREEJS, scene), (source.HeritageModelId, source.FileFormat, source.SceneConfigJson));

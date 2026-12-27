@@ -41,6 +41,7 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
         if (query.HeritageType is { } type) heritages = heritages.Where(h => h.HeritageType == type);
         if (query.RecognitionLevel is { } level) heritages = heritages.Where(h => h.RecognitionLevel == level);
         if (query.Status is { } status) heritages = heritages.Where(h => h.Status == status);
+        if (query.ReviewStatus is { } review) heritages = heritages.Where(h => h.ReviewStatus == review);
         if (query.HasModel is { } hasModel)
             heritages = heritages.Where(h => db.HeritageModels.Any(m => m.HeritageId == h.Id && m.DeletedAt == null && m.Status == ContentStatus.PUBLISHED) == hasModel);
         if (query.TranslationState is { } state)
@@ -69,7 +70,7 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
             {
                 h.Id, h.Name, h.Slug, h.ThumbnailUrl, h.ProvinceId,
                 ProvinceName = h.Province == null ? null : h.Province.Name,
-                h.HeritageType, h.RecognitionLevel, h.Status, h.CreatedAt, h.UpdatedAt,
+                h.HeritageType, h.RecognitionLevel, h.Status, h.CreatedAt, h.UpdatedAt, h.ReviewStatus, h.SubmittedAt,
                 TimelineCount = db.Timelines.Count(t => t.HeritageId == h.Id),
                 MediaCount = db.Media.Count(m => m.HeritageId == h.Id),
                 ReferenceCount = db.HeritageReferences.Count(r => r.HeritageId == h.Id),
@@ -88,7 +89,7 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
             h.AnyOutdated ? TranslationState.OUTDATED
             : h.AnyPending ? TranslationState.PENDING
             : h.AnyTranslation ? TranslationState.APPROVED : TranslationState.NONE,
-            h.HasModel)).ToList();
+            h.HasModel, h.ReviewStatus, h.SubmittedAt)).ToList();
         return new PagedResult<HeritageSummaryDto>(items, page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
 
@@ -138,7 +139,9 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
         var newSlug = ValidationRules.TrimToNull(request.Slug);
         if (newSlug is not null && newSlug != heritage.Slug) await EnsureSlugFreeAsync(newSlug, id, ct);
         var textBefore = (heritage.Name, heritage.ShortDescription, heritage.Content, heritage.Address);
+        var contentBefore = ReviewedContent(heritage);
         Apply(heritage, request);
+        if (contentBefore != ReviewedContent(heritage)) heritage.ContentChanged(clock.GetUtcNow().UtcDateTime);
         if (newSlug is not null) heritage.Slug = newSlug;
 
         if (heritage.Status == ContentStatus.PUBLISHED) await EnsureReadyAsync(heritage, "lưu di sản đã xuất bản", ct);
@@ -188,6 +191,8 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
                 ? "Di sản đang được xuất bản."
                 : "Di sản đang bị ẩn, hãy dùng chức năng hiện lại."));
         await EnsureReadyAsync(heritage, action, ct);
+        if (heritage.ReviewStatus != HeritageReviewStatus.VERIFIED)
+            throw AppException.BusinessRule(Messages.Blocked(action, "Di sản chưa đạt thẩm định chuyên môn và bản quyền."));
         await MoveAsync(heritage, ContentStatus.PUBLISHED, AuditAction.HERITAGE_PUBLISHED, actor, ct);
         return await GetAsync(id, ct);
     }
@@ -211,6 +216,9 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
         if (heritage.Status != ContentStatus.ARCHIVED)
             throw AppException.BusinessRule(Messages.Blocked(action, "Chỉ hiện lại được di sản đang bị ẩn."));
         await EnsureReadyAsync(heritage, action, ct);
+        // Di sản xuất bản trước khi có quy trình thẩm định (chưa nộp lần nào) vẫn hiện lại được.
+        if (heritage.ReviewStatus is not (null or HeritageReviewStatus.VERIFIED))
+            throw AppException.BusinessRule(Messages.Blocked(action, "Nội dung đã đổi và chưa đạt thẩm định lại."));
         await MoveAsync(heritage, ContentStatus.PUBLISHED, AuditAction.HERITAGE_PUBLISHED, actor, ct);
         return await GetAsync(id, ct);
     }
@@ -254,6 +262,10 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
         var errors = missing.ToDictionary(m => m.Field, m => $"Còn thiếu {m.Label}.");
         throw new AppException(422, Messages.NotReady(action, missing.Select(m => m.Label)), errors);
     }
+
+    /// <summary>Các trường người thẩm định đã xem; đổi một trường là phải thẩm định lại (đường dẫn và ảnh đại diện không tính).</summary>
+    private static (string?, string?, string?, HeritageType?, RecognitionLevel?, int?, int?, string?, decimal?, decimal?) ReviewedContent(Heritage h) =>
+        (h.Name, h.ShortDescription, h.Content, h.HeritageType, h.RecognitionLevel, h.RecognizedYear, h.ProvinceId, h.Address, h.Latitude, h.Longitude);
 
     private void Apply(Heritage heritage, HeritageRequest r)
     {
@@ -363,6 +375,6 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
             HeritageMapper.OrderMedia(heritageMedia).Select(m => HeritageMapper.ToDto(m, heritage.ThumbnailUrl)).ToList(),
             references.Select(HeritageMapper.ToDto).ToList(),
             await TranslationOutdated.StateOfAsync(db, id, ct),
-            topics);
+            topics, heritage.ReviewStatus);
     }
 }

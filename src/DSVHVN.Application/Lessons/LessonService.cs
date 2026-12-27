@@ -1,6 +1,7 @@
 using DSVHVN.Application.Billing;
 using DSVHVN.Application.Classes;
 using DSVHVN.Application.Common;
+using DSVHVN.Application.Heritages;
 using DSVHVN.Application.Curriculum;
 using DSVHVN.Application.Quizzes;
 using DSVHVN.Application.Resources;
@@ -214,7 +215,7 @@ public sealed class LessonService(
         var topicId = await TopicForLessonAsync(request.CurriculumTopicId, gradeSubject.Id, ct);
         await EnsureEffectivePlanAsync(orgId, "tạo bài học", ct);
         var heritageIds = request.HeritageIds!.Distinct().ToList();
-        await EnsureAllPublishedAsync(heritageIds, ct);
+        await EnsureTeachableAsync(heritageIds, SchoolClass.SchoolLevelOf(gradeSubject.GradeId), ct);
 
         var lesson = new Lesson
         {
@@ -255,6 +256,7 @@ public sealed class LessonService(
         if (lesson.Status == ContentStatus.ARCHIVED)
             throw AppException.BusinessRule(Messages.Blocked("lưu bài học", "Bài học đã lưu trữ. Hãy xuất bản lại trước khi sửa."));
 
+        var levelBefore = SchoolClass.SchoolLevelOf(lesson.GradeSubject!.GradeId);
         if (request.GradeSubjectId is { } newGradeSubjectId && newGradeSubjectId != lesson.GradeSubjectId)
         {
             if (await db.PlannedLessons.AnyAsync(p => p.LessonId == lesson.Id, ct))
@@ -278,12 +280,14 @@ public sealed class LessonService(
         {
             if (lesson.Status != ContentStatus.DRAFT)
                 throw AppException.BusinessRule(Messages.Blocked("đổi di sản của bài", "Chỉ đổi được di sản khi bài học còn là bản nháp."));
-            await EnsureAllPublishedAsync(newIds, ct);
             var removed = await db.LessonHeritages.Where(lh => lh.LessonId == lesson.Id && !newIds.Contains(lh.HeritageId)).ToListAsync(ct);
             await EnsureNoQuizQuestionsAboutAsync(lesson.Id, removed.Select(r => r.HeritageId).ToList(), ct);
             db.LessonHeritages.RemoveRange(removed);
             foreach (var id in newIds.Except(currentIds)) db.LessonHeritages.Add(new LessonHeritage { LessonId = lesson.Id, HeritageId = id });
         }
+
+        // Di sản đã có trong bài giữ nguyên; di sản mới chọn, hoặc mọi di sản khi bài đổi cấp học, phải được cấp phép giảng dạy cho cấp của bài.
+        await EnsureTeachableAsync(levelBefore == level ? newIds.Except(currentIds).ToList() : newIds, level, ct);
 
         var fingerprintBefore = lesson.SampleStatus == LessonSampleStatus.APPROVED ? ContentFingerprint(lesson, lesson.Sections, currentIds) : null;
         List<LessonSection>? rebuilt = null;
@@ -497,7 +501,7 @@ public sealed class LessonService(
     {
         var sourceHeritageIds = await db.LessonHeritages.AsNoTracking().Where(lh => lh.LessonId == source.Id)
             .Select(lh => lh.HeritageId).ToListAsync(ct);
-        var keptIds = await PublishedHeritageIdsAsync(sourceHeritageIds, ct);
+        var keptIds = await TeachableHeritages.KeepAsync(db, sourceHeritageIds, SchoolClass.SchoolLevelOf(target.GradeId), ct);
         var skipped = sourceHeritageIds.Count - keptIds.Count;
         var materials = await materialService.LoadAsync(keptIds, ct);
 
@@ -609,11 +613,11 @@ public sealed class LessonService(
         if (await plans.GetEffectiveAsync(organizationId, ct) is null) throw new AppException(422, Messages.PlanRequired(action));
     }
 
-    private async Task EnsureAllPublishedAsync(IReadOnlyList<long> ids, CancellationToken ct)
+    private async Task EnsureTeachableAsync(IReadOnlyList<long> ids, int level, CancellationToken ct)
     {
-        var published = await PublishedHeritageIdsAsync(ids, ct);
-        if (published.Count != ids.Count)
-            throw AppException.Validation("heritageIds", Messages.Invalid("Di sản của bài", "chỉ chọn được di sản đã xuất bản"));
+        var allowed = await TeachableHeritages.KeepAsync(db, ids, level, ct);
+        if (allowed.Count != ids.Count)
+            throw AppException.Validation("heritageIds", Messages.Invalid("Di sản của bài", TeachableHeritages.Reason));
     }
 
     /// <summary>

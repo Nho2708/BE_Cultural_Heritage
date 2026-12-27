@@ -44,7 +44,7 @@ public sealed class HeritageMediaService(
             RequireImageForThumbnail(media);
             heritage.ThumbnailUrl = media.Url;
         }
-        heritage.UpdatedAt = Now;
+        heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         if (media.Caption is not null) await TranslationOutdated.MarkAsync(db, heritage.Id, ct);
         return HeritageMapper.ToDto(media, heritage.ThumbnailUrl);
@@ -97,7 +97,7 @@ public sealed class HeritageMediaService(
         };
         Apply(media, request);
         db.Media.Add(media);
-        item.Timeline!.Heritage!.UpdatedAt = Now;
+        item.Timeline!.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         if (media.Caption is not null) await TranslationOutdated.MarkAsync(db, item.Timeline.HeritageId, ct);
         return HeritageMapper.ToDto(media, null);
@@ -139,7 +139,7 @@ public sealed class HeritageMediaService(
             heritage.ThumbnailUrl = media.Url;
         }
 
-        heritage.UpdatedAt = Now;
+        heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
         if (captionBefore != media.Caption) await TranslationOutdated.MarkAsync(db, heritage.Id, ct);
         return HeritageMapper.ToDto(media, heritage.ThumbnailUrl);
@@ -162,7 +162,7 @@ public sealed class HeritageMediaService(
         // Học liệu lấy từ ảnh này giữ lại đường dẫn và ghi công để câu hỏi, phần bài học đã gắn vẫn hiện.
         await DSVHVN.Application.Resources.LearningResourceLinks.DetachMediaAsync(db, [media.Id], ct);
         db.Media.Remove(media);
-        heritage.UpdatedAt = Now;
+        heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
     }
 

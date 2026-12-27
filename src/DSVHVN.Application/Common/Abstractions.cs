@@ -54,6 +54,8 @@ public interface IAppDbContext
     DbSet<HeritageSummary> HeritageSummaries { get; }
     DbSet<HeritageNarration> HeritageNarrations { get; }
     DbSet<HeritageModel> HeritageModels { get; }
+    DbSet<HeritageReview> HeritageReviews { get; }
+    DbSet<HeritageTeachingApproval> HeritageTeachingApprovals { get; }
     DbSet<EventVerification> EventVerifications { get; }
     DbSet<EventVerificationReference> EventVerificationReferences { get; }
     DbSet<Reconstruction> Reconstructions { get; }

@@ -30,7 +30,7 @@ public sealed class QuestionTestKit(ApiFactory factory)
         var admin = await Lesson.Discovery.Api.AdminTokenAsync();
         for (var i = 0; i < extraImages; i++)
         {
-            await DiscoveryTestKit.Expect(Http.PostAsync<MediaDto>($"{DiscoveryTestKit.Admin}/heritages/{heritage.Id}/media", new
+            await Factory.WhileUnpublishedAsync(heritage.Id, () => DiscoveryTestKit.Expect(Http.PostAsync<MediaDto>($"{DiscoveryTestKit.Admin}/heritages/{heritage.Id}/media", new
             {
                 mediaType = "IMAGE",
                 url = $"https://upload.wikimedia.org/{DiscoveryTestKit.Unique()}.jpg",
@@ -38,7 +38,7 @@ public sealed class QuestionTestKit(ApiFactory factory)
                 author = "Nguyễn Văn An",
                 license = "CC BY-SA 4.0",
                 source = "Wikimedia Commons",
-            }, admin), HttpStatusCode.Created);
+            }, admin), HttpStatusCode.Created));
         }
         var images = await Factory.WithDbAsync(db => db.Media.AsNoTracking()
             .Where(m => m.HeritageId == heritage.Id && m.MediaType == "IMAGE").OrderBy(m => m.Id).Select(m => m.Url!).ToListAsync());

@@ -1,13 +1,12 @@
 using DSVHVN.Application.Common;
-using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Heritages;
 using Microsoft.EntityFrameworkCore;
 
 namespace DSVHVN.Application.Heritages;
 
 /// <summary>
-/// Khai báo nguồn tham chiếu của di sản (văn bản nhà nước, website, sách). Di sản chỉ xuất bản được khi có ít nhất một nguồn,
-/// nên không xóa được nguồn cuối cùng của di sản đang xuất bản. Tiêu đề nên theo mẫu "Tên tài liệu — Cơ quan hoặc tác giả,
+/// Khai báo nguồn tham chiếu của di sản (văn bản nhà nước, website, sách). Di sản chỉ xuất bản được khi có ít nhất một nguồn;
+/// di sản đang xuất bản thì không thêm, sửa, xóa nguồn được. Tiêu đề nên theo mẫu "Tên tài liệu — Cơ quan hoặc tác giả,
 /// truy cập dd/mm/yyyy"; bài lấy từ Cục Di sản văn hóa ghi rõ "Cục Di sản văn hóa". Hai điều này là quy trình của nhóm, hệ thống chỉ nhắc.
 /// </summary>
 public sealed class HeritageReferenceService(IAppDbContext db, RequestValidator validator, TimeProvider clock)
@@ -18,6 +17,7 @@ public sealed class HeritageReferenceService(IAppDbContext db, RequestValidator 
     {
         await validator.EnsureValidAsync(request, ct);
         var heritage = await db.FindHeritageAsync(heritageId, "thêm nguồn tham chiếu", ct);
+        heritage.EnsureContentEditable("thêm nguồn tham chiếu");
         var reference = new HeritageReference { HeritageId = heritageId };
         Apply(reference, request);
         db.HeritageReferences.Add(reference);
@@ -30,6 +30,7 @@ public sealed class HeritageReferenceService(IAppDbContext db, RequestValidator 
     {
         await validator.EnsureValidAsync(request, ct);
         var reference = await db.FindReferenceAsync(referenceId, "sửa nguồn tham chiếu", ct);
+        reference.Heritage!.EnsureContentEditable("sửa nguồn tham chiếu");
         Apply(reference, request);
         reference.Heritage!.ContentChanged(Now);
         await db.SaveChangesAsync(ct);
@@ -41,10 +42,7 @@ public sealed class HeritageReferenceService(IAppDbContext db, RequestValidator 
         const string action = "xóa nguồn tham chiếu";
         var reference = await db.FindReferenceAsync(referenceId, action, ct);
         var heritage = reference.Heritage!;
-        if (heritage.Status == ContentStatus.PUBLISHED
-            && await db.HeritageReferences.CountAsync(r => r.HeritageId == heritage.Id, ct) <= 1)
-            throw AppException.BusinessRule(Messages.Blocked(action,
-                "Đây là nguồn cuối cùng của di sản đang xuất bản. Hãy thêm nguồn khác trước hoặc ẩn di sản."));
+        heritage.EnsureContentEditable(action);
         db.HeritageReferences.Remove(reference);
         heritage.ContentChanged(Now);
         await db.SaveChangesAsync(ct);

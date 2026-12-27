@@ -1,10 +1,11 @@
 """Đưa di sản qua đủ quy trình thẩm định bằng API, dùng cho dữ liệu demo và các script smoke trên CSDL tạm.
 
-Một quản trị nộp, quản trị khác ghi kết quả từng sự kiện, duyệt chuyên môn và bản quyền, rồi cấp phép dạy cả ba cấp. Đây là dữ liệu thử:
+Một quản trị nộp, quản trị thứ hai ghi kết quả từng sự kiện và duyệt chuyên môn, quản trị thứ ba duyệt bản quyền, rồi cấp phép dạy cả ba cấp. Đây là dữ liệu thử:
 người thẩm định và đơn vị ghi rõ là demo, không phải kết quả thẩm định thật của chuyên gia. Không chạy trên máy chủ thật.
 
 Chạy riêng: BASE=... ADMIN_PASSWORD=... python scripts/tham_dinh_di_san.py <mã di sản> [...]
-Biến môi trường: ADMIN_LOGIN (người nộp, mặc định admin.nho), REVIEWER_LOGIN (người thẩm định, mặc định admin.thamdinh; dùng chung mật khẩu seed).
+Biến môi trường: ADMIN_LOGIN (người nộp, mặc định admin.nho), REVIEWER_LOGIN (thẩm định chuyên môn, mặc định admin.thamdinh),
+COPYRIGHT_LOGIN (thẩm định bản quyền, mặc định admin.banquyen). Ba tài khoản phải khác nhau và dùng chung mật khẩu seed.
 Mã thoát 0 khi mọi di sản đã đạt thẩm định.
 """
 import json
@@ -38,7 +39,7 @@ def login(name):
     return request("POST", "/auth/login", {"emailOrUsername": name, "password": os.environ["ADMIN_PASSWORD"]})["accessToken"]
 
 
-def approve(heritage_id, author, reviewer):
+def approve(heritage_id, author, reviewer, copyright_reviewer):
     root = f"/admin/heritages/{heritage_id}"
     request("POST", root + "/review/submit", token=author)
     detail = request("GET", root, token=reviewer)
@@ -47,17 +48,18 @@ def approve(heritage_id, author, reviewer):
         for event in phase["events"]:
             request("POST", f"/admin/events/{event['id']}/verifications",
                     {"reviewerName": REVIEWER_NAME, "result": "CONFIRMED", "note": REVIEWER_UNIT, "referenceIds": sources}, reviewer)
-    for kind in ("EXPERT", "COPYRIGHT"):
-        request("POST", root + "/review/decisions", {"kind": kind, "decision": "APPROVED", "reviewerUnit": REVIEWER_UNIT}, reviewer)
+    for kind, token in (("EXPERT", reviewer), ("COPYRIGHT", copyright_reviewer)):
+        request("POST", root + "/review/decisions", {"kind": kind, "decision": "APPROVED", "reviewerUnit": REVIEWER_UNIT}, token)
     request("PUT", root + "/teaching-levels", {"levels": [1, 2, 3]}, author)
 
 
 def main():
     author = login(os.environ.get("ADMIN_LOGIN", "admin.nho"))
     reviewer = login(os.environ.get("REVIEWER_LOGIN", "admin.thamdinh"))
+    copyright_reviewer = login(os.environ.get("COPYRIGHT_LOGIN", "admin.banquyen"))
     for heritage_id in sys.argv[1:]:
         try:
-            approve(int(heritage_id), author, reviewer)
+            approve(int(heritage_id), author, reviewer, copyright_reviewer)
         except RuntimeError as error:
             sys.exit(str(error))
 

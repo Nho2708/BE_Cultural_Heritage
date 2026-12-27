@@ -561,14 +561,14 @@ public sealed class HeritageTranslationApiTests(ApiFactory factory) : IClassFixt
         var id = seed.Heritage.Id;
         await _k.GenerateAsync(admin, id);
 
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/media/{seed.EventMediaId}", admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/media/{seed.EventMediaId}", admin)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.MediaTranslations.CountAsync(m => m.MediaId == seed.EventMediaId)));
         Assert.Equal(4, await factory.WithDbAsync(db => db.MediaTranslations.CountAsync(m => m.MediaId == seed.HeritageMediaId)));
 
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/events/{seed.Event.Id}", admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/events/{seed.Event.Id}", admin)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.EventTranslations.CountAsync(e => e.EventId == seed.Event.Id)));
 
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/timelines/{seed.Phase.Id}", admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/timelines/{seed.Phase.Id}", admin)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.TimelineTranslations.CountAsync(t => t.TimelineId == seed.Phase.Id)));
         // Bản dịch của di sản vẫn còn.
         Assert.Equal(4, await factory.WithDbAsync(db => db.HeritageTranslations.CountAsync(t => t.HeritageId == id)));
@@ -600,11 +600,11 @@ public sealed class HeritageTranslationApiTests(ApiFactory factory) : IClassFixt
             heritageType = h.HeritageType, recognitionLevel = h.RecognitionLevel, recognizedYear = 2001, provinceId = h.Province!.Id,
             address = address ?? h.Address, latitude = h.Latitude, longitude = h.Longitude,
         };
-        await Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{id}", Body(), admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{id}", Body(), admin)));
         await Expected(0);
 
         // Sửa mô tả ngắn: 4 bản dịch + 5 tóm tắt cần dịch lại.
-        await Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{id}", Body(shortDescription: "Mô tả ngắn đã sửa."), admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{id}", Body(shortDescription: "Mô tả ngắn đã sửa."), admin)));
         var overview = await Expected(9);
         Assert.Equal(TranslationMessages.Outdated(9), overview.OutdatedNotice);
         Assert.Contains("9 bản dịch và tóm tắt cần dịch lại", overview.OutdatedNotice);
@@ -624,18 +624,18 @@ public sealed class HeritageTranslationApiTests(ApiFactory factory) : IClassFixt
         await Expected(0);
 
         // Sửa tên giai đoạn, mô tả sự kiện, chú thích ảnh cũng đánh dấu; sửa thứ tự thì không.
-        await Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{seed.Phase.Id}", new { name = "Thời Lý (sửa)", description = seed.Phase.Description, startYear = 1010, endYear = 1225 }, admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{seed.Phase.Id}", new { name = "Thời Lý (sửa)", description = seed.Phase.Description, startYear = 1010, endYear = 1225 }, admin)));
         await Expected(9);
         await _k.GenerateAsync(admin, id);
-        await Expect(Http.PutAsync<EventDto>($"{AdminRoot}/events/{seed.Event.Id}", new
-            { name = seed.Event.Name, description = "Mô tả sự kiện đã sửa", startYear = 1010, startMonth = 7, startDay = 21 }, admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<EventDto>($"{AdminRoot}/events/{seed.Event.Id}", new
+            { name = seed.Event.Name, description = "Mô tả sự kiện đã sửa", startYear = 1010, startMonth = 7, startDay = 21 }, admin)));
         await Expected(9);
         await _k.GenerateAsync(admin, id);
-        await Expect(Http.PutAsync<MediaDto>($"{AdminRoot}/media/{seed.EventMediaId}", new
-            { mediaType = "IMAGE", url = $"https://upload.wikimedia.org/{seed.Tag}-su-kien.jpg", caption = "Chú thích đã sửa", author = "Nguyễn Văn An", license = "CC BY-SA 4.0", source = "Wikimedia Commons" }, admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<MediaDto>($"{AdminRoot}/media/{seed.EventMediaId}", new
+            { mediaType = "IMAGE", url = $"https://upload.wikimedia.org/{seed.Tag}-su-kien.jpg", caption = "Chú thích đã sửa", author = "Nguyễn Văn An", license = "CC BY-SA 4.0", source = "Wikimedia Commons" }, admin)));
         await Expected(9);
         await _k.GenerateAsync(admin, id);
-        await Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{seed.Phase.Id}", new { name = "Thời Lý (sửa)", description = seed.Phase.Description, startYear = 1010, endYear = 1226 }, admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{seed.Phase.Id}", new { name = "Thời Lý (sửa)", description = seed.Phase.Description, startYear = 1010, endYear = 1226 }, admin)));
         await Expected(0);   // chỉ đổi năm, không đổi chữ
 
         // Thêm giai đoạn mới (chữ mới chưa có bản dịch) cũng nhắc dịch lại.
@@ -645,7 +645,7 @@ public sealed class HeritageTranslationApiTests(ApiFactory factory) : IClassFixt
         // Cờ không lan sang di sản khác.
         var other = await _k.SeedAsync(admin);
         await _k.GenerateAsync(admin, other.Heritage.Id);
-        await Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{id}", Body(content: h.Content + " Thêm một câu mới."), admin));
+        await factory.WhileUnpublishedAsync(id, () => Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{id}", Body(content: h.Content + " Thêm một câu mới."), admin)));
         Assert.Equal(0, (await _k.OverviewAsync(admin, other.Heritage.Id)).OutdatedCount);
     }
 
@@ -853,8 +853,8 @@ public sealed class HeritageTranslationApiTests(ApiFactory factory) : IClassFixt
         await _k.ApproveAllAsync(admin, approved.Heritage.Id);
         await _k.GenerateAsync(admin, outdated.Heritage.Id);
         await _k.ApproveAllAsync(admin, outdated.Heritage.Id);
-        await Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{outdated.Phase.Id}",
-            new { name = "Tên giai đoạn mới", description = "x", startYear = 1010, endYear = 1225 }, admin));
+        await factory.WhileUnpublishedAsync(outdated.Heritage.Id, () => Expect(Http.PutAsync<TimelineDto>($"{AdminRoot}/timelines/{outdated.Phase.Id}",
+            new { name = "Tên giai đoạn mới", description = "x", startYear = 1010, endYear = 1225 }, admin)));
 
         async Task<List<(long Id, TranslationState State)>> List(string? state)
         {

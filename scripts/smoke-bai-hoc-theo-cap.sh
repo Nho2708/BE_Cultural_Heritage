@@ -119,7 +119,7 @@ print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 H=()
 for id in $CANDIDATES; do
   [ ${#H[@]} -ge 2 ] && break
-  # Xuất bản cần đạt thẩm định trước: tài khoản admin.thamdinh thẩm định, thiếu điều kiện thì thử di sản khác.
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
   BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H+=("$id"); fi

@@ -146,7 +146,7 @@ d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 HS_IDS=()
 for id in $CANDIDATES; do
-  # Xuất bản cần đạt thẩm định trước: tài khoản admin.thamdinh thẩm định, thiếu điều kiện thì thử di sản khác.
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
   BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then HS_IDS+=("$id"); fi
@@ -155,12 +155,14 @@ done
 if [ "${#HS_IDS[@]}" != "2" ]; then echo "SAI: không xuất bản được hai di sản có dòng thời gian (cần doc/du-lieu-di-san)"; exit 1; fi
 H1=${HS_IDS[0]}; H2=${HS_IDS[1]}
 PASS=$((PASS+1)); printf '| 03-xuat-ban-hai-di-san | POST /api/v1/admin/heritages/{id}/publish | 200 | 200 | ĐÚNG | %s %s |\n' "$H1" "$H2"
+# Di sản đang xuất bản không sửa nội dung được: ẩn, thêm ảnh, thẩm định lại rồi hiện lại.
+for h in $H1 $H2; do step "03-an-$h" 200 POST "/api/v1/admin/heritages/$h/archive" "" "$ADMIN"; done
 for h in $H1 $H2; do
   json "media-$h.json" "{\"mediaType\":\"IMAGE\",\"url\":\"https://upload.wikimedia.org/smoke-tk-$S-$h.jpg\",\"caption\":\"Ảnh thêm\",\"author\":\"Nguyễn Văn An\",\"license\":\"CC BY-SA 4.0\",\"source\":\"Wikimedia Commons\"}"
   step "03-them-anh-$h"    201 POST "/api/v1/admin/heritages/$h/media" "media-$h.json" "$ADMIN"
 done
-# Thêm ảnh là đổi nội dung: phải thẩm định lại thì giáo viên mới chọn được di sản.
 BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" $H1 $H2 || exit 1
+for h in $H1 $H2; do step "03-hien-lai-$h" 200 POST "/api/v1/admin/heritages/$h/restore" "" "$ADMIN"; done
 
 # ---- Trường, giáo viên, hai lớp cấp 2 (lớp thứ hai để thử quyền) ----
 step 04-tao-truong         201 POST /api/v1/admin/organizations org.json "$ADMIN"

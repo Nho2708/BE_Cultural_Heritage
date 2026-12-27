@@ -93,7 +93,7 @@ d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 H=""
 for id in $CANDIDATES; do
-  # Xuất bản cần đạt thẩm định trước: tài khoản admin.thamdinh thẩm định, thiếu điều kiện thì thử di sản khác.
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
   BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H=$id; break; fi
@@ -194,7 +194,12 @@ body={k:d.get(k) for k in ('name','slug','shortDescription','content','heritageT
 body['provinceId']=(d.get('province') or {}).get('id')
 body['shortDescription']=(d.get('shortDescription') or '')+' (đã sửa để thử cần dịch lại)'
 open('sua-di-san.json','w',encoding='utf-8').write(json.dumps(body,ensure_ascii=False))"
+# Di sản đang xuất bản không sửa thẳng được: ẩn, sửa, thẩm định lại rồi hiện lại.
+step 71-chan-sua           422 PUT "/api/v1/admin/heritages/$H" sua-di-san.json "$ADMIN"
+step 71-an                 200 POST "/api/v1/admin/heritages/$H/archive" empty.json "$ADMIN"
 step 71-sua-mo-ta-ngan     200 PUT "/api/v1/admin/heritages/$H" sua-di-san.json "$ADMIN"
+BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$H" || exit 1
+step 71-hien-lai           200 POST "/api/v1/admin/heritages/$H/restore" empty.json "$ADMIN"
 step 72-can-dich-lai       200 GET "/api/v1/admin/heritages/$H/translations" "" "$ADMIN"
 check 72-chin-ban "d['outdatedCount']==9 and 'cần dịch lại' in d['outdatedNotice']" 72-can-dich-lai.json
 step 73-danh-sach-loc      200 GET "/api/v1/admin/heritages?translationState=OUTDATED&pageSize=100" "" "$ADMIN"

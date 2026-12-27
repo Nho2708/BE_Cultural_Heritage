@@ -17,17 +17,17 @@ public sealed record HeritageReviewEntryDto(long Id, int Version, HeritageReview
 
 /// <summary>
 /// Hồ sơ thẩm định của di sản. <c>Problems</c> là những gì còn chặn việc nộp; <c>PendingEvents</c> là sự kiện chưa có kết quả thẩm định dứt khoát (chặn duyệt chuyên môn);
-/// <c>CanReview</c> sai khi người xem chính là người nộp. <c>LessonsUsing</c> là số bài học đang dùng di sản, để cảnh báo khi nội dung đổi.
+/// <c>CanReview</c> sai khi người xem là người nộp hoặc đã ghi một lượt của phiên bản hiện tại (<c>AlreadyReviewed</c>). <c>LessonsUsing</c> là số bài học đang dùng di sản, để cảnh báo khi nội dung đổi.
 /// </summary>
 public sealed record HeritageReviewDto(HeritageReviewStatus? Status, int Version, string? SubmittedByName, DateTime? SubmittedAt, bool CanReview,
     IReadOnlyList<string> Problems, IReadOnlyList<string> PendingEvents, int EventCount, IReadOnlyList<HeritageReviewEntryDto> Entries,
-    IReadOnlyList<int> TeachingLevels, int LessonsUsing);
+    IReadOnlyList<int> TeachingLevels, int LessonsUsing, bool AlreadyReviewed = false);
 
 /// <summary>
 /// Quy trình thẩm định, duyệt và cấp phép giảng dạy di sản: nộp, hai lượt thẩm định (chuyên môn, bản quyền), rồi chọn cấp học được dùng để dạy.
 /// <list type="bullet">
 /// <item>Nộp được khi đủ điều kiện xuất bản và mọi ảnh, tư liệu có ghi công (tác giả, giấy phép, nguồn).</item>
-/// <item>Người nộp không thẩm định hồ sơ của mình. Mỗi phiên bản có một lượt cho mỗi loại; một lượt trả về hoặc từ chối là cả hồ sơ trả về.</item>
+/// <item>Người nộp không thẩm định hồ sơ của mình; hai lượt của một phiên bản do hai người khác nhau ghi. Mỗi phiên bản có một lượt cho mỗi loại; một lượt trả về hoặc từ chối là cả hồ sơ trả về.</item>
 /// <item>Đạt chuyên môn cần mọi sự kiện đã được xác nhận hoặc không xác nhận (sự kiện không xác nhận bị ẩn với khách).</item>
 /// <item>Đủ hai lượt đạt thì VERIFIED: xuất bản được và cấp phép giảng dạy được. Mỗi bước ghi nhật ký thao tác.</item>
 /// </list>
@@ -84,10 +84,12 @@ public sealed class HeritageReviewService(IAppDbContext db, IAuditLogger audit, 
             throw AppException.BusinessRule(Messages.Blocked(action, "Hồ sơ không ở trạng thái chờ thẩm định."));
         if (heritage.SubmittedBy == actor.UserId)
             throw AppException.BusinessRule(Messages.Blocked(action, "Người nộp không được thẩm định hồ sơ của chính mình."));
-        var approvedKinds = await db.HeritageReviews.AsNoTracking()
-            .Where(r => r.HeritageId == heritageId && r.Version == heritage.ContentVersion).Select(r => r.Kind).ToListAsync(ct);
-        if (approvedKinds.Contains(kind))
+        var approved = await db.HeritageReviews.AsNoTracking()
+            .Where(r => r.HeritageId == heritageId && r.Version == heritage.ContentVersion).Select(r => new { r.Kind, r.ReviewedBy }).ToListAsync(ct);
+        if (approved.Any(r => r.Kind == kind))
             throw AppException.BusinessRule(Messages.Blocked(action, "Lượt thẩm định này đã có kết quả."));
+        if (approved.Any(r => r.ReviewedBy == actor.UserId))
+            throw AppException.BusinessRule(Messages.Blocked(action, "Bạn đã ghi một lượt của hồ sơ này. Lượt còn lại phải do quản trị khác ghi."));
         if (kind == HeritageReviewKind.EXPERT && decision == HeritageReviewDecision.APPROVED)
         {
             var pending = (await EventsAsync(heritageId, ct)).Pending;
@@ -104,7 +106,7 @@ public sealed class HeritageReviewService(IAppDbContext db, IAuditLogger audit, 
         {
             HeritageReviewDecision.REJECTED => HeritageReviewStatus.REJECTED,
             HeritageReviewDecision.NEEDS_REVISION => HeritageReviewStatus.NEEDS_REVISION,
-            _ => approvedKinds.Count + 1 == Enum.GetValues<HeritageReviewKind>().Length ? HeritageReviewStatus.VERIFIED : HeritageReviewStatus.SUBMITTED,
+            _ => approved.Count + 1 == Enum.GetValues<HeritageReviewKind>().Length ? HeritageReviewStatus.VERIFIED : HeritageReviewStatus.SUBMITTED,
         };
         audit.Record(AuditAction.HERITAGE_REVIEWED, AuditTargets.Heritages, heritage.Id, actor,
             newValue: new { name = heritage.Name, version = heritage.ContentVersion, kind, decision, reason, unit, status = heritage.ReviewStatus });
@@ -154,8 +156,10 @@ public sealed class HeritageReviewService(IAppDbContext db, IAuditLogger audit, 
                 .OrderBy(a => a.Level).Select(a => (int)a.Level).ToListAsync(ct)
             : [];
         var lessons = await db.LessonHeritages.CountAsync(l => l.HeritageId == heritage.Id && l.Lesson!.DeletedAt == null, ct);
-        return new HeritageReviewDto(heritage.ReviewStatus, heritage.ContentVersion, submitter, heritage.SubmittedAt, heritage.SubmittedBy != actor.UserId,
-            await ProblemsAsync(heritage, ct), events.Pending, events.Total, entries, levels, lessons);
+        var alreadyReviewed = await db.HeritageReviews.AnyAsync(
+            r => r.HeritageId == heritage.Id && r.Version == heritage.ContentVersion && r.ReviewedBy == actor.UserId, ct);
+        return new HeritageReviewDto(heritage.ReviewStatus, heritage.ContentVersion, submitter, heritage.SubmittedAt, heritage.SubmittedBy != actor.UserId && !alreadyReviewed,
+            await ProblemsAsync(heritage, ct), events.Pending, events.Total, entries, levels, lessons, alreadyReviewed);
     }
 
     private async Task<List<string>> ProblemsAsync(Heritage heritage, CancellationToken ct)

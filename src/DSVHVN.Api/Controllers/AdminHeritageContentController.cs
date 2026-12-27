@@ -74,7 +74,7 @@ public sealed class AdminHeritageContentController(
     [ProducesResponseType<ApiResponse<EventDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ApiResponse<EventDto>>> UpdateEvent(long eventId, EventRequest request, CancellationToken ct)
-        => OkEnvelope(await timelines.UpdateEventAsync(eventId, request, ct), Messages.Success("Lưu sự kiện").Text);
+        => OkEnvelope(await timelines.UpdateEventAsync(CurrentActor, eventId, request, ct), Messages.Success("Lưu sự kiện").Text);
 
     /// <summary>Xóa sự kiện cùng ảnh minh họa của sự kiện.</summary>
     [HttpDelete("events/{eventId:long}")]

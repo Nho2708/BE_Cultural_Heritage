@@ -20,7 +20,7 @@ public sealed class HeritageReviewApiTests(ApiFactory factory) : IClassFixture<A
     private readonly DiscoveryTestKit _k = new(factory);
     private HttpClient Http => _k.Http;
 
-    private sealed record Setup(string Author, string Reviewer, HeritageDetailDto Heritage, long EventId)
+    private sealed record Setup(string Author, string Reviewer, string Copyright, HeritageDetailDto Heritage, long EventId)
     {
         public string Url => $"{Admin}/heritages/{Heritage.Id}";
     }
@@ -31,7 +31,7 @@ public sealed class HeritageReviewApiTests(ApiFactory factory) : IClassFixture<A
         var heritage = await _k.DraftAsync(author, new Spec("Chùa thẩm định " + Unique()));
         var phase = await _k.AddPhaseAsync(author, heritage.Id, "Thời Lý", 1009, 1225);
         var item = await _k.AddEventAsync(author, phase.Id, "Dựng chùa", 1049);
-        return new Setup(author, await _k.Api.ReviewerTokenAsync(), heritage, item.Id);
+        return new Setup(author, await _k.Api.ReviewerTokenAsync(), await _k.Api.CopyrightReviewerTokenAsync(), heritage, item.Id);
     }
 
     private Task<HeritageReviewDto> SubmitAsync(Setup s) => Expect(Http.PostAsync<HeritageReviewDto>($"{s.Url}/review/submit", null, s.Author));
@@ -40,7 +40,7 @@ public sealed class HeritageReviewApiTests(ApiFactory factory) : IClassFixture<A
         new { kind, decision, reason, reviewerUnit = "Khoa Lịch sử, Trường Đại học Sư phạm" };
 
     private Task<HeritageReviewDto> DecideAsync(Setup s, string kind, string decision = "APPROVED", string? reason = null) =>
-        Expect(Http.PostAsync<HeritageReviewDto>($"{s.Url}/review/decisions", Decision(kind, decision, reason), s.Reviewer));
+        Expect(Http.PostAsync<HeritageReviewDto>($"{s.Url}/review/decisions", Decision(kind, decision, reason), kind == "EXPERT" ? s.Reviewer : s.Copyright));
 
     private Task VerifyEventAsync(Setup s) => Expect(Http.PostAsync<object>($"{Admin}/events/{s.EventId}/verifications",
         new { reviewerName = "PGS. Nguyễn Văn Sử", result = "CONFIRMED", referenceIds = new[] { s.Heritage.References.Single().Id } }, s.Reviewer), HttpStatusCode.Created);
@@ -79,9 +79,15 @@ public sealed class HeritageReviewApiTests(ApiFactory factory) : IClassFixture<A
         Assert.Equal(HeritageReviewStatus.SUBMITTED, (await DecideAsync(s, "EXPERT")).Status);
         await Fail(Http.PostAsync<object>($"{s.Url}/review/decisions", Decision("EXPERT"), s.Reviewer), HttpStatusCode.UnprocessableEntity, "BLOCKED");
         await Fail(Http.PostAsync<object>($"{s.Url}/publish", null, s.Author), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        // Người đã ghi lượt chuyên môn không ghi luôn lượt bản quyền được.
+        var expertView = await Expect(Http.GetAsync<HeritageReviewDto>($"{s.Url}/review", s.Reviewer));
+        Assert.Equal((false, true), (expertView.CanReview, expertView.AlreadyReviewed));
+        Assert.True((await Expect(Http.GetAsync<HeritageReviewDto>($"{s.Url}/review", s.Copyright))).CanReview);
+        var both = await Fail(Http.PostAsync<object>($"{s.Url}/review/decisions", Decision("COPYRIGHT"), s.Reviewer), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        Assert.Contains("quản trị khác", both.Message);
         var verified = await DecideAsync(s, "COPYRIGHT");
         Assert.Equal((HeritageReviewStatus.VERIFIED, 2), (verified.Status, verified.Entries.Count));
-        Assert.All(verified.Entries, e => Assert.Equal(ApiFactory.ReviewerFullName, e.ReviewerName));
+        Assert.Equal(["Quản trị bản quyền", ApiFactory.ReviewerFullName], verified.Entries.Select(e => e.ReviewerName));
         Assert.Equal(ContentStatus.PUBLISHED, (await Expect(Http.PostAsync<HeritageDetailDto>(s.Url + "/publish", null, s.Author))).Status);
 
         var actions = await factory.WithDbAsync(db => db.AuditLogs.Where(l => l.TargetType == "heritages" && l.TargetId == s.Heritage.Id)
@@ -127,14 +133,51 @@ public sealed class HeritageReviewApiTests(ApiFactory factory) : IClassFixture<A
         Assert.True(await TeacherFindsAsync(s, 2));
         Assert.False(await TeacherFindsAsync(s, 3));
 
+        await Fail(Http.PostAsync<object>($"{Admin}/heritages/{s.Heritage.Id}/timelines", new { name = "Thời Trần", startYear = 1226, endYear = 1400 }, s.Author),
+            HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        Assert.Equal(HeritageReviewStatus.VERIFIED, (await Expect(Http.GetAsync<HeritageReviewDto>($"{s.Url}/review", s.Author))).Status);
+        await Expect(Http.PostAsync<HeritageDetailDto>(s.Url + "/archive", null, s.Author));
         await _k.AddPhaseAsync(s.Author, s.Heritage.Id, "Thời Trần", 1226, 1400);
         var changed = await Expect(Http.GetAsync<HeritageReviewDto>($"{s.Url}/review", s.Author));
         Assert.Equal((HeritageReviewStatus.OUTDATED, 0), (changed.Status, changed.TeachingLevels.Count));
         Assert.False(await TeacherFindsAsync(s, 2));
-        Assert.Equal(ContentStatus.PUBLISHED, (await Expect(Http.GetAsync<HeritageDetailDto>(s.Url, s.Author))).Status);
+        await Fail(Http.PostAsync<object>(s.Url + "/restore", null, s.Author), HttpStatusCode.UnprocessableEntity, "BLOCKED");
 
         // Phép dạy của phiên bản cũ không tự có hiệu lực cho phiên bản mới.
         Assert.Equal((HeritageReviewStatus.VERIFIED, 2, 0), await VerifiedAsync(s) is var v ? (v.Status!.Value, v.Version, v.TeachingLevels.Count) : default);
+    }
+
+    [Fact]
+    public async Task Changing_a_confirmed_event_withdraws_the_confirmation_until_someone_verifies_it_again()
+    {
+        var s = await SetupAsync();
+        await VerifyEventAsync(s);
+        object Body(string description, int? sortOrder = null) => new { name = "Dựng chùa", description, startYear = 1049, sortOrder };
+        var current = (await Expect(Http.GetAsync<HeritageDetailDto>(s.Url, s.Author))).Timelines.Single().Events.Single();
+        await Expect(Http.PutAsync<object>($"{Admin}/events/{s.EventId}", Body(current.Description!, 5), s.Author));
+        Assert.Empty((await Expect(Http.GetAsync<HeritageReviewDto>($"{s.Url}/review", s.Author))).PendingEvents);
+
+        await Expect(Http.PutAsync<object>($"{Admin}/events/{s.EventId}", Body("Mô tả khác hẳn bản đã đối chiếu"), s.Author));
+        await SubmitAsync(s);
+        var refused = await Fail(Http.PostAsync<object>($"{s.Url}/review/decisions", Decision("EXPERT"), s.Reviewer), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        Assert.Contains("Dựng chùa", refused.Message);
+        Assert.Equal([VerificationResult.CONFIRMED, VerificationResult.NEEDS_MORE_SOURCES],
+            await factory.WithDbAsync(db => db.EventVerifications.Where(v => v.EventId == s.EventId).OrderBy(v => v.Id).Select(v => v.Result).ToListAsync()));
+
+        await VerifyEventAsync(s);
+        await DecideAsync(s, "EXPERT");
+    }
+
+    [Fact]
+    public async Task A_heritage_published_before_the_process_needs_a_review_once_its_content_changes()
+    {
+        var s = await SetupAsync();
+        await factory.WithDbAsync(db => db.Heritages.Where(h => h.Id == s.Heritage.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.Status, ContentStatus.PUBLISHED)));
+        await Expect(Http.PostAsync<HeritageDetailDto>(s.Url + "/archive", null, s.Author));
+        await Expect(Http.PostAsync<HeritageDetailDto>(s.Url + "/restore", null, s.Author));
+        await Expect(Http.PostAsync<HeritageDetailDto>(s.Url + "/archive", null, s.Author));
+        await _k.AddPhaseAsync(s.Author, s.Heritage.Id, "Thời Trần", 1226, 1400);
+        await Fail(Http.PostAsync<object>(s.Url + "/restore", null, s.Author), HttpStatusCode.UnprocessableEntity, "BLOCKED");
     }
 
     [LocalDbFact]

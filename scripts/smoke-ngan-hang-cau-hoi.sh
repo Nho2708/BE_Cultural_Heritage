@@ -118,19 +118,21 @@ d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 H=""
 for id in $CANDIDATES; do
-  # Xuất bản cần đạt thẩm định trước: tài khoản admin.thamdinh thẩm định, thiếu điều kiện thì thử di sản khác.
+  # Xuất bản cần đạt thẩm định trước: admin.thamdinh và admin.banquyen ghi hai lượt, thiếu điều kiện thì thử di sản khác.
   BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H=$id; break; fi
 done
 if [ -z "$H" ]; then echo "SAI: không xuất bản được di sản có dòng thời gian (cần doc/du-lieu-di-san)"; exit 1; fi
 PASS=$((PASS+1)); printf '| 03-xuat-ban-di-san | POST /api/v1/admin/heritages/{id}/publish | 200 | 200 | ĐÚNG | %s |\n' "$H"
+# Di sản đang xuất bản không sửa nội dung được: ẩn, thêm ảnh, thẩm định lại rồi hiện lại.
+for h in $H; do step "03-an-$h" 200 POST "/api/v1/admin/heritages/$h/archive" "" "$ADMIN"; done
 for i in 1 2 3; do
   json "media-$i.json" "{\"mediaType\":\"IMAGE\",\"url\":\"https://upload.wikimedia.org/smoke-$S-$i.jpg\",\"caption\":\"Ảnh thêm số $i\",\"author\":\"Nguyễn Văn An\",\"license\":\"CC BY-SA 4.0\",\"source\":\"Wikimedia Commons\"}"
   step "03-them-anh-$i"      201 POST "/api/v1/admin/heritages/$H/media" "media-$i.json" "$ADMIN"
 done
-# Thêm ảnh là đổi nội dung: phải thẩm định lại thì giáo viên mới chọn được di sản.
 BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$H" || exit 1
+for h in $H; do step "03-hien-lai-$h" 200 POST "/api/v1/admin/heritages/$h/restore" "" "$ADMIN"; done
 
 step 04-tao-truong         201 POST /api/v1/admin/organizations org.json "$ADMIN"
 json set-thu.json "{\"token\":\"$(mail_token "thu.$S@chuvanan.edu.vn")\",\"newPassword\":\"$PW\"}"

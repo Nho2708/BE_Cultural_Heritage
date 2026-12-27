@@ -71,11 +71,15 @@ public class Heritage : IHasCreatedAt, IHasUpdatedAt, ISoftDeletable
 
     public DateTime? SubmittedAt { get; set; }
 
-    /// <summary>Gọi khi nội dung đổi (thông tin, giai đoạn, sự kiện, ảnh, nguồn): hồ sơ đang chờ hoặc đã đạt phải nộp thẩm định lại.</summary>
+    /// <summary>
+    /// Gọi khi nội dung đổi (thông tin, giai đoạn, sự kiện, ảnh, nguồn): hồ sơ đang chờ hoặc đã đạt phải nộp thẩm định lại. Di sản xuất bản trước khi có quy trình
+    /// thẩm định (chưa nộp lần nào, đang bị ẩn) cũng vậy: đã sửa thì phải qua thẩm định mới hiện lại được.
+    /// </summary>
     public void ContentChanged(DateTime now)
     {
         UpdatedAt = now;
-        if (ReviewStatus is HeritageReviewStatus.SUBMITTED or HeritageReviewStatus.VERIFIED) ReviewStatus = HeritageReviewStatus.OUTDATED;
+        if (ReviewStatus is HeritageReviewStatus.SUBMITTED or HeritageReviewStatus.VERIFIED || (ReviewStatus is null && Status == ContentStatus.ARCHIVED))
+            ReviewStatus = HeritageReviewStatus.OUTDATED;
     }
 
     /// <summary>

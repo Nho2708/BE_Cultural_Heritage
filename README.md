@@ -54,7 +54,7 @@ Yêu cầu: .NET SDK 9.0.317, SQL Server LocalDB.
 ```bash
 dotnet tool restore                                   # dotnet-ef 9.0.20 ghim trong .config/dotnet-tools.json
 
-# Mật khẩu 5 tài khoản ADMIN seed (admin.nho, admin.lam, admin.trieu, admin.huy, admin.thamdinh): chỉ đặt trong User Secrets, không commit
+# Mật khẩu 6 tài khoản ADMIN seed (admin.nho, admin.lam, admin.trieu, admin.huy, admin.thamdinh, admin.banquyen): chỉ đặt trong User Secrets, không commit
 dotnet user-secrets set "Seed:AdminPassword" "<mật khẩu 8-64 ký tự, có chữ hoa, chữ thường, chữ số>" --project src/DSVHVN.Api
 
 # Tạo CSDL sep490_dsvhvn rồi nạp dữ liệu khởi tạo (gói Miễn phí, ADMIN, 34 tỉnh/thành, di sản) và thoát
@@ -180,5 +180,5 @@ dotnet user-secrets set "Email:Smtp:FromAddress" "<tai-khoan>@gmail.com" --proje
 
 Mật khẩu SMTP không ghi vào appsettings; ngoài Development đặt bằng biến môi trường `Email__Smtp__Password`. Thiếu cấu hình bắt
 buộc thì API dừng lúc khởi động và báo mục còn thiếu. Email `*.local` của 4 tài khoản quản trị mẫu **không nhận được thư** (chế độ
-`Smtp` bỏ qua các địa chỉ này); thử bằng trường hoặc giáo viên tạo với email thật. Máy chủ và máy demo có hai quản trị hệ
-thống với email thật, khai ở `deploy/quan-tri-he-thong.json`. Chi tiết, cách tắt và các lưu ý: [docs/gui-thu.md](docs/gui-thu.md).
+`Smtp` bỏ qua các địa chỉ này); thử bằng trường hoặc giáo viên tạo với email thật. Máy chủ và máy demo có ba quản trị hệ
+thống, khai ở `deploy/quan-tri-he-thong.json`. Chi tiết, cách tắt và các lưu ý: [docs/gui-thu.md](docs/gui-thu.md).

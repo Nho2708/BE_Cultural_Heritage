@@ -37,6 +37,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 
     /// <summary>Quản trị hệ thống thứ hai (cùng mật khẩu cấu hình): duyệt hồ sơ do người thứ nhất lập.</summary>
     public const string ReviewerUsername = "admin.duyet";
+    public const string CopyrightReviewerUsername = "admin.banquyen";
     public const string ReviewerFullName = "Quản trị duyệt hồ sơ";
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
@@ -89,6 +90,9 @@ public class ApiFactory : WebApplicationFactory<Program>
             ["Seed:Admins:1:Username"] = ReviewerUsername,
             ["Seed:Admins:1:Email"] = "duyet@kiemthu.vn",
             ["Seed:Admins:1:FullName"] = ReviewerFullName,
+            ["Seed:Admins:2:Username"] = CopyrightReviewerUsername,
+            ["Seed:Admins:2:Email"] = "banquyen@kiemthu.vn",
+            ["Seed:Admins:2:FullName"] = "Quản trị bản quyền",
             ["Storage:Local:RootPath"] = StorageRoot,
             ["VnPay:TmnCode"] = VnPayTestKit.TmnCode,
             ["VnPay:HashSecret"] = VnPayTestKit.HashSecret,
@@ -150,6 +154,28 @@ public class ApiFactory : WebApplicationFactory<Program>
         using var scope = Services.CreateScope();
         return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
+
+    /// <summary>
+    /// Dựng dữ liệu trên di sản đang xuất bản: đưa về nháp, chạy <paramref name="edit"/>, rồi trả lại trạng thái xuất bản. Người dùng thật phải ẩn và thẩm định lại;
+    /// quy tắc đó có kiểm thử riêng trong <c>HeritageReviewApiTests</c>, nên các kiểm thử khác không lặp lại cả quy trình.
+    /// </summary>
+    public async Task<T> WhileUnpublishedAsync<T>(long heritageId, Func<Task<T>> edit)
+    {
+        var status = await WithDbAsync(db => db.Heritages.Where(h => h.Id == heritageId).Select(h => h.Status).SingleAsync());
+        if (status != DSVHVN.Domain.Enums.ContentStatus.PUBLISHED) return await edit();
+        await SetStatusAsync(heritageId, DSVHVN.Domain.Enums.ContentStatus.DRAFT);
+        try
+        {
+            return await edit();
+        }
+        finally
+        {
+            await SetStatusAsync(heritageId, DSVHVN.Domain.Enums.ContentStatus.PUBLISHED);
+        }
+    }
+
+    private Task<int> SetStatusAsync(long heritageId, DSVHVN.Domain.Enums.ContentStatus status) =>
+        WithDbAsync(db => db.Heritages.Where(h => h.Id == heritageId).ExecuteUpdateAsync(u => u.SetProperty(h => h.Status, status)));
 
     /// <summary>
     /// Đặt di sản ở trạng thái đã đạt thẩm định và được dạy ở cả ba cấp, thẳng vào CSDL, cho các kiểm thử không nói về quy trình thẩm định

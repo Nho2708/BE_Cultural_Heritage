@@ -15,6 +15,7 @@ Biến môi trường:
   API_LOG         tệp log của backend (đọc liên kết đặt mật khẩu; backend phải chạy với Email__Mode=Log)
   ADMIN_LOGIN     tên đăng nhập quản trị hệ thống dùng để nạp (mặc định admin.nho)
   REVIEWER_LOGIN  tài khoản quản trị thẩm định, khác người nộp (mặc định admin.thamdinh, cùng mật khẩu)
+  COPYRIGHT_LOGIN tài khoản ghi lượt bản quyền, khác hai người trên (mặc định admin.banquyen, cùng mật khẩu)
   ADMIN_PASSWORD  mật khẩu của tài khoản đó (không ghi ra tệp, không in)
   OUT             tệp JSON kết quả (mã học sinh, mã bài học...; không có mật khẩu quản trị)
   MO_HINH_DIR     thư mục chứa tệp .glb (mặc định seed-data/mo-hinh-3d của repo)
@@ -41,6 +42,7 @@ BASE = os.environ.get("BASE", "http://localhost:5180").rstrip("/")
 API_LOG = os.environ.get("API_LOG")
 ADMIN_LOGIN = os.environ.get("ADMIN_LOGIN", "admin.nho")
 REVIEWER_LOGIN = os.environ.get("REVIEWER_LOGIN", "admin.thamdinh")
+COPYRIGHT_LOGIN = os.environ.get("COPYRIGHT_LOGIN", "admin.banquyen")
 ADMIN_PASSWORD = os.environ["ADMIN_PASSWORD"]
 OUT = os.environ.get("OUT", "du-lieu-demo.json")
 
@@ -396,9 +398,10 @@ def main():
     drafts = list_all("/admin/heritages?status=DRAFT", A)
     failed = []
     reviewer = tham_dinh_di_san.login(REVIEWER_LOGIN)
+    copyright_reviewer = tham_dinh_di_san.login(COPYRIGHT_LOGIN)
     for h in sorted(drafts, key=lambda item: item["id"]):
         try:
-            tham_dinh_di_san.approve(h["id"], A, reviewer)
+            tham_dinh_di_san.approve(h["id"], A, reviewer, copyright_reviewer)
         except RuntimeError as error:
             print(f"Di sản {h['id']} chưa đạt thẩm định: {error}")
         _, st = call("POST", f"/admin/heritages/{h['id']}/publish", token=A)

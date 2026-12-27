@@ -216,7 +216,7 @@ public sealed class LessonSqlServerTests(SqlServerApiFactory factory) : IClassFi
         // Xóa cả giai đoạn chứa 3 sự kiện: các mốc giữ năm và nội dung, gỡ liên kết.
         var admin = await _k.Discovery.Api.AdminTokenAsync();
         var timelineId = await factory.WithDbAsync(db => db.Timelines.Where(t => t.HeritageId == h.Id).Select(t => t.Id).SingleAsync());
-        var (del, _) = await Http.DeleteAsync<object>($"{DiscoveryTestKit.Admin}/timelines/{timelineId}", admin);
+        var (del, _) = await factory.WhileUnpublishedAsync(h.Id, () => Http.DeleteAsync<object>($"{DiscoveryTestKit.Admin}/timelines/{timelineId}", admin));
         Assert.Equal(HttpStatusCode.OK, del.StatusCode);
 
         var after = await _k.GetAsync(token, lesson.Id);

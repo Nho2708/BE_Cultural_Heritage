@@ -206,7 +206,7 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         await Fail(Http.DeleteAsync<object>($"{R}/{d.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
         await Refuse(s.Admin, d.Id, "cancel");
         await Refuse(s.Admin, d.Id, "return", new { note = "x" });
-        var inUse = await Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        var inUse = await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED"));
         Assert.Contains("hồ sơ dựng 3D", inUse.Message);
 
         // Thẩm định lại không xác nhận: hồ sơ vẫn xuất bản nhưng được đánh dấu cần xem lại.
@@ -500,13 +500,13 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
         await Refuse(s.Admin, d.Id, "cancel");
         await Refuse(s.Admin, d.Id, "start-modeling");
         await Fail(Http.PutAsync<object>($"{R}/{d.Id}", new { title = "Y", targetPeriod = "Z" }, s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
-        await Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED");
+        await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Fail(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin), HttpStatusCode.UnprocessableEntity, "BLOCKED"));
         await Expect(Http.DeleteAsync<object>($"{R}/{d.Id}", s.Admin));
         var (gone, _) = await Http.GetAsync<object>($"{R}/{d.Id}", s.Admin);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
 
         await VerifyAsync(s.Admin, s.Event.Id, VerificationResult.CONFIRMED, [s.ReferenceId]);
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin));
+        await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/events/{s.Event.Id}", s.Admin)));
         Assert.Equal(0, await factory.WithDbAsync(db => db.EventVerifications.CountAsync(v => v.EventId == s.Event.Id)));
     }
 
@@ -514,10 +514,10 @@ public sealed class ReconstructionApiTests(ApiFactory factory) : IClassFixture<A
     public async Task Deleting_a_reference_keeps_the_verification_and_its_result()
     {
         var s = await SetupAsync();
-        var extra = await Expect(Http.PostAsync<ReferenceDto>($"{AdminRoot}/heritages/{s.Heritage.Id}/references",
-            new { title = "Văn bia chùa", url = "https://example.org/van-bia", sourceType = "BOOK" }, s.Admin), HttpStatusCode.Created);
+        var extra = await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Expect(Http.PostAsync<ReferenceDto>($"{AdminRoot}/heritages/{s.Heritage.Id}/references",
+            new { title = "Văn bia chùa", url = "https://example.org/van-bia", sourceType = "BOOK" }, s.Admin), HttpStatusCode.Created));
         await VerifyAsync(s.Admin, s.Event.Id, VerificationResult.CONFIRMED, [s.ReferenceId, extra.Id]);
-        await Expect(Http.DeleteAsync<object>($"{AdminRoot}/heritage-references/{extra.Id}", s.Admin));
+        await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Expect(Http.DeleteAsync<object>($"{AdminRoot}/heritage-references/{extra.Id}", s.Admin)));
         var history = Assert.Single(await Expect(Http.GetAsync<IReadOnlyList<EventVerificationDto>>($"{AdminRoot}/events/{s.Event.Id}/verifications", s.Admin)));
         Assert.Equal((VerificationResult.CONFIRMED, s.ReferenceId), (history.Result, Assert.Single(history.References).Id));
     }

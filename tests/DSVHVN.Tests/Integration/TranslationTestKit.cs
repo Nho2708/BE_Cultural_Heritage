@@ -37,11 +37,11 @@ public sealed class TranslationTestKit(ApiFactory factory)
         var heritage = publish ? await Discovery.PublishedAsync(adminToken, spec) : await Discovery.DraftAsync(adminToken, spec);
         var phase = await Discovery.AddPhaseAsync(adminToken, heritage.Id, $"Thời Lý {tag}", 1010, 1225);
         var item = await Discovery.AddEventAsync(adminToken, phase.Id, $"Dời đô {tag}", 1010, 7, 21);
-        var eventMedia = await Expect(Http.PostAsync<MediaDto>($"{AdminRoot}/events/{item.Id}/media", new
+        var eventMedia = await Discovery.Factory.WhileUnpublishedAsync(heritage.Id, () => Expect(Http.PostAsync<MediaDto>($"{AdminRoot}/events/{item.Id}/media", new
         {
             mediaType = "IMAGE", url = $"https://upload.wikimedia.org/{tag}-su-kien.jpg", caption = $"Chiếu dời đô {tag}",
             author = "Nguyễn Văn An", license = "CC BY-SA 4.0", source = "Wikimedia Commons",
-        }, adminToken), HttpStatusCode.Created);
+        }, adminToken), HttpStatusCode.Created));
         var detail = await Expect(Http.GetAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{heritage.Id}", adminToken));
         return new Seeded(detail, phase, item, detail.Media.Single().Id, eventMedia.Id, tag);
     }

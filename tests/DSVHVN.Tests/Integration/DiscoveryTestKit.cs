@@ -122,13 +122,15 @@ public sealed class DiscoveryTestKit(ApiFactory factory)
         return published;
     }
 
-    public async Task<TimelineDto> AddPhaseAsync(string token, long heritageId, string name, int? start, int? end, int? order = null) =>
-        await Expect(Http.PostAsync<TimelineDto>($"{Admin}/heritages/{heritageId}/timelines",
-            new { name, description = "Mô tả " + name, startYear = start, endYear = end, sortOrder = order }, token), HttpStatusCode.Created);
+    public Task<TimelineDto> AddPhaseAsync(string token, long heritageId, string name, int? start, int? end, int? order = null) =>
+        Factory.WhileUnpublishedAsync(heritageId, () => Expect(Http.PostAsync<TimelineDto>($"{Admin}/heritages/{heritageId}/timelines",
+            new { name, description = "Mô tả " + name, startYear = start, endYear = end, sortOrder = order }, token), HttpStatusCode.Created));
 
     public async Task<EventDto> AddEventAsync(string token, long timelineId, string name, int year, int? month = null, int? day = null,
-        int? endYear = null, int? endMonth = null, int? endDay = null) =>
-        await Expect(Http.PostAsync<EventDto>($"{Admin}/timelines/{timelineId}/events", new
+        int? endYear = null, int? endMonth = null, int? endDay = null)
+    {
+        var heritageId = await Factory.WithDbAsync(db => db.Timelines.Where(t => t.Id == timelineId).Select(t => t.HeritageId).SingleAsync());
+        return await Factory.WhileUnpublishedAsync(heritageId, () => Expect(Http.PostAsync<EventDto>($"{Admin}/timelines/{timelineId}/events", new
         {
             name,
             description = "Mô tả " + name,
@@ -138,5 +140,6 @@ public sealed class DiscoveryTestKit(ApiFactory factory)
             endYear,
             endMonth,
             endDay,
-        }, token), HttpStatusCode.Created);
+        }, token), HttpStatusCode.Created));
+    }
 }

@@ -225,12 +225,15 @@ public sealed class EventVisibilityApiTests(ApiFactory factory) : IClassFixture<
         Assert.Equal(captions, await CaptionsAsync());
     }
 
-    private Task<MediaDto> AddEventImageAsync(string admin, long eventId) =>
-        Expect(Http.PostAsync<MediaDto>($"{Admin}/events/{eventId}/media", new
+    private async Task<MediaDto> AddEventImageAsync(string admin, long eventId)
+    {
+        var heritageId = await factory.WithDbAsync(db => db.Events.Where(e => e.Id == eventId).Select(e => e.Timeline!.HeritageId).SingleAsync());
+        return await factory.WhileUnpublishedAsync(heritageId, () => Expect(Http.PostAsync<MediaDto>($"{Admin}/events/{eventId}/media", new
         {
             mediaType = "IMAGE", url = $"https://upload.wikimedia.org/{Unique()}-su-kien.jpg", caption = "Chiếu dời đô",
             author = "Nguyễn Văn An", license = "CC BY-SA 4.0", source = "Wikimedia Commons",
-        }, admin), HttpStatusCode.Created);
+        }, admin), HttpStatusCode.Created));
+    }
 
     private async Task<LessonSectionDto> DuplicateAsync(string token, long lessonId)
     {

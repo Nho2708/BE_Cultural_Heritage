@@ -1,4 +1,5 @@
 [
   { "Username": "admin.vietnamheritage", "Email": "support@diviet.id.vn", "FullName": "Nguyễn Trần Quang Nhớ" },
-  { "Username": "admin.thamdinh", "Email": "quangnho278@gmail.com", "FullName": "Quản trị thẩm định" }
+  { "Username": "admin.thamdinh", "Email": "quangnho278@gmail.com", "FullName": "Quản trị thẩm định" },
+  { "Username": "admin.banquyen", "Email": "banquyen@diviet.id.vn", "FullName": "Quản trị bản quyền" }
 ]

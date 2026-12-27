@@ -1,4 +1,5 @@
 using DSVHVN.Application.Common;
+using DSVHVN.Domain.Enums;
 using DSVHVN.Domain.Heritages;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,6 +47,16 @@ internal static class HeritageLookup
         return reference is { Heritage.DeletedAt: null }
             ? reference
             : throw AppException.NotFound(Messages.NotFound(action, "nguồn tham chiếu"));
+    }
+
+    /// <summary>
+    /// Nội dung người đọc đang xem là nội dung đã thẩm định, nên di sản đang xuất bản không sửa thẳng được: ẩn, sửa, thẩm định lại rồi hiện lại.
+    /// Đổi thứ tự hiển thị, đường dẫn và chọn ảnh đại diện trong thư viện không phải là sửa nội dung.
+    /// </summary>
+    public static void EnsureContentEditable(this Heritage heritage, string action)
+    {
+        if (heritage.Status == ContentStatus.PUBLISHED)
+            throw AppException.BusinessRule(Messages.Blocked(action, "Di sản đang xuất bản. Hãy ẩn di sản, sửa nội dung rồi nộp thẩm định lại trước khi hiện lại."));
     }
 
     /// <summary>Di sản chứa ảnh: trực tiếp hoặc qua sự kiện và giai đoạn.</summary>

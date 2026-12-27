@@ -24,6 +24,7 @@ public sealed class HeritageMediaService(
     {
         await validator.EnsureValidAsync(request, ct);
         var heritage = await db.FindHeritageAsync(heritageId, "thêm ảnh", ct);
+        heritage.EnsureContentEditable("thêm ảnh");
         return await AttachToHeritageAsync(heritage, request, ct);
     }
 
@@ -59,6 +60,7 @@ public sealed class HeritageMediaService(
         var id = Guid.NewGuid();
         await validator.EnsureValidAsync(ToMediaRequest(request, PlannedUrl(id)), ct);
         var heritage = await db.FindHeritageAsync(heritageId, "tải ảnh lên", ct);
+        heritage.EnsureContentEditable("tải ảnh lên");
         var stored = ProcessImage(file);
 
         return await SaveFilesThenAsync(id, stored, url => AttachToHeritageAsync(heritage, ToMediaRequest(request, url), ct), ct);
@@ -72,6 +74,7 @@ public sealed class HeritageMediaService(
         if (request.SetAsThumbnail == true)
             throw AppException.Validation("setAsThumbnail", Messages.Invalid("Ảnh đại diện", "chỉ chọn được trong thư viện ảnh của di sản"));
         var item = await db.FindEventAsync(eventId, "tải ảnh lên cho sự kiện", ct);
+        item.Timeline!.Heritage!.EnsureContentEditable("tải ảnh lên cho sự kiện");
         var stored = ProcessImage(file);
 
         return await SaveFilesThenAsync(id, stored, url => AttachToEventAsync(item, ToMediaRequest(request, url), ct), ct);
@@ -83,6 +86,7 @@ public sealed class HeritageMediaService(
         if (request.SetAsThumbnail == true)
             throw AppException.Validation("setAsThumbnail", Messages.Invalid("Ảnh đại diện", "chỉ chọn được trong thư viện ảnh của di sản"));
         var item = await db.FindEventAsync(eventId, "thêm ảnh cho sự kiện", ct);
+        item.Timeline!.Heritage!.EnsureContentEditable("thêm ảnh cho sự kiện");
         return await AttachToEventAsync(item, request, ct);
     }
 
@@ -105,13 +109,14 @@ public sealed class HeritageMediaService(
 
     /// <summary>
     /// Sửa ảnh (thay toàn bộ các trường của <see cref="MediaRequest"/>). Ảnh đang là ảnh đại diện mà đổi đường dẫn thì ảnh đại diện đổi theo;
-    /// <c>SetAsThumbnail</c> true chọn làm ảnh đại diện, false bỏ chọn (không bỏ được khi di sản đang xuất bản), bỏ trống giữ nguyên.
+    /// <c>SetAsThumbnail</c> true chọn làm ảnh đại diện, false bỏ chọn, bỏ trống giữ nguyên. Di sản đang xuất bản phải ẩn trước.
     /// </summary>
     public async Task<MediaDto> UpdateAsync(long mediaId, MediaRequest request, CancellationToken ct)
     {
         await validator.EnsureValidAsync(request, ct);
         var media = await db.FindMediaAsync(mediaId, "sửa ảnh", ct);
         var heritage = HeritageLookup.HeritageOf(media);
+        heritage.EnsureContentEditable("sửa ảnh");
         var url = request.Url!.Trim();
         var ownerHeritageId = media.HeritageId;
         var ownerEventId = media.EventId;
@@ -130,7 +135,6 @@ public sealed class HeritageMediaService(
         }
         else if (request.SetAsThumbnail == false && wasThumbnail)
         {
-            EnsureThumbnailNotRequired(heritage, "bỏ ảnh đại diện", "Di sản đang xuất bản phải có ảnh đại diện. Hãy chọn ảnh khác thay vì bỏ chọn.");
             heritage.ThumbnailUrl = null;
         }
         else if (wasThumbnail || request.SetAsThumbnail == true)
@@ -146,17 +150,16 @@ public sealed class HeritageMediaService(
     }
 
     /// <summary>
-    /// Xóa ảnh khỏi thư viện. Ảnh đại diện của di sản đang xuất bản không xóa được (chọn ảnh đại diện khác trước); di sản chưa xuất bản thì bỏ luôn ảnh đại diện.
+    /// Xóa ảnh khỏi thư viện. Di sản đang xuất bản phải ẩn trước; ảnh đại diện bị xóa thì di sản bỏ luôn ảnh đại diện.
     /// Tệp ảnh đã tải lên vẫn nằm trong kho tệp (xóa mềm): không có thao tác xóa tệp.
     /// </summary>
     public async Task DeleteAsync(long mediaId, CancellationToken ct)
     {
         var media = await db.FindMediaAsync(mediaId, "xóa ảnh", ct);
         var heritage = HeritageLookup.HeritageOf(media);
+        heritage.EnsureContentEditable("xóa ảnh");
         if (HeritageMapper.IsThumbnail(media, heritage.ThumbnailUrl))
         {
-            EnsureThumbnailNotRequired(heritage, "xóa ảnh",
-                "Đây là ảnh đại diện của di sản đang xuất bản. Hãy chọn ảnh đại diện khác trước.");
             heritage.ThumbnailUrl = null;
         }
         // Học liệu lấy từ ảnh này giữ lại đường dẫn và ghi công để câu hỏi, phần bài học đã gắn vẫn hiện.
@@ -245,11 +248,6 @@ public sealed class HeritageMediaService(
     {
         if (media.MediaType != HeritageRules.MediaImage)
             throw AppException.Validation("setAsThumbnail", Messages.Invalid("Ảnh đại diện", "phải là ảnh (loại IMAGE)"));
-    }
-
-    private static void EnsureThumbnailNotRequired(Heritage heritage, string action, string reason)
-    {
-        if (heritage.Status == ContentStatus.PUBLISHED) throw AppException.BusinessRule(Messages.Blocked(action, reason));
     }
 
     /// <summary>Không có hai ảnh cùng đường dẫn trong cùng thư viện (di sản hoặc sự kiện), vì ảnh đại diện nhận biết bằng đường dẫn.</summary>

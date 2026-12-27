@@ -419,7 +419,7 @@ public sealed class LearningResourceApiTests(ApiFactory factory) : IClassFixture
         await Q.Questions.CreateAsync(s.Token, WithResources(s, resource.Id));
 
         var admin = await Q.Questions.Lesson.Discovery.Api.AdminTokenAsync();
-        var (res, _) = await Http.DeleteAsync<object>($"{DiscoveryTestKit.Admin}/media/{mediaId}", admin);
+        var (res, _) = await factory.WhileUnpublishedAsync(s.Heritage.Id, () => Http.DeleteAsync<object>($"{DiscoveryTestKit.Admin}/media/{mediaId}", admin));
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
 
         var after = await Expect(Http.GetAsync<LearningResourceDto>($"{Root}/{resource.Id}", s.Token));

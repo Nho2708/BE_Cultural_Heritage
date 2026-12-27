@@ -124,7 +124,7 @@ try {
 
     $data = Get-Content $resultFile -Raw -Encoding utf8 | ConvertFrom-Json
     Step "Tài khoản demo trên CSDL $Database (quản trị trường, giáo viên, học sinh cấp 2, 3: $demoPassword; học sinh cấp 1: $($data.demoPasswordPrimary))"
-    Write-Host "Quản trị hệ thống: admin.nho, admin.lam, admin.trieu, admin.huy; quản trị thẩm định: admin.thamdinh (mật khẩu là mật khẩu bạn đã truyền cho script)"
+    Write-Host "Quản trị hệ thống: admin.nho, admin.lam, admin.trieu, admin.huy; lượt chuyên môn: admin.thamdinh, lượt bản quyền: admin.banquyen (mật khẩu là mật khẩu bạn đã truyền cho script)"
     Write-Host ("Quản trị trường: {0} / {1}" -f $data.organizationAdmin.username, $data.organizationAdmin.email)
     foreach ($t in $data.teachers) { Write-Host ("Giáo viên: {0} / {1}" -f $t.username, $t.email) }
     foreach ($grade in '3', '8', '11') {

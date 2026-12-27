@@ -257,12 +257,12 @@ public sealed class HeritageLocalizationApiTests(ApiFactory factory) : IClassFix
 
         // Trang chủ: di sản nổi bật cũng theo ngôn ngữ.
         var unesco = await _k.SeedAsync(admin, name: $"Quần thể nổi bật {Unique()}");
-        await Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{unesco.Heritage.Id}", new
+        await factory.WhileUnpublishedAsync(unesco.Heritage.Id, () => Expect(Http.PutAsync<HeritageDetailDto>($"{AdminRoot}/heritages/{unesco.Heritage.Id}", new
         {
             name = unesco.Heritage.Name, slug = unesco.Heritage.Slug, shortDescription = unesco.Heritage.ShortDescription, content = unesco.Heritage.Content,
             heritageType = "TANGIBLE", recognitionLevel = "UNESCO", recognizedYear = 1999, provinceId = unesco.Heritage.Province!.Id,
             address = unesco.Heritage.Address, latitude = unesco.Heritage.Latitude, longitude = unesco.Heritage.Longitude,
-        }, admin));
+        }, admin)));
         await _k.GenerateAsync(admin, unesco.Heritage.Id);
         var home = await _k.PublicAsync<HomeDto>($"{PublicRoot}/home", "zh-Hans");
         var featured = home.Featured.Single(f => f.Id == unesco.Heritage.Id);

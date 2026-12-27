@@ -111,7 +111,7 @@ H1=$(python -c "
 import json
 d=json.load(open('03-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(next(str(i['id']) for i in d if i['timelineCount']>0))")
-# Xuất bản cần đạt thẩm định trước (tài khoản admin.thamdinh).
+# Xuất bản cần đạt thẩm định trước (admin.thamdinh và admin.banquyen ghi hai lượt).
 BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$H1" || exit 1
 step 04-xuat-ban-di-san    200 POST "/api/v1/admin/heritages/$H1/publish" "" "$ADMIN"
 

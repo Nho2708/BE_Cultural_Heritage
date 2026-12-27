@@ -28,8 +28,8 @@ DRAFT ────────────────────────�
 - **Xuất bản** (`POST /publish`, chỉ từ DRAFT) và **hiện lại** (`POST /restore`, chỉ từ ARCHIVED) chỉ thành công khi đủ điều kiện ở mục 2;
   thiếu thì 422 `NOT_READY` kèm danh sách còn thiếu và không đổi gì. **Ẩn** (`POST /archive`, chỉ từ PUBLISHED) đưa di sản khỏi mọi trang
   công khai, không chọn được vào bài học hoặc câu hỏi mới; bài học, câu hỏi, kết quả cũ gắn với di sản giữ nguyên.
-- **Sửa**: DRAFT, ARCHIVED sửa tự do. Di sản đang PUBLISHED vẫn sửa được nhưng sau khi sửa phải **còn đủ điều kiện xuất bản**, không thì 422 và
-  không lưu gì. Vì vậy trên di sản đang xuất bản còn có ba việc bị chặn: bỏ ảnh đại diện, xóa ảnh đại diện, xóa nguồn tham chiếu cuối cùng.
+- **Sửa**: DRAFT, ARCHIVED sửa tự do. Di sản đang PUBLISHED **không sửa nội dung được** (thông tin, giai đoạn, sự kiện, ảnh, nguồn): 422 `BLOCKED`, phải ẩn trước.
+  Chỉ còn đổi được đường dẫn, mã địa điểm, thứ tự hiển thị và chọn ảnh đại diện khác trong thư viện.
 - **Xóa mềm** (`DELETE`): chỉ di sản DRAFT hoặc ARCHIVED, và chưa gắn với bài học hay câu hỏi nào (đã gắn thì chỉ được ẩn). Di sản đang
   xuất bản phải ẩn trước. Đường dẫn của di sản đã xóa vẫn giữ chỗ vì cột `slug` của CSDL không trùng trên mọi dòng.
 - Người thẩm định **phải khác** người nộp hồ sơ, hệ thống chặn (mục 10). Xuất bản và hiện lại chỉ được khi phiên bản hiện tại đã thẩm định.
@@ -112,7 +112,7 @@ Mọi endpoint trả khuôn `{ success, data, message, errorCode, traceId, error
 | GET | `/heritages/suggest-slug` | `name`, `heritageId` (loại chính di sản đang sửa) | 200 đường dẫn gợi ý, không trùng | 400 `REQUIRED` |
 | POST | `/heritages` | `{ name, slug?, shortDescription?, content?, heritageType?, recognitionLevel?, recognizedYear?, provinceId?, address?, latitude?, longitude?, placeId? }` | 201 `HeritageDetail` (DRAFT) | 400 `REQUIRED`/`INVALID` kèm `errors` theo trường · 409 `DUPLICATE` (`slug`) |
 | GET | `/heritages/{id}` | — | 200 `HeritageDetail`: các trường trên + `province`, `thumbnailUrl`, `status`, `readiness`, `timelines[]` (kèm `events[]`, mỗi sự kiện kèm `media[]`), `media[]`, `references[]` | 404 |
-| PUT | `/heritages/{id}` | như POST (`slug` bỏ trống là giữ nguyên) | 200 `HeritageDetail` "Lưu di sản thành công." | 400 · 404 · 409 · 422 `NOT_READY` (đang xuất bản mà sửa xong thiếu điều kiện) |
+| PUT | `/heritages/{id}` | như POST (`slug` bỏ trống là giữ nguyên) | 200 `HeritageDetail` "Lưu di sản thành công." | 400 · 404 · 409 · 422 `BLOCKED` (đổi nội dung của di sản đang xuất bản) |
 | DELETE | `/heritages/{id}` | — | 200 "Xóa di sản thành công." | 404 · 422 `BLOCKED` (đang xuất bản; đã dùng trong bài học/câu hỏi) |
 | PUT | `/heritages/{id}/thumbnail` | `{ mediaId }` (null để bỏ chọn) | 200 `HeritageDetail` | 400 `INVALID` (không thuộc thư viện của di sản, không phải IMAGE) · 422 `BLOCKED` (bỏ chọn khi đang xuất bản) |
 | POST | `/heritages/{id}/publish` | — | 200 `HeritageDetail` PUBLISHED, ghi `HERITAGE_PUBLISHED` | 404 · 422 `NOT_READY` (kèm `errors` theo trường thiếu) · 422 `BLOCKED` (không ở DRAFT) |
@@ -142,8 +142,8 @@ Mọi endpoint trả khuôn `{ success, data, message, errorCode, traceId, error
 | PUT | `/heritages/{heritageId}/media/order` | `{ ids }` (ảnh của di sản, không gồm ảnh của sự kiện) | 200 danh sách ảnh đã xếp | 400 |
 | POST | `/events/{eventId}/media` | như trên (`setAsThumbnail` không dùng được) | 201 `Media` | 400 · 404 · 409 |
 | PUT | `/events/{eventId}/media/order` | `{ ids }` | 200 | 400 |
-| PUT | `/media/{mediaId}` | như POST; `setAsThumbnail` true chọn, false bỏ chọn, bỏ trống giữ nguyên | 200 `Media` | 400 · 404 · 409 · 422 `BLOCKED` (bỏ ảnh đại diện của di sản đang xuất bản) |
-| DELETE | `/media/{mediaId}` | — | 200 (gỡ dòng; tệp đã tải lên vẫn giữ trong kho) | 404 · 422 `BLOCKED` (ảnh đại diện của di sản đang xuất bản) |
+| PUT | `/media/{mediaId}` | như POST; `setAsThumbnail` true chọn, false bỏ chọn, bỏ trống giữ nguyên | 200 `Media` | 400 · 404 · 409 · 422 `BLOCKED` (di sản đang xuất bản) |
+| DELETE | `/media/{mediaId}` | — | 200 (gỡ dòng; tệp đã tải lên vẫn giữ trong kho) | 404 · 422 `BLOCKED` (di sản đang xuất bản) |
 
 ### Nguồn tham chiếu
 
@@ -151,7 +151,7 @@ Mọi endpoint trả khuôn `{ success, data, message, errorCode, traceId, error
 |---|---|---|---|---|
 | POST | `/heritages/{heritageId}/references` | `{ title, url?, sourceType }` (`GOV_DOC`, `WEBSITE`, `BOOK`; `WEBSITE` bắt buộc `url`) | 201 `Reference` `{ id, heritageId, title, url, sourceType, sourceTypeLabel }` | 400 · 404 |
 | PUT | `/heritage-references/{referenceId}` | như POST | 200 `Reference` | 400 · 404 |
-| DELETE | `/heritage-references/{referenceId}` | — | 200 | 404 · 422 `BLOCKED` (nguồn cuối cùng của di sản đang xuất bản) |
+| DELETE | `/heritage-references/{referenceId}` | — | 200 | 404 · 422 `BLOCKED` (di sản đang xuất bản) |
 
 Sửa **chữ tiếng Việt đã được dịch** (tên, mô tả ngắn, địa chỉ, nội dung của di sản; thêm hoặc sửa tên, mô tả giai đoạn và sự kiện; thêm ảnh có chú thích hoặc sửa chú thích) đánh dấu mọi bản dịch và tóm tắt của di sản là "cần dịch lại"
 (bản cũ vẫn hiện cho khách tới khi dịch lại): [da-ngon-ngu.md](da-ngon-ngu.md) mục 7. Danh sách `GET /heritages` có bộ lọc `translationState` (`NONE`, `PENDING`, `APPROVED`, `OUTDATED`) và mỗi dòng,
@@ -202,7 +202,7 @@ Lỗi theo trường nằm trong `errors` (khóa camelCase như JSON gửi lên;
 | Nhóm | Nội dung |
 |---|---|
 | `Unit/HeritageRulesTests` | Sinh đường dẫn, số từ, tọa độ, ngày có thật (năm nhuận, năm âm), so sánh thời điểm kết thúc, giấy phép được dùng, ghép và tách ghi công, từng điều kiện xuất bản |
-| `Integration/HeritageApiTests` (SQLite trong bộ nhớ, chạy cả Api) | Chỉ ADMIN dùng được; tạo nháp và đường dẫn; kiểm dữ liệu từng trường; xuất bản thiếu điều kiện không đổi gì; vòng ẩn, hiện lại; nhật ký ghi đúng người, IP, mã hành động; sửa di sản đang xuất bản; timeline và sự kiện (năm âm, thứ tự, xóa kéo theo); ảnh và ghi công; ảnh đại diện; nguồn; xóa mềm; danh sách, tìm không dấu, lọc, phân trang |
+| `Integration/HeritageApiTests` (SQLite trong bộ nhớ, chạy cả Api) | Chỉ ADMIN dùng được; tạo nháp và đường dẫn; kiểm dữ liệu từng trường; xuất bản thiếu điều kiện không đổi gì; vòng ẩn, hiện lại; nhật ký ghi đúng người, IP, mã hành động; di sản đang xuất bản không sửa nội dung được; timeline và sự kiện (năm âm, thứ tự, xóa kéo theo); ảnh và ghi công; ảnh đại diện; nguồn; xóa mềm; danh sách, tìm không dấu, lọc, phân trang |
 | `Integration/FileUploadApiTests` và các nhóm tải tệp | Xem [tai-tep-len.md](tai-tep-len.md) mục Kiểm thử |
 | `Integration/HeritageSqlServerTests` (database tạm của LocalDB, tự xóa) | 20 di sản đợt 1 nạp vào DRAFT, loại nguồn đã quy đổi, xuất bản được cả 20 và nhật ký đủ 20 dòng; tìm có dấu, không dấu, "thang long" theo collation `Vietnamese_CI_AI`; hai yêu cầu tranh một đường dẫn: một thành công, một 409 (không phải lỗi hệ thống); năm âm lưu đúng; thứ tự sự kiện của dữ liệu thật |
 
@@ -263,8 +263,10 @@ Không có vai trò riêng cho người thẩm định: đó là một tài kho�
 - Sửa nội dung đưa hồ sơ về `OUTDATED`: giáo viên không chọn mới được nữa. Lần nộp lại tăng `content_version`, nên kết quả và cấp phép của phiên bản cũ không còn hiệu lực; bản ghi cũ vẫn còn để tra.
 - Giáo viên chỉ chọn mới được di sản đã cấp phép ở đúng cấp học của bài (`?teachingLevel=`). Bài học, câu hỏi cũ giữ nguyên.
 - Di sản xuất bản trước migration này được giữ hiển thị và cấp phép cả ba cấp với `version` 0, `approved_by` để trống.
-
-**Giới hạn đã biết.** Sửa di sản đang xuất bản thì trang công khai hiện ngay nội dung mới, chưa giữ bản đã thẩm định để hiển thị trong lúc chờ.
-Xác nhận của một sự kiện không tự mất khi sửa chữ của sự kiện đó; người thẩm định phải xem lại khi hồ sơ được nộp lại.
+- Hai lớp của một phiên bản do **hai người khác nhau** ghi (và khác người nộp), nên cần ít nhất ba tài khoản quản trị hệ thống. `canReview` sai khi người xem là người nộp hoặc
+  đã ghi một lớp (`alreadyReviewed`).
+- Di sản đang xuất bản không sửa thẳng nội dung được (mục 1): ẩn, sửa, nộp lại, đạt cả hai lớp rồi hiện lại. Trang công khai vì vậy luôn là bản đã thẩm định; trong lúc sửa, di sản không hiện.
+- Sửa tên, mô tả hoặc thời gian của một sự kiện đã xác nhận thì hệ thống tự ghi thêm một dòng "cần thêm nguồn" vào lịch sử của sự kiện; phải xác nhận lại mới duyệt chuyên môn được. Sửa giai đoạn, ảnh, thứ tự không tính.
+- Di sản xuất bản trước khi có quy trình, khi bị ẩn rồi sửa nội dung, cũng phải thẩm định mới hiện lại được.
 
 Kiểm thử: `Integration/HeritageReviewApiTests`.

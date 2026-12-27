@@ -128,7 +128,7 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
 
     /// <summary>
     /// Sửa thông tin chung (thay toàn bộ các trường của <see cref="HeritageRequest"/>; <c>slug</c> bỏ trống thì giữ đường dẫn hiện tại).
-    /// Di sản đang PUBLISHED vẫn sửa được nhưng sau khi sửa phải còn đủ điều kiện xuất bản, không thì từ chối và không lưu gì.
+    /// Di sản đang PUBLISHED chỉ đổi được đường dẫn và mã địa điểm; đổi nội dung đã thẩm định thì phải ẩn trước (<see cref="HeritageLookup.EnsureContentEditable"/>).
     /// </summary>
     public async Task<HeritageDetailDto> UpdateAsync(long id, HeritageRequest request, CancellationToken ct)
     {
@@ -141,7 +141,11 @@ public sealed class HeritageService(IAppDbContext db, RequestValidator validator
         var textBefore = (heritage.Name, heritage.ShortDescription, heritage.Content, heritage.Address);
         var contentBefore = ReviewedContent(heritage);
         Apply(heritage, request);
-        if (contentBefore != ReviewedContent(heritage)) heritage.ContentChanged(clock.GetUtcNow().UtcDateTime);
+        if (contentBefore != ReviewedContent(heritage))
+        {
+            heritage.EnsureContentEditable("sửa di sản");
+            heritage.ContentChanged(clock.GetUtcNow().UtcDateTime);
+        }
         if (newSlug is not null) heritage.Slug = newSlug;
 
         if (heritage.Status == ContentStatus.PUBLISHED) await EnsureReadyAsync(heritage, "lưu di sản đã xuất bản", ct);

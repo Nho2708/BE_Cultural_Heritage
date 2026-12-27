@@ -15,6 +15,7 @@
 # Số liệu sau khi học sinh làm bài (điểm trung bình theo lớp, câu cần xem lại từ 10 lượt trả lời trở lên), gói sắp hết hạn và biểu đồ theo ngày giờ Việt Nam cần dựng lượt làm bài
 # hoặc chỉnh ngày nên được kiểm trong bộ test tích hợp (OverviewApiTests, QuestionQualityApiTests, OverviewSqlServerTests), không kiểm ở đây.
 set -u
+SCRIPTS=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 BASE=${BASE:-http://localhost:5080}
 API_LOG=${API_LOG:?Cần API_LOG: tệp log của API để đọc liên kết đặt mật khẩu}
 ADMIN_LOGIN=${ADMIN_LOGIN:-admin.nho}
@@ -104,10 +105,14 @@ check 02-phan-doanh-thu "d['revenue']['available'] is True and d['revenue']['tot
 
 # ---- Một di sản đã xuất bản (có dòng thời gian) ----
 step 03-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100" "" "$ADMIN"
+# Danh sách mới nhất trước: di sản đợt 1 (có dòng thời gian) nằm ở trang cuối.
+step 03-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100&page=$(val 03-ds-di-san-nhap.json totalPages)" "" "$ADMIN"
 H1=$(python -c "
 import json
 d=json.load(open('03-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(next(str(i['id']) for i in d if i['timelineCount']>0))")
+# Xuất bản cần đạt thẩm định trước (tài khoản admin.thamdinh).
+BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$H1" || exit 1
 step 04-xuat-ban-di-san    200 POST "/api/v1/admin/heritages/$H1/publish" "" "$ADMIN"
 
 # ---- Trường, quản trị trường, giáo viên, hai lớp, hai học sinh ----

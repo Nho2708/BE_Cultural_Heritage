@@ -10,6 +10,7 @@
 #   BASE=http://localhost:5092 ADMIN_PASSWORD='<mật khẩu thử>' bash scripts/smoke-da-ngon-ngu.sh
 # Biến tùy chọn: BASE, ADMIN_LOGIN (mặc định admin.nho), SMOKE_OUT (thư mục ghi kết quả từng bước).
 set -u
+SCRIPTS=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 BASE=${BASE:-http://localhost:5080}
 ADMIN_LOGIN=${ADMIN_LOGIN:-admin.nho}
 ADMIN_PASSWORD=${ADMIN_PASSWORD:?Cần ADMIN_PASSWORD: mật khẩu seed của ADMIN}
@@ -84,12 +85,16 @@ ADMIN=$(val 01-login-admin.json accessToken)
 
 # Xuất bản một di sản đủ điều kiện (có giai đoạn, ảnh đại diện, nguồn).
 step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100" "" "$ADMIN"
+# Danh sách mới nhất trước: di sản đợt 1 (có dòng thời gian) nằm ở trang cuối.
+step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100&page=$(val 02-ds-di-san-nhap.json totalPages)" "" "$ADMIN"
 CANDIDATES=$(python -c "
 import json
 d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 H=""
 for id in $CANDIDATES; do
+  # Xuất bản cần đạt thẩm định trước: tài khoản admin.thamdinh thẩm định, thiếu điều kiện thì thử di sản khác.
+  BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H=$id; break; fi
 done

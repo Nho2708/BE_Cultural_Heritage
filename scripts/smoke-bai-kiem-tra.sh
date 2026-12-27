@@ -12,6 +12,7 @@
 # Biến tùy chọn: BASE, ADMIN_LOGIN (mặc định admin.nho), SMOKE_OUT (thư mục ghi kết quả từng bước).
 # Tác vụ tự đóng bài kiểm tra quá giờ đóng và lượt làm bài đang dở của học sinh (luồng làm bài chưa có API) được kiểm trong bộ test tích hợp, không kiểm ở đây.
 set -u
+SCRIPTS=$(cd "$(dirname "$0")" && { pwd -W 2>/dev/null || pwd; })
 BASE=${BASE:-http://localhost:5080}
 API_LOG=${API_LOG:?Cần API_LOG: tệp log của API để đọc liên kết đặt mật khẩu}
 ADMIN_LOGIN=${ADMIN_LOGIN:-admin.nho}
@@ -124,12 +125,16 @@ step 01-login-admin        200 POST /api/v1/auth/login admin.json
 ADMIN=$(val 01-login-admin.json accessToken)
 
 step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100" "" "$ADMIN"
+# Danh sách mới nhất trước: di sản đợt 1 (có dòng thời gian) nằm ở trang cuối.
+step 02-ds-di-san-nhap     200 GET "/api/v1/admin/heritages?status=DRAFT&pageSize=100&page=$(val 02-ds-di-san-nhap.json totalPages)" "" "$ADMIN"
 CANDIDATES=$(python -c "
 import json
 d=json.load(open('02-ds-di-san-nhap.json',encoding='utf-8'))['data']['items']
 print(' '.join(str(i['id']) for i in d if i['timelineCount']>0))")
 H=""
 for id in $CANDIDATES; do
+  # Xuất bản cần đạt thẩm định trước: tài khoản admin.thamdinh thẩm định, thiếu điều kiện thì thử di sản khác.
+  BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$id" 2>/dev/null || continue
   code=$(curl -s -o "pub-$id.json" -w "%{http_code}" -X POST "$BASE/api/v1/admin/heritages/$id/publish" -H "Authorization: Bearer $ADMIN")
   if [ "$code" = "200" ]; then H=$id; break; fi
 done
@@ -139,6 +144,8 @@ for i in 1 2 3; do
   json "media-$i.json" "{\"mediaType\":\"IMAGE\",\"url\":\"https://upload.wikimedia.org/smoke-kt-$S-$i.jpg\",\"caption\":\"Ảnh thêm số $i\",\"author\":\"Nguyễn Văn An\",\"license\":\"CC BY-SA 4.0\",\"source\":\"Wikimedia Commons\"}"
   step "03-them-anh-$i"      201 POST "/api/v1/admin/heritages/$H/media" "media-$i.json" "$ADMIN"
 done
+# Thêm ảnh là đổi nội dung: phải thẩm định lại thì giáo viên mới chọn được di sản.
+BASE=$BASE ADMIN_LOGIN=$ADMIN_LOGIN ADMIN_PASSWORD=$ADMIN_PASSWORD python "$SCRIPTS/tham_dinh_di_san.py" "$H" || exit 1
 
 step 04-tao-truong         201 POST /api/v1/admin/organizations org.json "$ADMIN"
 json set-thu.json "{\"token\":\"$(mail_token "thu.$S@lequydon.edu.vn")\",\"newPassword\":\"$PW\"}"
@@ -339,8 +346,8 @@ check 101-chep-1-quiz "d['copiedQuizzes']==1 and d['skippedQuestions']==0 and d[
 check 101-thong-bao "'Đã chép 1 bài kiểm tra thành bản nháp' in d['message']" 101-nhan-ban-kem-quiz.json
 LDUP=$(val 101-nhan-ban-kem-quiz.json lesson.id)
 step 102-quiz-cua-ban-sao  200 GET "/api/v1/teacher/quizzes?lessonId=$LDUP" "" "$LINH"
-check 102-nhap-khong-gio "d['totalItems']==1 and d['items'][0]['status']=='DRAFT' and d['items'][0]['openAt'] is None and d['items'][0]['closeAt'] is None and d['items'][0]['questionCount']==4 and d['items'][0]['className']=='9A3'" 102-quiz-cua-ban-sao.json
-json dup-l1.json "{\"targetClassId\":$C1,\"includeQuizzes\":true}"
+check 102-nhap-khong-gio "d['totalItems']==1 and d['items'][0]['status']=='DRAFT' and d['items'][0]['openAt'] is None and d['items'][0]['closeAt'] is None and d['items'][0]['questionCount']==4 and d['items'][0]['grade']==8 and d['items'][0]['classes']==[]" 102-quiz-cua-ban-sao.json
+json dup-l1.json "{\"gradeSubjectId\":4,\"includeQuizzes\":true}"
 step 103-nhan-ban-sang-cap-1 201 POST "/api/v1/teacher/lessons/${LES[1]}/duplicate" dup-l1.json "$LINH"
 check 103-bo-cau-khong-hop-cap "d['copiedQuizzes']==1 and d['skippedQuestions']==2 and d['levelNotice'] is not None" 103-nhan-ban-sang-cap-1.json
 step 104-gv-khac-nhan-ban  404 POST "/api/v1/teacher/lessons/${LES[1]}/duplicate" dup-yes.json "$HAI"

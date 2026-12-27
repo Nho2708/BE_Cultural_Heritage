@@ -3,7 +3,7 @@
 Phần backend của luồng Kho di sản, chỉ dành cho **quản trị hệ thống** (ADMIN): biên soạn nội dung di sản từ nguồn Cục Di sản
 văn hóa, dựng timeline riêng cho từng di sản, quản lý thư viện ảnh kèm ghi công và khai báo nguồn tham chiếu. Trang công khai
 của web học tập là luồng Khám phá di sản ([kham-pha-di-san.md](kham-pha-di-san.md)); luồng này chỉ cấp API cho web quản trị. Chạy trên CSDL v3,
-**không thêm bảng hay cột** ([co-so-du-lieu.md](co-so-du-lieu.md)); hai cột tìm kiếm không dấu của `heritages` do luồng Khám phá di sản thêm sau
+ban đầu **không thêm bảng hay cột**; quy trình thẩm định (mục 10) thêm 2 bảng và 4 cột ([co-so-du-lieu.md](co-so-du-lieu.md)); hai cột tìm kiếm không dấu của `heritages` do luồng Khám phá di sản thêm sau
 và tự cập nhật mỗi khi lưu di sản.
 
 | Mục | Giá trị |
@@ -32,7 +32,7 @@ DRAFT ────────────────────────�
   không lưu gì. Vì vậy trên di sản đang xuất bản còn có ba việc bị chặn: bỏ ảnh đại diện, xóa ảnh đại diện, xóa nguồn tham chiếu cuối cùng.
 - **Xóa mềm** (`DELETE`): chỉ di sản DRAFT hoặc ARCHIVED, và chưa gắn với bài học hay câu hỏi nào (đã gắn thì chỉ được ẩn). Di sản đang
   xuất bản phải ẩn trước. Đường dẫn của di sản đã xóa vẫn giữ chỗ vì cột `slug` của CSDL không trùng trên mọi dòng.
-- Người kiểm khác người nhập là **quy trình của nhóm**, hệ thống không cưỡng chế; nhật ký ghi người xuất bản.
+- Người thẩm định **phải khác** người nộp hồ sơ, hệ thống chặn (mục 10). Xuất bản và hiện lại chỉ được khi phiên bản hiện tại đã thẩm định.
 
 ## 2. Điều kiện xuất bản
 
@@ -235,3 +235,36 @@ xem trước và mở trang xem trước của web học tập ở tab mới.
 - Giới hạn 300 yêu cầu mỗi phút mỗi IP như API công khai (429).
 - Kiểm thử: `Unit/HeritagePreviewCodecTests` (ký, hạn, sửa mã, khóa khác), `Integration/HeritagePreviewApiTests` (cấp và đọc, cùng dữ liệu trang công khai, cùng một 404 cho mọi trường hợp, hạn 30 phút với đồng hồ tua được,
   header không lập chỉ mục, nhật ký, không lọt ra API công khai).
+
+## 10. Thẩm định trước khi xuất bản và cấp phép giảng dạy
+
+Theo quy trình thẩm định của nhóm, bản rút gọn hai lớp: **chuyên môn** (EXPERT) và **bản quyền** (COPYRIGHT). Phần sư phạm gộp vào bước cấp phép
+giảng dạy của quản trị hệ thống. "Cấp phép giảng dạy" là phê duyệt **nội bộ của nền tảng**, không phải giấy phép của cơ quan nhà nước.
+Không có vai trò riêng cho người thẩm định: đó là một tài khoản quản trị hệ thống khác người nộp.
+
+| `reviewStatus` | Nghĩa |
+|---|---|
+| `null` | Chưa nộp lần nào (gồm di sản xuất bản trước khi có quy trình) |
+| `SUBMITTED` | Đang chờ; một lớp có thể đã đạt, chờ lớp còn lại |
+| `VERIFIED` | Cả hai lớp đều đạt |
+| `NEEDS_REVISION`, `REJECTED` | Một lớp yêu cầu sửa hoặc từ chối; bắt buộc có lý do |
+| `OUTDATED` | Nội dung đã sửa sau khi nộp hoặc thẩm định; phải nộp lại |
+
+| Endpoint | Việc |
+|---|---|
+| `GET /heritages/{id}/review` | Trạng thái, phiên bản, các lượt thẩm định, cấp học đã cấp phép |
+| `POST /heritages/{id}/review/submit` | Nộp; cần đủ điều kiện mục 2 và mọi ảnh, media có ghi công |
+| `POST /heritages/{id}/review/decisions` | Ghi kết quả một lớp: `kind`, `decision`, `reason`, `reviewerUnit` |
+| `PUT /heritages/{id}/teaching-levels` | Chọn cấp học 1, 2, 3 được dùng để dạy; cần đã thẩm định |
+| `GET /heritages?reviewStatus=` | Lọc hàng chờ thẩm định |
+
+- Người nộp không ghi được kết quả. Mỗi phiên bản có tối đa một kết quả cho mỗi lớp, không sửa, không xóa.
+- Lớp chuyên môn chỉ ghi được khi mọi sự kiện của dòng thời gian đã được xác nhận hoặc bác bỏ.
+- Sửa nội dung đưa hồ sơ về `OUTDATED`: giáo viên không chọn mới được nữa. Lần nộp lại tăng `content_version`, nên kết quả và cấp phép của phiên bản cũ không còn hiệu lực; bản ghi cũ vẫn còn để tra.
+- Giáo viên chỉ chọn mới được di sản đã cấp phép ở đúng cấp học của bài (`?teachingLevel=`). Bài học, câu hỏi cũ giữ nguyên.
+- Di sản xuất bản trước migration này được giữ hiển thị và cấp phép cả ba cấp với `version` 0, `approved_by` để trống.
+
+**Giới hạn đã biết.** Sửa di sản đang xuất bản thì trang công khai hiện ngay nội dung mới, chưa giữ bản đã thẩm định để hiển thị trong lúc chờ.
+Xác nhận của một sự kiện không tự mất khi sửa chữ của sự kiện đó; người thẩm định phải xem lại khi hồ sơ được nộp lại.
+
+Kiểm thử: `Integration/HeritageReviewApiTests`.

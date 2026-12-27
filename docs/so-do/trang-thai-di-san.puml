@@ -24,13 +24,34 @@ skinparam ClassBorderColor #3B5B85
 skinparam ClassHeaderBackgroundColor #E8EEF6
 skinparam PackageBorderColor #8A9BB3
 hide empty description
-state DRAFT : Draft
+state DRAFT {
+  state "Not submitted" as ND
+  state "Submitted" as SB
+  state "Verified" as VF
+  state "Outdated" as OD
+  state "Needs revision" as NR
+  state "Rejected" as RJ
+  [*] --> ND : System Administrator creates\na heritage site (or data import)
+  ND --> SB : author submits\n[required information complete]
+  SB --> VF : another administrator approves\nboth the expert and\nthe copyright review
+  SB --> NR : revision asked\n(reason required)
+  SB --> RJ : rejected\n(reason required)
+  NR --> SB : edit, submit\nthe new version
+  RJ --> SB : edit, submit\nthe new version
+  SB --> OD : content edited
+  VF --> OD : content edited
+  OD --> SB : submit\nthe new version
+}
 state PUBLISHED : Published
 state ARCHIVED : Hidden
-[*] --> DRAFT : System Administrator creates\na heritage site\n(or initial data import)
-DRAFT --> PUBLISHED : System Administrator\npublishes [required\ninformation complete]
+note right of PUBLISHED
+  Teaching approval by school level (1, 2, 3)
+  is granted per content version once verified.
+  Without it, teachers cannot pick the site.
+end note
+VF --> PUBLISHED : System Administrator\npublishes [verified]
 PUBLISHED --> ARCHIVED : System Administrator\nhides the site
-ARCHIVED --> PUBLISHED : System Administrator\nshows it again [required\ninformation complete]
+ARCHIVED --> PUBLISHED : System Administrator\nshows it again [verified,\ninformation complete]
 DRAFT --> [*] : System Administrator\ndeletes [not used in\na lesson or question]
 ARCHIVED --> [*] : System Administrator\ndeletes [not used in\na lesson or question]
 @enduml

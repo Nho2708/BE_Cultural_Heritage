@@ -50,6 +50,7 @@ package "Di sản" as pkg_1 #FEFAF3 {
     --
     address : nvarchar(500)
     content : nvarchar(max)
+    *content_version : int
     created_at : datetime2(3)
     deleted_at : datetime2(3)
     heritage_type : nvarchar(20)
@@ -60,11 +61,14 @@ package "Di sản" as pkg_1 #FEFAF3 {
     province_id : int <<FK>>
     recognition_level : nvarchar(20)
     recognized_year : int
+    review_status : nvarchar(20)
     search_name : nvarchar(260)
     search_text : nvarchar(max)
     short_description : nvarchar(1000)
     slug : nvarchar(255) <<UK>>
     status : nvarchar(20)
+    submitted_at : datetime2(3)
+    submitted_by : bigint <<FK>>
     thumbnail_url : nvarchar(500)
     updated_at : datetime2(3)
   }
@@ -85,6 +89,10 @@ package "Di sản" as pkg_1 #FEFAF3 {
     end_day : smallint
     end_month : smallint
     end_year : int
+    model3d_config_json : nvarchar(max)
+    model3d_format : nvarchar(20)
+    model3d_title : nvarchar(255)
+    model3d_url : nvarchar(500)
     name : nvarchar(255)
     sort_order : int
     start_day : smallint
@@ -102,6 +110,26 @@ package "Di sản" as pkg_1 #FEFAF3 {
     media_type : nvarchar(20)
     sort_order : int
     url : nvarchar(500)
+  }
+  entity heritage_reviews #FDF1DC {
+    *id : bigint <<PK>>
+    --
+    *decision : nvarchar(20)
+    *heritage_id : bigint <<FK, UK>>
+    *kind : nvarchar(20) <<UK>>
+    reason : nvarchar(1000)
+    *reviewed_at : datetime2(3)
+    *reviewed_by : bigint <<FK>>
+    *reviewer_unit : nvarchar(255)
+    *version : int <<UK>>
+  }
+  entity heritage_teaching_approvals #FDF1DC {
+    *heritage_id : bigint <<PK, FK>>
+    *version : int <<PK>>
+    *level : tinyint <<PK>>
+    --
+    *approved_at : datetime2(3)
+    approved_by : bigint <<FK>>
   }
   entity heritage_references #FDF1DC {
     *id : bigint <<PK>>
@@ -471,6 +499,7 @@ package "Môn học và nội dung học" as pkg_2 #F6FAF6 {
     *id : bigint <<PK>>
     --
     ai_generation_id : bigint <<FK>>
+    audio_url : nvarchar(500)
     content : nvarchar(max)
     created_at : datetime2(3)
     *created_by : bigint <<FK>>
@@ -478,6 +507,7 @@ package "Môn học và nội dung học" as pkg_2 #F6FAF6 {
     difficulty_level : nvarchar(20)
     explanation : nvarchar(max)
     *heritage_id : bigint <<FK>>
+    heritage_model_id : bigint <<FK>>
     image_url : nvarchar(500)
     *level_max : tinyint
     *level_min : tinyint
@@ -489,6 +519,7 @@ package "Môn học và nội dung học" as pkg_2 #F6FAF6 {
     reviewed_by : bigint <<FK>>
     source : nvarchar(20)
     updated_at : datetime2(3)
+    video_url : nvarchar(500)
   }
   entity answers #E6F2E6 {
     *id : bigint <<PK>>
@@ -816,7 +847,13 @@ provinces |o--o{ heritages
 heritages ||--o{ heritage_models
 reconstructions |o--o{ heritage_models
 heritages ||--o{ heritage_narrations
+heritages ||--o{ heritage_reviews
+users ||--o{ heritage_reviews
+heritages ||--o{ heritage_teaching_approvals
+users |o--o{ heritage_teaching_approvals
+users |o--o{ heritages
 heritages ||--o{ heritage_references
+heritage_models |o--o{ questions
 ai_generations |o--o{ heritage_summaries
 heritages ||--o{ heritage_summaries
 users |o--o{ heritage_summaries

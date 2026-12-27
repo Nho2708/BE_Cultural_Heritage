@@ -31,14 +31,24 @@ skinparam PackageBorderColor #8A9BB3
 start
 :Check the Department of\nCultural Heritage source;
 :Enter content, timeline,\nreferences, credited\nimages, 3D model;
-:Click Publish;
+:Click Submit for review;
 |DiViet system|
-if (Content, cover image\nand reference present?) then (yes)
-  :Set as\npublished;
+if (Content, cover image,\nreference and credits present?) then (yes)
+  :Mark as submitted;\nlock the submitter out\nof reviewing;
 else (no)
   :List what is missing,\nkeep as draft;
   end
 endif
+|Reviewer (another administrator)|
+:Verify each timeline event;\nrecord the expert review\nand the copyright review;
+if (Both approved?) then (yes)
+  :Choose the school levels\nallowed for teaching;\nclick Publish;
+else (no)
+  :Give the reason;\nthe author edits\nand submits again;
+  end
+endif
+|DiViet system|
+:Set as\npublished;
 |System Administrator|
 :Click Translate and\nsummarize with AI;
 |AI Service|

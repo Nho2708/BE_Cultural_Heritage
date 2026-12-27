@@ -22,7 +22,7 @@ Tham số:
 
 - `-Database`: tên cơ sở dữ liệu (mặc định `sep490_dsvhvn`). Chưa có thì backend tự tạo và áp migration.
 - `-Port`: cổng backend tạm thời (mặc định 5180). Script không dùng cổng 5080 của backend chạy hằng ngày.
-- `-AdminPassword`: mật khẩu chung đặt cho 4 quản trị hệ thống (`admin.nho`, `admin.lam`, `admin.trieu`, `admin.huy`) khi cơ sở dữ liệu còn mới.
+- `-AdminPassword`: mật khẩu chung đặt cho 5 quản trị hệ thống (`admin.nho`, `admin.lam`, `admin.trieu`, `admin.huy`, `admin.thamdinh`) khi cơ sở dữ liệu còn mới.
   Dài 8-64 ký tự, có chữ hoa, chữ thường và chữ số. Không truyền thì script hỏi bằng `Read-Host -AsSecureString`
   (`pwsh -File` không truyền được kiểu `SecureString`; muốn truyền sẵn thì gọi trong một phiên pwsh: `$p = Read-Host -AsSecureString; ./scripts/tao-csdl-demo.ps1 -AdminPassword $p`). Mật khẩu chỉ đi vào backend
   qua biến môi trường của tiến trình con, không ghi ra tệp hay log. Cơ sở dữ liệu đã có quản trị rồi thì phải nhập đúng mật khẩu đang dùng.
@@ -98,7 +98,7 @@ Học sinh cấp 1 (lớp 3A) dùng mật khẩu 6 chữ số `246810` để nh�
 
 | Vai trò | Tên đăng nhập | Email |
 |---|---|---|
-| Quản trị hệ thống | `admin.nho`, `admin.lam`, `admin.trieu`, `admin.huy` | (email nội bộ theo cấu hình seed) |
+| Quản trị hệ thống | `admin.nho`, `admin.lam`, `admin.trieu`, `admin.huy`, `admin.thamdinh` | (email nội bộ theo cấu hình seed) |
 | Quản trị trường (Nguyễn Thị Hương Giang) | `huonggiang.demo` | `huonggiang@demo.dsvhvn.local` |
 | Giáo viên (Trần Thị Minh Anh, lớp 3A và 8A1) | `minhanh.demo` | `minhanh@demo.dsvhvn.local` |
 | Giáo viên (Lê Hoàng Nam, lớp 11A2) | `hoangnam.demo` | `hoangnam@demo.dsvhvn.local` |

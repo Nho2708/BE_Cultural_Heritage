@@ -3,7 +3,7 @@
 Thường được gọi bởi scripts/tao-csdl-demo.ps1 (script này bật backend, chờ sẵn sàng rồi gọi file này). Có thể chạy riêng khi đã có backend.
 
 Dữ liệu tạo ra (tên cố định, không có hậu tố giờ):
-  - xuất bản các di sản đã nạp từ tệp JSON; bản dịch và tóm tắt cho 12 di sản tiêu biểu (AI giả lập: Việt, Anh được duyệt, Hàn, Trung, Nhật là dịch máy);
+  - thẩm định (giả, ghi rõ là demo) rồi xuất bản các di sản đã nạp từ tệp JSON; bản dịch và tóm tắt cho 12 di sản tiêu biểu (AI giả lập: Việt, Anh được duyệt, Hàn, Trung, Nhật là dịch máy);
     mô hình 3D thật (giấy phép mở) cho các di sản có trong seed-data/mo-hinh-3d.json khi tệp .glb đã được tải về seed-data/mo-hinh-3d/
     (scripts/du-lieu-demo/tai-mo-hinh-3d.py); chưa có tệp nào thì gắn mô hình mẫu tối thiểu cho 2 di sản như trước;
   - một trường demo (gói Miễn phí), 1 quản trị trường, 2 giáo viên, 3 lớp khối 3, 8, 11, mỗi lớp 8 học sinh đã đổi mật khẩu sang mật khẩu demo;
@@ -14,6 +14,7 @@ Biến môi trường:
   BASE            địa chỉ backend (mặc định http://localhost:5180)
   API_LOG         tệp log của backend (đọc liên kết đặt mật khẩu; backend phải chạy với Email__Mode=Log)
   ADMIN_LOGIN     tên đăng nhập quản trị hệ thống dùng để nạp (mặc định admin.nho)
+  REVIEWER_LOGIN  tài khoản quản trị thẩm định, khác người nộp (mặc định admin.thamdinh, cùng mật khẩu)
   ADMIN_PASSWORD  mật khẩu của tài khoản đó (không ghi ra tệp, không in)
   OUT             tệp JSON kết quả (mã học sinh, mã bài học...; không có mật khẩu quản trị)
   MO_HINH_DIR     thư mục chứa tệp .glb (mặc định seed-data/mo-hinh-3d của repo)
@@ -33,9 +34,13 @@ import urllib.error
 import urllib.request
 import uuid
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import tham_dinh_di_san  # noqa: E402
+
 BASE = os.environ.get("BASE", "http://localhost:5180").rstrip("/")
 API_LOG = os.environ.get("API_LOG")
 ADMIN_LOGIN = os.environ.get("ADMIN_LOGIN", "admin.nho")
+REVIEWER_LOGIN = os.environ.get("REVIEWER_LOGIN", "admin.thamdinh")
 ADMIN_PASSWORD = os.environ["ADMIN_PASSWORD"]
 OUT = os.environ.get("OUT", "du-lieu-demo.json")
 
@@ -390,7 +395,12 @@ def main():
     # ---- Di sản: xuất bản mọi di sản đủ điều kiện ----
     drafts = list_all("/admin/heritages?status=DRAFT", A)
     failed = []
+    reviewer = tham_dinh_di_san.login(REVIEWER_LOGIN)
     for h in sorted(drafts, key=lambda item: item["id"]):
+        try:
+            tham_dinh_di_san.approve(h["id"], A, reviewer)
+        except RuntimeError as error:
+            print(f"Di sản {h['id']} chưa đạt thẩm định: {error}")
         _, st = call("POST", f"/admin/heritages/{h['id']}/publish", token=A)
         if st != 200:
             failed.append(h["id"])

@@ -451,3 +451,17 @@ Hồ sơ đã xóa mềm thì mô hình cũng xóa mềm; chỉ mô hình của 
 theo thứ tự mã, nên năm migration đó rồi migration này chạy tiếp được; `Integration/ReconstructionReviewMigrationTests` dựng đúng tình huống đó với dữ liệu cũ và một mô hình Three.js đang hiển thị.
 
 Số liệu sau migration: 64 bảng, 542 cột, 119 khóa ngoại, 83 CHECK, 12 UNIQUE có lọc, 34 UNIQUE thường, 26 migration. Sơ đồ trong `docs/so-do` chưa vẽ lại.
+
+## 25. Phần CSDL của luồng "Thẩm định di sản và cấp phép giảng dạy"
+
+Migration `20261227134133_AddHeritageReviews` (27/12/2026).
+
+| Đối tượng | Nội dung |
+|---|---|
+| `heritages` | Thêm `content_version`, `review_status`, `submitted_at`, `submitted_by` (khóa ngoại tới `users`) |
+| `heritage_reviews` | Một lượt thẩm định: di sản, phiên bản, lớp, kết quả, lý do, người và đơn vị thẩm định. UNIQUE (`heritage_id`, `version`, `kind`) |
+| `heritage_teaching_approvals` | Cấp học được dùng để dạy, theo phiên bản. Khóa chính (`heritage_id`, `version`, `level`) |
+
+Quy tắc và endpoint: [kho-di-san.md](kho-di-san.md) mục 10.
+
+Số liệu sau migration (đếm trên SQL Server ngày 27/12/2026): 66 bảng, 567 cột, 125 khóa ngoại, 88 CHECK, 13 UNIQUE có lọc, 35 UNIQUE thường, 30 migration. `docs/so-do/dsvhvn.dbml` khớp CSDL này.

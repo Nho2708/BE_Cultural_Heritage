@@ -235,13 +235,17 @@ public sealed class StudentLearningService(IAppDbContext db, AttemptLifecycle li
             .Select(g => new { HeritageId = g.Key, Answered = g.Count(), Correct = g.Count(x => x.IsCorrect) })
             .ToListAsync(ct);
         var ids = mastery.Select(m => m.HeritageId).ToList();
-        var names = await db.Heritages.AsNoTracking().Where(h => ids.Contains(h.Id)).ToDictionaryAsync(h => h.Id, h => h.Name, ct);
+        // Đường dẫn chỉ có khi di sản còn xuất bản, để tab Thành thạo không dẫn tới trang không tìm thấy.
+        var heritages = await db.Heritages.AsNoTracking().Where(h => ids.Contains(h.Id))
+            .Select(h => new { h.Id, h.Name, Slug = h.Status == ContentStatus.PUBLISHED && h.DeletedAt == null ? h.Slug : null })
+            .ToDictionaryAsync(h => h.Id, ct);
         var masteryRows = mastery.Select(m =>
             {
                 var level = AttemptRules.MasteryOf(m.Correct, m.Answered);
+                var heritage = heritages.GetValueOrDefault(m.HeritageId);
                 return new StudentMasteryDto(
-                    m.HeritageId, names.GetValueOrDefault(m.HeritageId), m.Answered, m.Correct,
-                    student.Level == 1 ? null : AttemptRules.RatePercent(m.Correct, m.Answered), level, AttemptRules.MasteryLabel(level), AttemptRules.MasteryStars(level));
+                    m.HeritageId, heritage?.Name, m.Answered, m.Correct,
+                    student.Level == 1 ? null : AttemptRules.RatePercent(m.Correct, m.Answered), level, AttemptRules.MasteryLabel(level), AttemptRules.MasteryStars(level), heritage?.Slug);
             })
             .OrderBy(m => m.Name).ThenBy(m => m.HeritageId).ToList();
 

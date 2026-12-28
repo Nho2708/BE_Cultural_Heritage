@@ -167,7 +167,10 @@ public sealed class StudentLearningApiTests(ApiFactory factory) : IClassFixture<
 
         var heritage = Assert.Single(done.Mastery);
         Assert.Equal((a.Setup.Heritage.Id, 12, 8, 66.7m, MasteryLevel.FAIR, "Đạt", 2), (heritage.HeritageId, heritage.Answered, heritage.Correct, heritage.Percent, heritage.Level, heritage.Label, heritage.Stars));
-        Assert.Equal(a.Setup.Heritage.Name, heritage.Name);
+        Assert.Equal((a.Setup.Heritage.Name, a.Setup.Heritage.Slug), (heritage.Name, heritage.Slug));
+        await factory.WithDbAsync(db => db.Heritages.Where(h => h.Id == heritage.HeritageId).ExecuteUpdateAsync(s => s.SetProperty(h => h.Status, ContentStatus.ARCHIVED)));
+        Assert.Null(Assert.Single((await _k.ProgressAsync(a.StudentToken)).Mastery).Slug);   // di sản đã ẩn: không còn đường dẫn
+        await factory.WithDbAsync(db => db.Heritages.Where(h => h.Id == heritage.HeritageId).ExecuteUpdateAsync(s => s.SetProperty(h => h.Status, ContentStatus.PUBLISHED)));
         Assert.Null(done.TotalStars);
 
         var badges = done.Badges.ToDictionary(x => x.Code);

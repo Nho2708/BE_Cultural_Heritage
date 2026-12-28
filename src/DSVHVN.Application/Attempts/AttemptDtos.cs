@@ -266,7 +266,8 @@ public sealed record StudentMasteryDto(
     decimal? Percent,
     MasteryLevel Level,
     string Label,
-    int Stars);
+    int Stars,
+    string? Slug = null);
 
 /// <summary>Huy hiệu em đã đạt: số lần và lần gần nhất.</summary>
 public sealed record StudentEarnedBadgeDto(

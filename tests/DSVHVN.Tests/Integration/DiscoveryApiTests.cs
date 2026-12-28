@@ -324,6 +324,12 @@ public sealed class DiscoveryApiTests(ApiFactory factory) : IClassFixture<ApiFac
         Assert.Equal(6, (await SearchAsync(K(tag))).TotalItems);
         Assert.Equal([dienBien.Name], Names(await SearchAsync($"period=contemporary&{K("dien bien " + tag)}")));
 
+        // Ô chọn di sản của Dòng thời gian chỉ lấy di sản đã có giai đoạn, kể cả khi tìm theo tên.
+        var withTimeline = await SearchAsync($"{K(tag)}&hasTimeline=true");
+        Assert.Equal(5, withTimeline.TotalItems);
+        Assert.DoesNotContain(noTimeline.Name, Names(withTimeline));
+        Assert.Equal([noTimeline.Name], Names(await SearchAsync($"{K(tag)}&hasTimeline=false")));
+
         // Bản đồ dùng cùng bộ lọc.
         var map = await Expect(Http.GetAsync<HeritageMapDto>($"{Public}/heritages/map?{K(tag)}&period=MODERN"));
         Assert.Equal([mySon.Id], map.Pins.Select(p => p.Id));

@@ -48,6 +48,7 @@ public sealed class OrganizationService(
                 o.Id, o.Name, o.Email, o.Phone, o.CreatedAt, o.DeletedAt,
                 TeacherCount = db.Users.Count(u =>
                     u.OrganizationId == o.Id && u.RoleId == Roles.TeacherId && u.DeletedAt == null),
+                StudentCount = db.Students.Count(s => s.OrganizationId == o.Id && s.DeletedAt == null),
                 // Gói hiệu lực nếu có, không thì đăng ký gần nhất.
                 Subscription = db.Subscriptions
                     .Where(s => s.OrganizationId == o.Id)
@@ -64,7 +65,7 @@ public sealed class OrganizationService(
             o.Subscription is { Status: SubscriptionStatus.ACTIVE } s && s.StartDate <= today && today <= s.EndDate,
             o.TeacherCount,
             o.DeletedAt is null ? OrganizationState.ACTIVE : OrganizationState.DEACTIVATED,
-            o.CreatedAt, o.DeletedAt)).ToList();
+            o.CreatedAt, o.DeletedAt, o.StudentCount)).ToList();
         return new PagedResult<OrganizationSummaryDto>(items, page.Page, page.PageSize, page.TotalItems, page.TotalPages);
     }
 

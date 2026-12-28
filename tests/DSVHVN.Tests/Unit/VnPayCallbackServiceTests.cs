@@ -343,12 +343,14 @@ public sealed class VnPayCallbackServiceTests : IDisposable
         parameters["vnp_OrderInfo"] = new string('x', 5000);
         parameters["session"] = "secret-cookie";
         Sign(parameters);
-        parameters["vnp_SecureHash"] = "bad";
+        parameters["vnp_SecureHash"] = "chu-ky-gia-0123456789";
 
         await Ipn(parameters);
 
         var log = await _b.H.QueryAsync(db => db.AuditLogs.SingleAsync(l => l.Action == AuditAction.IPN_REJECTED));
         Assert.DoesNotContain("secret-cookie", log.NewValue);
+        Assert.DoesNotContain("chu-ky-gia-0123456789", log.NewValue);   // giá trị chữ ký không vào nhật ký, chỉ còn tên trường
+        Assert.Contains("vnp_SecureHash", log.NewValue);
         Assert.True(log.NewValue!.Length < 3000);
     }
 

@@ -74,7 +74,7 @@ public sealed class PublicHeritagesController(
     /// Tìm và lọc di sản đã xuất bản, phân trang (<c>pageSize</c> mặc định 20, tối đa 100). <c>keyword</c> 2-100 ký tự, không phân biệt
     /// hoa thường và dấu ("thang long" tìm ra "Thăng Long"), tìm trên tên, mô tả ngắn, địa chỉ, nội dung. <c>region</c> là Bắc, Trung hoặc Nam.
     /// <c>period</c>: PREHISTORIC (đến 180 TCN), NORTHERN_RULE (179 TCN-938), INDEPENDENT_FEUDAL (939-1857), MODERN (1858-1944),
-    /// CONTEMPORARY (1945 đến nay). Các điều kiện kết hợp theo VÀ. Khách gửi kèm <c>X-Device-Key</c> và có từ khóa thì từ khóa được ghi vào lịch sử của thiết bị.
+    /// CONTEMPORARY (1945 đến nay). <c>hasTimeline=true</c> chỉ lấy di sản có dòng thời gian. Các điều kiện kết hợp theo VÀ. Khách gửi kèm <c>X-Device-Key</c> và có từ khóa thì từ khóa được ghi vào lịch sử của thiết bị.
     /// </summary>
     [HttpGet("heritages")]
     [ProducesResponseType<ApiResponse<PagedResult<HeritageCardDto>>>(StatusCodes.Status200OK)]
@@ -82,12 +82,12 @@ public sealed class PublicHeritagesController(
     public async Task<ActionResult<ApiResponse<PagedResult<HeritageCardDto>>>> Search(
         [FromQuery] string? keyword, [FromQuery] int? provinceId, [FromQuery] string? region,
         [FromQuery] HeritageType? heritageType, [FromQuery] RecognitionLevel? recognitionLevel, [FromQuery] HeritagePeriod? period,
-        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? lang, [FromQuery] int? teachingLevel, CancellationToken ct)
+        [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] string? lang, [FromQuery] int? teachingLevel, [FromQuery] bool? hasTimeline, CancellationToken ct)
     {
         var tracking = GuestTracking();
         var language = PublicLanguage(lang);
         var result = await discovery.SearchAsync(
-            new HeritageFilter(keyword, provinceId, region, heritageType, recognitionLevel, period, teachingLevel), language, page, pageSize, ct);
+            new HeritageFilter(keyword, provinceId, region, heritageType, recognitionLevel, period, teachingLevel, hasTimeline), language, page, pageSize, ct);
         // Chỉ ghi từ khóa của trang đầu: chuyển trang không phải là một lượt tìm mới.
         if (!string.IsNullOrWhiteSpace(keyword) && result.Page == 1)
             await TrackAsync(tracking, language, GuestActivityType.SEARCH, null, keyword, ct);

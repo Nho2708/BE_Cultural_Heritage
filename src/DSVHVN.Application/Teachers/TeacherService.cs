@@ -42,7 +42,17 @@ public sealed class TeacherService(
         if (query.Status is { } status) teachers = teachers.Where(u => u.Status == status);
 
         var page = await teachers.OrderBy(u => u.FullName).ThenBy(u => u.Id).ToPagedAsync(query.Page, query.PageSize, ct);
-        return new TeacherListDto(page.Items.Select(AccountDto.From).ToList(), page.Page, page.PageSize,
+        // Số lớp chưa xóa thầy cô phụ trách: chủ nhiệm hoặc được phân công dạy môn (cùng phạm vi với danh sách lớp của giáo viên).
+        var ids = page.Items.Select(u => u.Id).ToList();
+        var classCounts = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new
+            {
+                u.Id,
+                Count = db.Classes.Count(c => c.OrganizationId == orgId && c.DeletedAt == null
+                                              && (c.TeacherId == u.Id || c.TeachingAssignments.Any(t => t.TeacherId == u.Id))),
+            })
+            .ToDictionaryAsync(x => x.Id, x => x.Count, ct);
+        return new TeacherListDto(page.Items.Select(u => AccountDto.From(u) with { ClassCount = classCounts[u.Id] }).ToList(), page.Page, page.PageSize,
             page.TotalItems, page.TotalPages, await planGuard.GetTeacherQuotaAsync(orgId, ct));
     }
 
@@ -75,6 +85,7 @@ public sealed class TeacherService(
 
     public async Task<AccountDto> LockAsync(Actor actor, long id, CancellationToken ct)
     {
+        AccountActions.EnsureNotSelf(id, actor, "khóa tài khoản");
         var user = await FindAsync(actor, id, "khóa tài khoản", tracking: true, ct);
         await accountActions.LockAsync(user, actor, ct);
         return AccountDto.From(user);
@@ -89,6 +100,7 @@ public sealed class TeacherService(
 
     public async Task DeleteAsync(Actor actor, long id, CancellationToken ct)
     {
+        AccountActions.EnsureNotSelf(id, actor, "xóa tài khoản");
         var user = await FindAsync(actor, id, "xóa tài khoản", tracking: true, ct);
         await accountActions.SoftDeleteAsync(user, actor, ct);
     }

@@ -13,6 +13,7 @@ namespace DSVHVN.Application.Discovery;
 /// Bộ lọc dùng chung cho tìm kiếm và bản đồ; các điều kiện kết hợp theo VÀ. <c>Keyword</c> 2-100 ký tự, không phân biệt hoa thường và dấu,
 /// tìm trên tên, mô tả ngắn, địa chỉ và nội dung (nhiều từ thì di sản phải có đủ các từ). <c>Region</c> là Bắc, Trung hoặc Nam
 /// (gõ có hoặc không dấu đều nhận). <c>Period</c> là thời kỳ theo khoảng năm cố định, so với giai đoạn và sự kiện của timeline.
+/// <c>HasTimeline</c>: true chỉ lấy di sản có ít nhất một giai đoạn (ô chọn di sản của Dòng thời gian), false chỉ lấy di sản chưa có.
 /// </summary>
 public sealed record HeritageFilter(
     string? Keyword,
@@ -21,7 +22,8 @@ public sealed record HeritageFilter(
     HeritageType? HeritageType,
     RecognitionLevel? RecognitionLevel,
     HeritagePeriod? Period,
-    int? TeachingLevel = null);
+    int? TeachingLevel = null,
+    bool? HasTimeline = null);
 
 /// <summary>
 /// Thẻ di sản ở trang chủ và kết quả tìm kiếm: ảnh đại diện, tên, mô tả ngắn, tỉnh, loại, cấp xếp hạng. Tên và mô tả ngắn theo ngôn ngữ yêu cầu:

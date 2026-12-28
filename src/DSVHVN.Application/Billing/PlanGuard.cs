@@ -124,6 +124,11 @@ public sealed class PlanGuard(IAppDbContext db, TimeProvider clock)
     private async Task<int> CountAiRequestsAsync(long organizationId, Subscription subscription, CancellationToken ct)
     {
         var from = VietnamTime.StartOfDayUtc(subscription.StartDate!.Value);
+        // Kỳ mở bằng thanh toán trong ngày (nâng cấp, mua lại) đếm từ lúc trả tiền: lượt dùng trước đó trong ngày thuộc kỳ cũ.
+        var paidAt = await db.Payments
+            .Where(p => p.Invoice!.SubscriptionId == subscription.Id && p.Status == PaymentStatus.SUCCEEDED)
+            .MaxAsync(p => p.PaidAt, ct);
+        if (paidAt > from) from = paidAt.Value;
         var to = VietnamTime.StartOfDayUtc(subscription.EndDate!.Value.AddDays(1));
         var staleBefore = clock.GetUtcNow().UtcDateTime - LessonRules.AiStaleProcessing;
         return await db.AiGenerations.CountAsync(g =>

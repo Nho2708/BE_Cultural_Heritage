@@ -43,7 +43,8 @@ public sealed record OrganizationSummaryDto(
     int TeacherCount,
     OrganizationState Status,
     DateTime? CreatedAt,
-    DateTime? DeactivatedAt);
+    DateTime? DeactivatedAt,
+    int StudentCount = 0);
 
 /// <summary>Chi tiết trường (xem/sửa): thông tin trường, quản trị trường, gói hiện tại (chỉ đọc), số giáo viên.</summary>
 public sealed record OrganizationDetailDto(

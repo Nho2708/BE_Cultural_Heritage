@@ -227,7 +227,9 @@ public sealed class OrganizationServiceTests : IDisposable
     {
         var a = (await CreateOrg("a")).Data;
         await CreateOrg("b");
-        await _h.AddUserAsync("gv.a1", RoleCode.TEACHER, a.Id);
+        var teacher = await _h.AddUserAsync("gv.a1", RoleCode.TEACHER, a.Id);
+        await _h.AddStudentAsync(a.Id, teacher.Id, "HS8K2QX7");
+        await _h.AddStudentAsync(a.Id, teacher.Id, "HS3F7PLM");
         await _h.Service<OrganizationService>(s => s.DeactivateAsync(a.Id, _admin, default));
 
         var all = await _h.Service<OrganizationService, PagedResult<OrganizationSummaryDto>>(s =>
@@ -238,6 +240,28 @@ public sealed class OrganizationServiceTests : IDisposable
         Assert.Equal(2, all.TotalItems);
         var rowA = all.Items.Single(o => o.Id == a.Id);
         Assert.Equal((OrganizationState.DEACTIVATED, 1, Plan.FreePlanName, true), (rowA.Status, rowA.TeacherCount, rowA.PlanName, rowA.HasEffectivePlan));
+        Assert.Equal(2, rowA.StudentCount);
+        Assert.Equal(0, all.Items.Single(o => o.Id != a.Id).StudentCount);
         Assert.Equal("Trường Tiểu học Lê Lợi b", Assert.Single(active.Items).Name);
+    }
+
+    [Fact]
+    public async Task Teacher_list_counts_classes_and_nobody_locks_or_deletes_themselves()
+    {
+        var org = (await CreateOrg()).Data;
+        var orgAdmin = OrgAdminOf(org);
+        var busy = await _h.AddUserAsync("gv.colop", RoleCode.TEACHER, org.Id);
+        var idle = await _h.AddUserAsync("gv.chualop", RoleCode.TEACHER, org.Id);
+        await _h.AddStudentAsync(org.Id, busy.Id);
+
+        var list = await _h.Service<TeacherService, TeacherListDto>(s => s.ListAsync(orgAdmin, new TeacherListQuery(null, null, null, null), default));
+        Assert.Equal(1, list.Items.Single(t => t.Id == busy.Id).ClassCount);
+        Assert.Equal(0, list.Items.Single(t => t.Id == idle.Id).ClassCount);
+
+        var lockSelf = await Assert.ThrowsAsync<AppException>(() =>
+            _h.Service<TeacherService, AccountDto>(s => s.LockAsync(orgAdmin, orgAdmin.UserId, default)));
+        var deleteSelf = await Assert.ThrowsAsync<AppException>(() => _h.Service<TeacherService>(s => s.DeleteAsync(orgAdmin, orgAdmin.UserId, default)));
+        Assert.Equal((422, "Không thể khóa tài khoản. Bạn không thể thao tác trên chính tài khoản của mình."), (lockSelf.StatusCode, lockSelf.Message));
+        Assert.Equal((422, "Không thể xóa tài khoản. Bạn không thể thao tác trên chính tài khoản của mình."), (deleteSelf.StatusCode, deleteSelf.Message));
     }
 }

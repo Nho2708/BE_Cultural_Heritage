@@ -16,7 +16,7 @@ public sealed class AccountActions(IAppDbContext db, PasswordTokenService passwo
 {
     public async Task LockAsync(User user, Actor actor, CancellationToken ct)
     {
-        EnsureNotSelf(user, actor, "khóa tài khoản");
+        EnsureNotSelf(user.Id, actor, "khóa tài khoản");
         if (user.Status == UserStatus.LOCKED)
             throw AppException.BusinessRule(Messages.Blocked("khóa tài khoản", "Tài khoản đang bị khóa."));
 
@@ -45,7 +45,7 @@ public sealed class AccountActions(IAppDbContext db, PasswordTokenService passwo
     /// </summary>
     public async Task SoftDeleteAsync(User user, Actor actor, CancellationToken ct)
     {
-        EnsureNotSelf(user, actor, "xóa tài khoản");
+        EnsureNotSelf(user.Id, actor, "xóa tài khoản");
         user.DeletedAt = clock.GetUtcNow().UtcDateTime;
         await passwordTokens.RevokeAllAsync(user.Id, ct);
         audit.Record(AuditAction.ACCOUNT_DELETED, AuditTargets.Users, user.Id, actor,
@@ -54,10 +54,10 @@ public sealed class AccountActions(IAppDbContext db, PasswordTokenService passwo
         await db.SaveChangesAsync(ct);
     }
 
-    // Không ai tự khóa hoặc tự xóa mình. Theo phạm vi vai trò trường hợp này không xảy ra, kiểm lại cho chắc.
-    private static void EnsureNotSelf(User user, Actor actor, string action)
+    /// <summary>Không ai tự khóa hoặc tự xóa mình. Người gọi kiểm trước khi tìm tài khoản để báo đúng lý do thay vì "không tìm thấy".</summary>
+    public static void EnsureNotSelf(long userId, Actor actor, string action)
     {
-        if (user.Id == actor.UserId)
+        if (userId == actor.UserId)
             throw AppException.BusinessRule(Messages.Blocked(action, "Bạn không thể thao tác trên chính tài khoản của mình."));
     }
 }

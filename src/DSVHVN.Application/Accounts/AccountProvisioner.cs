@@ -42,7 +42,8 @@ public sealed record AccountDto(
     RoleCode Role,
     UserStatus? Status,
     DateTime? LastLoginAt,
-    DateTime? CreatedAt)
+    DateTime? CreatedAt,
+    int? ClassCount = null)
 {
     public static AccountDto From(User u) =>
         new(u.Id, u.Username, u.Email, u.FullName, u.Phone, u.RoleCode, u.Status, u.LastLoginAt, u.CreatedAt);

@@ -391,6 +391,7 @@ public sealed class DiscoveryService(IAppDbContext db, HeritageLocalizer localiz
         if (prepared.Region is { } region) heritages = heritages.Where(h => h.Province != null && h.Province.Region == region);
         if (filter.HeritageType is { } type) heritages = heritages.Where(h => h.HeritageType == type);
         if (filter.RecognitionLevel is { } level) heritages = heritages.Where(h => h.RecognitionLevel == level);
+        if (filter.HasTimeline is { } hasTimeline) heritages = heritages.Where(h => h.Timelines.Any() == hasTimeline);
         if (filter.Period is { } period) heritages = InPeriod(heritages, HeritagePeriods.Of(period));
         return heritages;
     }

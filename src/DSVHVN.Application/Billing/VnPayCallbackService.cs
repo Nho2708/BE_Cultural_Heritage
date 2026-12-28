@@ -43,6 +43,7 @@ public sealed class VnPayCallbackService(
     /// <summary>Số tham số và độ dài mỗi giá trị tối đa khi ghi vào nhật ký (dữ liệu từ ngoài, không tin).</summary>
     private const int MaxLoggedParameters = 40;
     private const int MaxLoggedValueLength = 256;
+    private const string SecureHashKey = "vnp_SecureHash";
 
     public async Task<IpnResponse> HandleIpnAsync(IReadOnlyDictionary<string, string> query, string? ip, CancellationToken ct)
     {
@@ -192,7 +193,10 @@ public sealed class VnPayCallbackService(
     {
         var received = query.Where(p => p.Key.StartsWith("vnp_", StringComparison.Ordinal))
             .Take(MaxLoggedParameters)
-            .ToDictionary(p => p.Key, p => p.Value.Length > MaxLoggedValueLength ? p.Value[..MaxLoggedValueLength] : p.Value);
+            // Nhật ký không giữ giá trị chữ ký; chỉ ghi là yêu cầu có gửi chữ ký hay không.
+            .ToDictionary(p => p.Key, p => p.Key.Equals(SecureHashKey, StringComparison.OrdinalIgnoreCase)
+                ? (p.Value.Length > 0 ? "(đã ẩn)" : string.Empty)
+                : p.Value.Length > MaxLoggedValueLength ? p.Value[..MaxLoggedValueLength] : p.Value);
         audit.Record(AuditAction.IPN_REJECTED, AuditTargets.Payments, paymentId, actor: null,
             newValue: new { reason, responseCode = response.RspCode, ip, received });
         await db.SaveChangesAsync(ct);

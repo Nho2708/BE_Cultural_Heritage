@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using DSVHVN.Application.Billing;
 using DSVHVN.Application.Common;
 using DSVHVN.Domain.Enums;
+using DSVHVN.Domain.Lessons;
 using DSVHVN.Domain.Rules;
 using DSVHVN.Tests.Support;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -171,6 +172,32 @@ public sealed class BillingApiTests(ApiFactory factory) : IClassFixture<ApiFacto
         Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
         var payment = Assert.Single(detailBody.Data!.Payments);
         Assert.Equal((PaymentStatus.SUCCEEDED, "14999001", "VNPAY"), (payment.Status, payment.ProviderTransactionId, payment.ProviderCode));
+    }
+
+    [Fact]
+    public async Task An_upgrade_on_the_same_day_starts_counting_ai_requests_from_zero()
+    {
+        var admin = await _k.Api.AdminTokenAsync();
+        var plan = await _k.CreatePlanAsync(admin, price: 900_000m, days: 365, teachers: 12, ai: 400);
+        var (org, orgAdmin) = await _k.Api.OrgWithAdminAsync();
+        async Task UseAiAsync(DateTime at) => await factory.WithDbAsync(async db =>
+        {
+            var userId = await db.Users.Where(u => u.OrganizationId == org.Id).Select(u => u.Id).FirstAsync();
+            var gradeSubjectId = await db.GradeSubjects.Select(g => g.Id).FirstAsync();
+            var lesson = new Lesson { TeacherId = userId, OrganizationId = org.Id, GradeSubjectId = gradeSubjectId, Title = "Bài thử", Status = ContentStatus.DRAFT };
+            db.AiGenerations.Add(new AiGeneration { TaskType = AiTaskType.LESSON_SUMMARY, Lesson = lesson, RequestedBy = userId, Status = AiTaskStatus.SUCCEEDED, CreatedAt = at });
+            return await db.SaveChangesAsync();
+        });
+
+        await UseAiAsync(DateTime.UtcNow.AddSeconds(-1));
+        Assert.Equal(1, (await _k.OverviewAsync(orgAdmin)).AiQuota.Used);
+
+        var start = await _k.CheckoutAsync(orgAdmin, plan.Id);
+        Assert.Equal("00", (await _k.IpnAsync(VnPayTestKit.Callback(start.PaymentId, 900_000m, transactionNo: "14999077"))).Code);
+        Assert.Equal((0, 400), ((await _k.OverviewAsync(orgAdmin)).AiQuota.Used, (await _k.OverviewAsync(orgAdmin)).AiQuota.Max!.Value));
+
+        await UseAiAsync(DateTime.UtcNow.AddSeconds(1));
+        Assert.Equal(1, (await _k.OverviewAsync(orgAdmin)).AiQuota.Used);
     }
 
     [Fact]
